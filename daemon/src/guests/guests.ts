@@ -419,7 +419,9 @@ export function withoutImageData(raw: unknown): unknown {
     }
     return raw;
   }
-  return Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, withoutImageData(value)]));
+  return Object.fromEntries(
+    Object.entries(raw).map(([key, value]) => [key, withoutImageData(value)]),
+  );
 }
 
 /**

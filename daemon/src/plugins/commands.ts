@@ -4,8 +4,8 @@
 // words). Not done: `!`command`` output and `@file` includes in the body, `allowed-tools`.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { declaredPaths, frontmatter } from "./plugin-parts.ts";
-import { enabledPlugins, type Plugin } from "./plugins.ts";
+import { declaredPaths, frontmatter } from "./parts.ts";
+import { enabledPlugins, type Plugin } from "./registry.ts";
 
 export interface PluginCommand {
   /** What follows the slash: `commit`, or `plugin:commit` where the plain name is taken. */

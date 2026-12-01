@@ -4,10 +4,10 @@
 //   --dir D --app A --scope user|project|session --approved F [--sessions S]
 // By hand, with no arguments: ~/.config/neo/tools as app "tools", every file running.
 import { mkdirSync, readFileSync, watch } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { connect, createToolServer, daemonJsonAddress } from "@neoworks-dev/neo-sdk";
 import type { ToolSpec } from "@neoworks-dev/neo-sdk";
-import { neoConfigDir } from "@neoworks-dev/neo/mcp-config";
 import { type Loaded, ToolFiles } from "./src/loader.ts";
 import { type Scope, writingTools } from "./src/skill.ts";
 
@@ -28,7 +28,8 @@ function toolsDir(): string {
   const given = option("dir");
   if (given !== undefined) return given;
   if (process.env.NEO_TOOLS_DIR) return process.env.NEO_TOOLS_DIR;
-  return join(neoConfigDir(), "tools");
+  const configHome = process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
+  return join(configHome, "neo", "tools");
 }
 const dir = toolsDir();
 // The user's folder is made for them; a project's or a session's is made by whoever writes to it.

@@ -3,8 +3,8 @@ import { execFileSync } from "node:child_process";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { loadMcpServers } from "../src/mcp-config.ts";
-import { loadPluginCommands, pluginPrompt } from "../src/plugin-commands.ts";
+import { loadMcpServers } from "../src/gateway/mcp-config.ts";
+import { loadPluginCommands, pluginPrompt } from "../src/plugins/commands.ts";
 import {
   addMarketplace,
   installPlugin,
@@ -16,10 +16,10 @@ import {
   searchPlugins,
   setPluginEnabled,
   uninstallPlugin,
-} from "../src/plugin-install.ts";
-import { enabledPlugins, readInstalled } from "../src/plugins.ts";
-import { enabledLspServers } from "../src/plugin-lsp.ts";
-import { loadSkills } from "../src/skills.ts";
+} from "../src/plugins/install.ts";
+import { enabledPlugins, readInstalled } from "../src/plugins/registry.ts";
+import { enabledLspServers } from "../src/plugins/lsp.ts";
+import { loadSkills } from "../src/plugins/skills.ts";
 import { tempDir } from "./helpers.ts";
 
 /** The message a promise rejects with; fails the test when it resolves. */
@@ -133,11 +133,7 @@ test("the skills, commands, MCP servers and language servers of installed plugin
   }
 
   // Skills: under the user's, with the folder they came from.
-  const skills = loadSkills(await tempDir(), {
-    bundled: join(dir, "none"),
-    user: join(dir, "none"),
-    plugins: dir,
-  });
+  const skills = loadSkills(await tempDir(), { user: join(dir, "none"), plugins: dir });
   const skill = skills.find((s) => s.name === "frontend-design");
   expect(skill?.description).toContain("visual design");
   expect(skill?.body).toContain("Base directory for this skill:");
@@ -147,11 +143,7 @@ test("the skills, commands, MCP servers and language servers of installed plugin
     join(user, "frontend-design", "SKILL.md"),
     "---\nname: frontend-design\ndescription: mine\n---\nmine",
   );
-  const overridden = loadSkills(await tempDir(), {
-    bundled: join(dir, "none"),
-    user,
-    plugins: dir,
-  });
+  const overridden = loadSkills(await tempDir(), { user, plugins: dir });
   expect(overridden.find((s) => s.name === "frontend-design")?.description).toBe("mine");
 
   // Commands: /name, with the description and hint in the menu, and the arguments in the prompt.
@@ -266,11 +258,7 @@ test("url and git-subdir sources are cloned at the pinned commit", async () => {
 
   const sub = await installPlugin(dir, "sub@ext");
   expect(sub.version).toBe(pinned.slice(0, 12));
-  const skills = loadSkills(await tempDir(), {
-    bundled: join(dir, "x"),
-    user: join(dir, "x"),
-    plugins: dir,
-  });
+  const skills = loadSkills(await tempDir(), { user: join(dir, "x"), plugins: dir });
   expect(skills.map((s) => [s.name, s.description])).toEqual([["pinned", "First version"]]);
   expect(existsSync(join(sub.root, ".git"))).toBe(false);
 

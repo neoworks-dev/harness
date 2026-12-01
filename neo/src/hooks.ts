@@ -5,8 +5,9 @@
 //       "hooks": [ { "type": "command", "command": "…", "timeout": 10 } ] } ] } }
 //
 // and comes from three places, all of which run: the `hooks` key of ~/.config/neo/config.json,
-// `<cwd>/.neo/settings.json`, and the `hooks/hooks.json` of each enabled plugin (plugins.ts),
-// where `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder.
+// `<cwd>/.neo/settings.json`, and the `hooks/hooks.json` of each enabled plugin, where
+// `${CLAUDE_PLUGIN_ROOT}` is the plugin's folder. The daemon finds them
+// (daemon/src/plugins/hooks.ts) and hands them over as HookSources.
 //
 // What a hook's answer means, by event:
 //
@@ -24,12 +25,26 @@
 // background; asyncRewake does not wake the agent). The events PermissionRequest, StopFailure and
 // UserPromptExpansion are ignored; neo has no compaction, so PreCompact is never run.
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-import type { HarnessConfig } from "./config.ts";
+import { existsSync } from "node:fs";
 import type { Logger } from "./logger.ts";
-import { enabledPlugins, expandPluginRoot, type Plugin } from "./plugins.ts";
 import { isRecord } from "./util.ts";
+
+/** The plugin a hook comes from. */
+export interface HookPlugin {
+  /** `name@marketplace`. */
+  id: string;
+  /** Its folder: `${CLAUDE_PLUGIN_ROOT}`. */
+  root: string;
+}
+
+/** One place hooks are configured: its `hooks` object, as written. */
+export interface HookSource {
+  /** The `hooks` object (Claude Code's settings shape). */
+  value: unknown;
+  /** Where it was written, for messages: "plugin hookify@official", ".neo/settings.json". */
+  source: string;
+  plugin?: HookPlugin;
+}
 
 export const HOOK_EVENTS = [
   "PreToolUse",
@@ -62,7 +77,7 @@ export interface HookCommand {
   /** Where it was written, for messages: "plugin hookify@official", ".neo/settings.json". */
   source: string;
   /** The plugin it belongs to. */
-  plugin?: Plugin;
+  plugin?: HookPlugin;
 }
 
 export interface HookGroup {
@@ -82,7 +97,7 @@ const isEvent = (name: string): name is HookEvent => HOOK_EVENTS.some((event) =>
 export function parseHooks(
   value: unknown,
   source: string,
-  plugin?: Plugin,
+  plugin?: HookPlugin,
 ): { table: HookTable; problems: string[] } {
   const table: HookTable = {};
   const problems: string[] = [];
@@ -125,37 +140,6 @@ export function parseHooks(
   return { table, problems };
 }
 
-/** A settings-shaped value: `{ hooks: {…} }`, or the events directly. */
-function hooksOf(value: unknown): unknown {
-  return isRecord(value) && "hooks" in value ? value.hooks : value;
-}
-
-function readJsonFile(path: string): unknown {
-  try {
-    return JSON.parse(readFileSync(path, "utf8"));
-  } catch {
-    return undefined;
-  }
-}
-
-/** What a plugin's manifest says about its hooks: inline, or a path (or paths) in the plugin. */
-function manifestHooks(plugin: Plugin): unknown[] {
-  const manifest = readJsonFile(join(plugin.root, ".claude-plugin", "plugin.json"));
-  if (!isRecord(manifest)) return [];
-  const declared = manifest.hooks;
-  if (declared === undefined) return [];
-  const found: unknown[] = [];
-  for (const entry of Array.isArray(declared) ? declared : [declared]) {
-    if (typeof entry !== "string") {
-      found.push(hooksOf(entry));
-      continue;
-    }
-    const file = readJsonFile(join(plugin.root, entry));
-    if (file !== undefined) found.push(hooksOf(file));
-  }
-  return found;
-}
-
 function mergeInto(into: HookTable, from: HookTable): void {
   for (const event of HOOK_EVENTS) {
     const groups = from[event];
@@ -168,24 +152,15 @@ export interface LoadedHooks {
   problems: string[];
 }
 
-/** Every hook a session in `cwd` runs: the user's, the project's, then the plugins'. */
-export function loadHooks(config: HarnessConfig, cwd: string): LoadedHooks {
+/** Every hook of the sources, in their order (the user's, the project's, then the plugins'). */
+export function loadHooks(sources: readonly HookSource[]): LoadedHooks {
   const table: HookTable = {};
   const problems: string[] = [];
-  const add = (value: unknown, source: string, plugin?: Plugin): void => {
-    if (value === undefined) return;
+  for (const { value, source, plugin } of sources) {
+    if (value === undefined) continue;
     const parsed = parseHooks(value, source, plugin);
     mergeInto(table, parsed.table);
     problems.push(...parsed.problems);
-  };
-  add(config.hooks, "the hooks of config.json");
-  const projectFile = join(cwd, ".neo", "settings.json");
-  if (existsSync(projectFile)) add(hooksOf(readJsonFile(projectFile)), ".neo/settings.json");
-  for (const plugin of enabledPlugins(config.plugins)) {
-    const source = `plugin ${plugin.id}`;
-    const file = join(plugin.root, "hooks", "hooks.json");
-    if (existsSync(file)) add(hooksOf(readJsonFile(file)), source, plugin);
-    for (const inline of manifestHooks(plugin)) add(inline, source, plugin);
   }
   return { table, problems };
 }
@@ -293,7 +268,9 @@ function run(
   cwd: string,
   signal: AbortSignal | undefined,
 ): Promise<Finished> {
-  const command = hook.plugin ? expandPluginRoot(hook.command, hook.plugin) : hook.command;
+  const command = hook.plugin
+    ? hook.command.replaceAll("${CLAUDE_PLUGIN_ROOT}", hook.plugin.root)
+    : hook.command;
   const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PROJECT_DIR: cwd };
   if (hook.plugin) env.CLAUDE_PLUGIN_ROOT = hook.plugin.root;
   return new Promise((resolve) => {

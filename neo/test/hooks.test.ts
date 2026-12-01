@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   conditionHolds,
@@ -12,10 +12,10 @@ import {
   type HookResult,
   type HookTable,
 } from "../src/hooks.ts";
-import { TEST_CONFIG } from "./fake-model.ts";
 import { tempDir } from "./helpers.ts";
 
-const FIXTURES = join(import.meta.dir, "fixtures", "plugins");
+/** Real plugins of the official marketplace; the daemon's tests install them. */
+const FIXTURES = join(import.meta.dir, "..", "..", "daemon", "test", "fixtures", "plugins");
 
 /** One hook running `command` for `event`. */
 function hooksFor(
@@ -372,81 +372,30 @@ test("beforeEvent runs for events with hooks to run, and only then", async () =>
   expect(seen).toEqual(["Stop"]);
 });
 
-test("hooks come from config.json, the project's settings and enabled plugins", async () => {
-  const cwd = await tempDir();
-  const pluginsDir = await tempDir();
-  const root = join(pluginsDir, "cache", "m", "p", "1");
-  await mkdir(join(root, "hooks"), { recursive: true });
-  await mkdir(join(cwd, ".neo"), { recursive: true });
-  await writeFile(
-    join(root, "hooks", "hooks.json"),
-    JSON.stringify({
-      hooks: {
-        PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "plugin-hook" }] }],
-      },
-    }),
-  );
-  await writeFile(
-    join(pluginsDir, "installed.json"),
-    JSON.stringify({
-      version: 1,
-      plugins: { "p@m": { root, version: "1", installedAt: "t", enabled: true } },
-    }),
-  );
-  await writeFile(
-    join(cwd, ".neo", "settings.json"),
-    JSON.stringify({
-      hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "project-hook" }] }] },
-    }),
-  );
-  const config = {
-    ...TEST_CONFIG,
-    plugins: pluginsDir,
-    hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "user-hook" }] }] },
-  };
-  const { table, problems } = loadHooks(config, cwd);
+test("the sources' hooks run in their order, each saying where it came from", () => {
+  const one = (command: string): unknown => ({
+    PreToolUse: [{ hooks: [{ type: "command", command }] }],
+  });
+  const plugin = { id: "p@m", root: "/plugins/p" };
+  const { table, problems } = loadHooks([
+    { value: one("user-hook"), source: "the hooks of config.json" },
+    { value: undefined, source: "nothing" },
+    { value: one("project-hook"), source: ".neo/settings.json" },
+    { value: one("plugin-hook"), source: "plugin p@m", plugin },
+  ]);
   expect(problems).toEqual([]);
-  const commands = (table.PreToolUse ?? []).flatMap((group) =>
-    group.hooks.map((hook) => hook.command),
-  );
-  expect(commands).toEqual(["user-hook", "project-hook", "plugin-hook"]);
-  const sources = (table.PreToolUse ?? []).flatMap((group) =>
-    group.hooks.map((hook) => hook.source),
-  );
-  expect(sources).toEqual(["the hooks of config.json", ".neo/settings.json", "plugin p@m"]);
-});
-
-test("a plugin's manifest may declare hooks inline or by path", async () => {
-  const pluginsDir = await tempDir();
-  const root = join(pluginsDir, "p");
-  await mkdir(join(root, ".claude-plugin"), { recursive: true });
-  await mkdir(join(root, "extra"), { recursive: true });
-  await writeFile(
-    join(root, ".claude-plugin", "plugin.json"),
-    JSON.stringify({
-      name: "p",
-      hooks: ["./extra/more.json", { Stop: [{ hooks: [{ type: "command", command: "inline" }] }] }],
-    }),
-  );
-  await writeFile(
-    join(root, "extra", "more.json"),
-    JSON.stringify({
-      hooks: { SessionStart: [{ hooks: [{ type: "command", command: "by-path" }] }] },
-    }),
-  );
-  await writeFile(
-    join(pluginsDir, "installed.json"),
-    JSON.stringify({ version: 1, plugins: { "p@m": { root, version: "1", installedAt: "t" } } }),
-  );
-  const cwd = await tempDir();
-  const { table } = loadHooks({ ...TEST_CONFIG, plugins: pluginsDir }, cwd);
-  expect(table.SessionStart?.[0]?.hooks[0]?.command).toBe("by-path");
-  expect(table.Stop?.[0]?.hooks[0]?.command).toBe("inline");
+  const hooks = (table.PreToolUse ?? []).flatMap((group) => group.hooks);
+  expect(hooks.map((hook) => [hook.command, hook.source])).toEqual([
+    ["user-hook", "the hooks of config.json"],
+    ["project-hook", ".neo/settings.json"],
+    ["plugin-hook", "plugin p@m"],
+  ]);
+  expect(hooks[2]?.plugin).toEqual(plugin);
 });
 
 test("no hooks anywhere is an empty table", async () => {
   const cwd = await tempDir();
-  const { table, problems } = loadHooks(TEST_CONFIG, cwd);
+  const { table, problems } = loadHooks([]);
   expect(table).toEqual({});
   expect(problems).toEqual([]);
   const results: HookResult[] = [

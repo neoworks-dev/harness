@@ -16,8 +16,8 @@ import { SessionManager } from "../src/sessions.ts";
 import { SessionStore, type StoredSkill, type StoredTool } from "../src/store.ts";
 import { startTestDaemon, type TestDaemon } from "../src/testing.ts";
 import { fauxToolCall } from "@earendil-works/pi-ai";
-import { createNeoAgent } from "@neoworks-dev/neo/neo";
-import { fakeModel, reply, TEST_CONFIG } from "../../neo/test/fake-model.ts";
+import { createNeoAgent } from "@neoworks-dev/neo";
+import { fakeModel, reply, TEST_NEO } from "../../neo/test/fake-model.ts";
 import { FakeAgent } from "./fake-agent.ts";
 import { type AppTool, type McpApp, startMcpApp } from "./mcp-app.ts";
 
@@ -649,7 +649,7 @@ describe("over real MCP", () => {
       ),
       reply("Greeted."),
     ]);
-    const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+    const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
     const daemon = await startTestDaemon({ agent });
     cleanups.push(() => daemon.stop());
     const app = startMcpApp({ tools: [greet] });
@@ -691,7 +691,7 @@ describe("over real MCP", () => {
       reply("Moved."),
       reply("Hi from the pad."),
     ]);
-    const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+    const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
     const daemon = await startTestDaemon({ agent });
     cleanups.push(() => daemon.stop());
     const moves: string[] = [];

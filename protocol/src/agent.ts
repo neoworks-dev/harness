@@ -292,3 +292,31 @@ export interface Agent {
    */
   agents?(cwd: string): AgentInfo[];
 }
+
+/** The definition a name asks for: `name` (project, user, then plugins) or `plugin:name`. */
+export function findAgent<T extends { name: string; plugin?: string }>(
+  agents: readonly T[],
+  name: string,
+): T | undefined {
+  const wanted = name.trim().toLowerCase();
+  const colon = wanted.indexOf(":");
+  if (colon > 0) {
+    const plugin = wanted.slice(0, colon);
+    const own = wanted.slice(colon + 1);
+    return agents.find(
+      (agent) => agent.plugin?.toLowerCase() === plugin && agent.name.toLowerCase() === own,
+    );
+  }
+  return agents.find((agent) => agent.name.toLowerCase() === wanted);
+}
+
+/** One definition per name, the one `findAgent` finds: what is listed to the agent. */
+export function listAgents<T extends { name: string }>(agents: readonly T[]): T[] {
+  const seen = new Set<string>();
+  return agents.filter((agent) => {
+    const key = agent.name.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

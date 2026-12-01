@@ -1,7 +1,6 @@
 // Language servers that installed plugins bring (#25), as `Language`s next to the fixed ones.
 import { join } from "node:path";
-import { neoConfigDir } from "../../../neo/src/mcp-config.ts";
-import { enabledLspServers } from "../../../neo/src/plugin-lsp.ts";
+import { enabledLspServers, neoConfigDir } from "@neoworks-dev/neo-daemon/plugin-lsp";
 import type { Language } from "./servers.ts";
 
 /** Files that mark a project root for a plugin's server, which doesn't say. */

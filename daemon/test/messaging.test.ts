@@ -3,14 +3,14 @@
 // agent with its tool results, neo as user messages), and what happens when a turn is cancelled.
 import { afterEach, describe, expect, test } from "bun:test";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { createNeoAgent } from "@neoworks-dev/neo/neo";
+import { createNeoAgent } from "@neoworks-dev/neo";
 import { fauxToolCall } from "@earendil-works/pi-ai";
 import type { SessionEvent } from "@neoworks-dev/neo-protocol/types";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { GuestConfig } from "../src/guests/guests.ts";
 import { startTestDaemon, type TestDaemon } from "../src/testing.ts";
-import { fakeModel, reply, TEST_CONFIG } from "../../neo/test/fake-model.ts";
+import { fakeModel, reply, TEST_NEO } from "../../neo/test/fake-model.ts";
 import { FakeAgent } from "./fake-agent.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -401,7 +401,7 @@ describe("neo as the subagent", () => {
       // The session's agent, woken by the reply.
       reply("noted"),
     ]);
-    const neo = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+    const neo = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
     const daemon = await startTestDaemon({ agent: neo });
     cleanups.push(() => daemon.stop());
     allowDelegations(daemon);

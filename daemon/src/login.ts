@@ -1,5 +1,5 @@
 // /login, /logout and /accounts: neo's accounts (API keys and OAuth logins), kept in the
-// neo's own auth file in pi's format (neo/src/auth.ts). A key or a pasted code is asked with
+// neo's own auth file in pi's format (accounts.ts). A key or a pasted code is asked with
 // askSecret, so it never reaches the session log; what the user sees in the chat is a notice.
 //
 // A login can take minutes (a browser, a device code), so the command returns once it has
@@ -11,7 +11,7 @@ import {
   readAccounts,
   removeAccount,
   setAccount,
-} from "@neoworks-dev/neo/auth";
+} from "./accounts.ts";
 import type { Asker } from "./asker.ts";
 import { BadRequestError } from "./focus.ts";
 import type { CommandContext } from "./hub.ts";

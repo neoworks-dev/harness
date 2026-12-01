@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, sep } from "node:path";
-import { neoConfigDir } from "@neoworks-dev/neo/mcp-config";
+import { neoConfigDir } from "./paths.ts";
 import {
   fingerprint,
   manifest,

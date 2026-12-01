@@ -1,4 +1,4 @@
-// Claude Code plugins, as the harness installs them (#25). The daemon's installer writes
+// Claude Code plugins, as the daemon installs them (#25). The installer (install.ts) writes
 // `<dir>/installed.json`; everything that uses a plugin's parts (skills, commands, agents, hooks,
 // MCP servers, language servers) reads the enabled ones from here.
 //
@@ -8,7 +8,7 @@
 //     cache/<marketplace>/<name>/<version>/   a plugin's folder: .claude-plugin/plugin.json, skills/, …
 import { readFileSync } from "node:fs";
 import { isAbsolute } from "node:path";
-import { isRecord } from "./util.ts";
+import { isRecord } from "../util.ts";
 
 export interface InstalledPlugin {
   /** Absolute path of the plugin's folder. */

@@ -1,6 +1,16 @@
 import type { AgentTool } from "../loop/index.ts";
 import { Type } from "typebox";
-import type { Skill } from "../skills.ts";
+
+/** Instructions for a kind of work, kept out of the system prompt until the skill tool loads them. */
+export interface Skill {
+  name: string;
+  /** When to load it: what the system prompt lists. */
+  description: string;
+  /** The text the `skill` tool returns. */
+  body: string;
+  /** The SKILL.md it came from. */
+  path: string;
+}
 
 const parameters = Type.Object({
   name: Type.String({ description: "The skill's name, as the system prompt lists it." }),

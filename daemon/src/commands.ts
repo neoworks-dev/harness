@@ -17,7 +17,7 @@
 //                                             from each conversation's start; none: what they are
 //   /login [provider | key [provider]]        add an API key or an account (login.ts)
 //   /logout [provider], /accounts             remove a login; list what is logged in
-//   /plugin …                                 marketplaces and plugins (plugins.ts)
+//   /plugin …                                 marketplaces and plugins (plugins/command.ts)
 //   /surface [name | close name]              open a surface file, close a surface; none: list
 //                                             them (surfaces.ts)
 // The harness defaults to the one the session runs on. Nothing is chosen for the user.
@@ -35,7 +35,7 @@ import type { CommandContext } from "./hub.ts";
 import { actionFor, mcpChoice, parseMcpStatus } from "./mcp-picker.ts";
 import type { Logger } from "./log.ts";
 import type { Login } from "./login.ts";
-import type { PluginCommands } from "./plugins.ts";
+import type { PluginCommands } from "./plugins/command.ts";
 import type { Surfaces } from "./surfaces.ts";
 import { NotFoundError, type SessionManager } from "./sessions.ts";
 import {

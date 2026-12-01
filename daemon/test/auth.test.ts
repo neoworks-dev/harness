@@ -12,7 +12,7 @@ import {
   type AuthDeps,
   type OAuthAccount,
   type OAuthRefresher,
-} from "../src/auth.ts";
+} from "../src/accounts.ts";
 import { tempDir } from "./helpers.ts";
 
 const NOW = 1_700_000_000_000;

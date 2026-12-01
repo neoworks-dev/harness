@@ -2,12 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { OAuthCredential, ProviderAuthInteraction } from "@earendil-works/pi-ai";
-import {
-  type OAuthProvider,
-  oauthProviders,
-  readAccounts,
-  setAccount,
-} from "@neoworks-dev/neo/auth";
+import { type OAuthProvider, oauthProviders, readAccounts, setAccount } from "../src/accounts.ts";
 import type { Envelope, SessionEvent } from "@neoworks-dev/neo-protocol/types";
 import { validateEnvelope } from "@neoworks-dev/neo-protocol/validate";
 import type { ClientHandle } from "../src/hub.ts";

@@ -28,25 +28,17 @@ import type {
   PromptResult,
   RequestPermission,
 } from "@neoworks-dev/neo-protocol/agent";
-import { resolveAccount } from "./auth.ts";
+import { findAgent } from "@neoworks-dev/neo-protocol/agent";
 import {
+  type AgentDefinition,
   agentInfo,
   agentPrompt,
   agentsPrompt,
-  findAgent,
-  loadAgents,
   toolFilter,
 } from "./agents.ts";
-import type { AuthDeps } from "./auth.ts";
 import { formatPrompt } from "@neoworks-dev/neo-protocol/context-events";
-import { Hooks, loadHooks } from "./hooks.ts";
-import {
-  missingApiKeyMessage,
-  providersWithCredential,
-  resolveAuth,
-  THINKING_LEVELS,
-  type HarnessConfig,
-} from "./config.ts";
+import { Hooks, type HookSource, loadHooks } from "./hooks.ts";
+import { THINKING_LEVELS, type HarnessConfig } from "./config.ts";
 import type { Logger } from "./logger.ts";
 import { resolveModel } from "./model.ts";
 import {
@@ -69,25 +61,56 @@ import {
   transcriptPathFor,
   writeTranscript,
 } from "./session-hooks.ts";
-import { loadSkills } from "./skills.ts";
 import { systemPrompt } from "./system-prompt.ts";
 import { BackgroundCalls } from "./tools/bash.ts";
 import { createCoreTools } from "./tools/core.ts";
+import type { Skill } from "./tools/skill.ts";
 import type { WebToolsOptions } from "./tools/web.ts";
 import { connectGateway, type GatewayConnection } from "./tools/gateway.ts";
 import { loadImages } from "./tools/read.ts";
 import { createUsageTracker } from "./usage.ts";
 
+/** A provider's key, and how its account changes the model (Copilot's base URL). */
+export interface ResolvedAccount {
+  apiKey: string;
+  adjustModel?: (model: Model<Api>) => Model<Api>;
+}
+
+/** Where neo's keys come from; the daemon's accounts (daemon/src/credentials.ts). */
+export interface Credentials {
+  /** The key for a provider, asked per request; undefined: none. Rejects when a refresh fails. */
+  resolve(provider: string): Promise<ResolvedAccount | undefined>;
+  /** The providers that have a key: /model lists their models. */
+  providers(): string[];
+  /** What the user is told when a provider has none. */
+  missing(provider: string): string;
+}
+
+/** What a session in a directory has, as the daemon finds it. */
+export interface SessionSetup {
+  /** Its skills, by name (the skill tool and the system prompt list them). */
+  skills: Skill[];
+  /** The agent definitions it can delegate to; the first of a name wins. */
+  agents: AgentDefinition[];
+  /** Where its hooks are configured, in the order they run. */
+  hooks: HookSource[];
+}
+
 export interface NeoAgentOptions {
   config: HarnessConfig;
+  credentials: Credentials;
+  /** What a session in `cwd` has. Absent: no skills, agents or hooks. */
+  setup?: (cwd: string) => SessionSetup;
+  /** The user's TinyFish key, searched with when there is one. */
+  tinyfishKey?: () => Promise<string | undefined>;
   logger?: Logger;
   /** Replaces the model call; for tests. */
   streamFn?: StreamFn;
   /** Replaces the network for OpenRouter's model and host lists; for tests. */
   fetch?: FetchFn;
-  /** Replaces pi-ai's OAuth refresh; for tests. */
-  auth?: AuthDeps;
 }
+
+const NO_SETUP: SessionSetup = { skills: [], agents: [], hooks: [] };
 
 /** A request that is not made: the turn was stopped before it. */
 function abortedReply(model: Model<Api>): AssistantMessageEventStream {
@@ -181,7 +204,8 @@ function settle<T>(make: () => T): Promise<T> {
 
 /** The harness built on our loop: one Agent per session, the session log owns history. */
 export function createNeoAgent(options: NeoAgentOptions): HarnessAgent {
-  const { config, logger, streamFn, auth } = options;
+  const { config, credentials, logger, streamFn } = options;
+  const setupFor = (cwd: string): SessionSetup => options.setup?.(cwd) ?? NO_SETUP;
   const catalog = new OpenRouterCatalog({ logger, fetch: options.fetch });
   /** OpenRouter's live models once fetched (never waits for them), else pi-ai's. */
   const openRouterModels = (): Model<Api>[] => catalog.cached() ?? bundledOpenRouterModels();
@@ -190,15 +214,13 @@ export function createNeoAgent(options: NeoAgentOptions): HarnessAgent {
   /**
    * The web tools' settings for a session: safe search is the user's choice in the daemon
    * (/safesearch), else config.json's. Fetched pages go to a temp directory of its own,
-   * which the system clears; TinyFish is searched too when the user has a key (its env var, or a
-   * "tinyfish" API key in neo's accounts file).
+   * which the system clears; TinyFish is searched too when the user has a key.
    */
   function webToolsFor(params: NewSessionParams): WebToolsOptions {
     const web: WebToolsOptions = {
       config: config.web,
       dir: join(tmpdir(), "neo-web", params.sessionId),
-      tinyfishKey: async () =>
-        process.env.TINYFISH_API_KEY || (await resolveAccount(config.authPath, "tinyfish"))?.apiKey,
+      tinyfishKey: options.tinyfishKey ?? (() => Promise.resolve(undefined)),
     };
     if (params.safeSearch) web.safeSearch = params.safeSearch;
     return web;
@@ -306,9 +328,10 @@ export function createNeoAgent(options: NeoAgentOptions): HarnessAgent {
   ): AgentSession {
     const messages = restoreMessages(history, logger);
     const initial = initialSettings(params);
-    const skills = loadSkills(params.cwd, config.skills);
+    const setup = setupFor(params.cwd);
+    const skills = setup.skills;
     // A subagent runs as the definition it was delegated as; the main agent is told which there are.
-    const definitions = loadAgents(params.cwd, { user: config.agents, plugins: config.plugins });
+    const definitions = setup.agents;
     const wanted = params.subagent?.definition;
     const definition = wanted === undefined ? undefined : findAgent(definitions, wanted);
     if (wanted !== undefined && !definition)
@@ -329,7 +352,7 @@ export function createNeoAgent(options: NeoAgentOptions): HarnessAgent {
     let emitNow: ((update: AgentUpdate) => void) | undefined;
     let turnAbort: AbortController | undefined;
     let started = false;
-    const loadedHooks = loadHooks(config, params.cwd);
+    const loadedHooks = loadHooks(setup.hooks);
     for (const problem of loadedHooks.problems) logger?.warn(`hooks: ${problem}`);
     const transcriptPath = transcriptPathFor(params.sessionId);
     const hooks = new Hooks(
@@ -395,7 +418,7 @@ export function createNeoAgent(options: NeoAgentOptions): HarnessAgent {
       beforeToolCall: sessionHooks.beforeToolCall,
       afterToolCall: sessionHooks.afterToolCall,
       getApiKey: async (provider) => {
-        const account = await resolveAuth(config, provider, auth);
+        const account = await credentials.resolve(provider);
         adjustModels.set(provider, account?.adjustModel);
         return account?.apiKey;
       },
@@ -433,8 +456,8 @@ export function createNeoAgent(options: NeoAgentOptions): HarnessAgent {
       if (running) return { stopReason: "error", error: "A turn is already running." };
       const provider = agent.state.model.provider;
       try {
-        if (!(await resolveAuth(config, provider, auth))) {
-          return { stopReason: "error", error: missingApiKeyMessage(config, provider) };
+        if (!(await credentials.resolve(provider))) {
+          return { stopReason: "error", error: credentials.missing(provider) };
         }
       } catch (error) {
         return {
@@ -549,9 +572,7 @@ export function createNeoAgent(options: NeoAgentOptions): HarnessAgent {
       const currentValue = modelValue(current);
       const providers = [
         current.provider,
-        ...providersWithCredential(config, auth)
-          .map((credential) => credential.provider)
-          .filter((provider) => provider !== current.provider),
+        ...credentials.providers().filter((provider) => provider !== current.provider),
       ];
       const values = providers.flatMap((provider) =>
         modelsOf(provider).map((model) => ({
@@ -633,10 +654,7 @@ export function createNeoAgent(options: NeoAgentOptions): HarnessAgent {
     }
 
     // The live model list is fetched in the background; start it before /model asks.
-    if (
-      initial.model.provider === OPENROUTER ||
-      providersWithCredential(config, auth).some((credential) => credential.provider === OPENROUTER)
-    ) {
+    if (initial.model.provider === OPENROUTER || credentials.providers().includes(OPENROUTER)) {
       void catalog.refresh();
     }
 
@@ -664,8 +682,8 @@ export function createNeoAgent(options: NeoAgentOptions): HarnessAgent {
     signal,
   }: GenerateTextParams): Promise<string> {
     const model = setting === undefined ? defaultModel : modelFromSetting(setting);
-    const account = await resolveAuth(config, model.provider, auth);
-    if (!account) throw new Error(missingApiKeyMessage(config, model.provider));
+    const account = await credentials.resolve(model.provider);
+    if (!account) throw new Error(credentials.missing(model.provider));
     const adjusted = account.adjustModel?.(model) ?? model;
     const [via, options] = throughProxy(
       adjusted,
@@ -695,7 +713,6 @@ export function createNeoAgent(options: NeoAgentOptions): HarnessAgent {
     newSession: (params) => settle(() => createSession(params, [])),
     loadSession: (params) => settle(() => createSession(params, params.history)),
     generateText,
-    agents: (cwd) =>
-      loadAgents(cwd, { user: config.agents, plugins: config.plugins }).map(agentInfo),
+    agents: (cwd) => setupFor(cwd).agents.map(agentInfo),
   };
 }

@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Agent } from "@neoworks-dev/neo-protocol/agent";
+import { neoFileTools } from "./neo.ts";
 import { createDaemon, type Daemon, type DaemonOptions } from "./daemon.ts";
 import type { GuestConfig } from "./guests/guests.ts";
 import { createEchoAgent } from "./echo-agent.ts";
@@ -76,6 +77,7 @@ export async function startTestDaemon(
     settingsTimeoutMs: options.settingsTimeoutMs,
     mcp: options.mcp,
     plugins: options.plugins,
+    fileTools: neoFileTools,
   });
   return { ...daemon, env, dir };
 }

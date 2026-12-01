@@ -7,11 +7,12 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { createNeoAgent } from "@neoworks-dev/neo/neo";
+import { createNeoAgent } from "@neoworks-dev/neo";
 import type { Envelope, SessionEvent, ViewItem, ViewPatch } from "@neoworks-dev/neo-protocol/types";
 import type { GuestConfig } from "../src/guests/guests.ts";
+import { loadAgents } from "../src/plugins/agents.ts";
 import { startTestDaemon, type TestDaemon } from "../src/testing.ts";
-import { fakeModel, reply, TEST_CONFIG } from "../../neo/test/fake-model.ts";
+import { fakeModel, reply, TEST_NEO } from "../../neo/test/fake-model.ts";
 import { FakeAgent } from "./fake-agent.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -157,7 +158,12 @@ You review diffs.`;
       await Bun.write(join(cwd, ".neo", "agents", name), text);
     }
     const model = fakeModel(steps);
-    const neo = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+    // The project's definitions, read as the daemon reads them for neo (neo.ts).
+    const neo = createNeoAgent({
+      ...TEST_NEO,
+      setup: (dir) => ({ skills: [], agents: loadAgents(dir, {}), hooks: [] }),
+      streamFn: model.streamFn,
+    });
     const daemon = await startTestDaemon({ agent: neo });
     cleanups.push(() => daemon.stop());
     daemon.store.onAppend(({ session, event }) => {
@@ -652,7 +658,7 @@ describe("delegating into a directory", () => {
   test("neo in a worktree is a session of the daemon's neo, working there", async () => {
     const repo = gitRepo();
     const model = fakeModel([reply("Hi from the worktree.")]);
-    const neo = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+    const neo = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
     const daemon = await startTestDaemon({ agent: neo });
     cleanups.push(() => daemon.stop());
     daemon.store.onAppend(({ session, event }) => {

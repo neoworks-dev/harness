@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fauxToolCall } from "@earendil-works/pi-ai";
 import type { PlanEntry, SessionEvent } from "@neoworks-dev/neo-protocol/types";
@@ -12,13 +12,20 @@ import type {
   PromptResult,
 } from "@neoworks-dev/neo-protocol/agent";
 import type { StreamFn } from "../src/loop/index.ts";
-import { createNeoAgent } from "../src/neo-agent.ts";
+import {
+  createNeoAgent,
+  type Credentials,
+  type ResolvedAccount,
+  type SessionSetup,
+} from "../src/neo-agent.ts";
 import { SYSTEM_PROMPT } from "../src/system-prompt.ts";
 import {
   fakeModel,
   hangingModel,
   reply,
   TEST_CONFIG,
+  TEST_CREDENTIALS,
+  TEST_NEO,
   withUsage,
   type FakeModel,
 } from "./fake-model.ts";
@@ -26,7 +33,7 @@ import { ofType, tempDir } from "./helpers.ts";
 
 async function newSession(model: FakeModel): Promise<{ session: AgentSession; cwd: string }> {
   const cwd = await tempDir();
-  const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+  const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
   return { session: await agent.newSession({ sessionId: "s1", cwd, mcpServers: [] }), cwd };
 }
 
@@ -175,7 +182,7 @@ test("the working directory is told once per session, also across a reload", asy
   expect(JSON.stringify(model.requests[1]?.at(-1))).not.toContain("<session cwd=");
 
   const history: SessionEvent[] = first.updates;
-  const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+  const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
   const loaded = await agent.loadSession({ sessionId: "s1", cwd, mcpServers: [], history });
   const third = await run(loaded, "c");
   expect(texts(third.updates)).not.toContain("<session cwd=");
@@ -329,7 +336,7 @@ test("declining a command with no note stops the turn: the model doesn't answer 
     reply("I see you declined."),
   ]);
   const cwd = await tempDir();
-  const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+  const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
   const session = await agent.newSession({
     sessionId: "s1",
     cwd,
@@ -351,7 +358,7 @@ test("declining with a note goes on: the model gets the note", async () => {
     reply("Making y instead."),
   ]);
   const cwd = await tempDir();
-  const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+  const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
   const session = await agent.newSession({
     sessionId: "s1",
     cwd,
@@ -436,7 +443,7 @@ test("for work on the computer, not coding, there is no shell", async () => {
       return reply("ok");
     },
   ]);
-  const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+  const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
   const cwd = await tempDir();
   const session = await agent.newSession({
     sessionId: "s1",
@@ -451,19 +458,21 @@ test("for work on the computer, not coding, there is no shell", async () => {
 });
 
 test("a session lists its skills in the system prompt, and the skill tool loads one", async () => {
-  const root = await tempDir();
-  const bundled = join(root, "bundled");
-  await mkdir(join(bundled, "demo"), { recursive: true });
-  await writeFile(
-    join(bundled, "demo", "SKILL.md"),
-    "---\nname: demo\ndescription: Use when demoing\n---\n\nStep one.\nStep two.\n",
-  );
-  const cwd = join(root, "project");
-  await mkdir(join(cwd, ".neo", "skills", "local"), { recursive: true });
-  await writeFile(
-    join(cwd, ".neo", "skills", "local", "SKILL.md"),
-    "---\nname: local\ndescription: Project rules\n---\nUse tabs.",
-  );
+  const cwd = await tempDir();
+  const skills = [
+    {
+      name: "demo",
+      description: "Use when demoing",
+      body: "Step one.\nStep two.",
+      path: "/s/demo",
+    },
+    { name: "local", description: "Project rules", body: "Use tabs.", path: "/s/local" },
+  ];
+  const setups: string[] = [];
+  const setup = (dir: string): SessionSetup => {
+    setups.push(dir);
+    return { skills, agents: [], hooks: [] };
+  };
   const prompts: (string | undefined)[] = [];
   const model = fakeModel([
     (context) => {
@@ -479,10 +488,10 @@ test("a session lists its skills in the system prompt, and the skill tool loads 
       return reply("loaded");
     },
   ]);
-  const config = { ...TEST_CONFIG, skills: { bundled, user: join(root, "none") } };
-  const agent = createNeoAgent({ config, streamFn: model.streamFn });
+  const agent = createNeoAgent({ ...TEST_NEO, setup, streamFn: model.streamFn });
   const session = await agent.newSession({ sessionId: "s1", cwd, mcpServers: [] });
   const { updates } = await run(session, "demo it");
+  expect(setups).toEqual([cwd]);
   expect(prompts[0]?.startsWith(SYSTEM_PROMPT)).toBe(true);
   expect(prompts[0]).toContain("- demo: Use when demoing\n- local: Project rules");
   expect(prompts[1]).toContain("Step one.\\nStep two.");
@@ -536,7 +545,7 @@ test("usage keeps adding up after the session is loaded from the log", async () 
   ]);
   const { session, cwd } = await newSession(model);
   const first = await run(session, "a");
-  const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+  const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
   const loaded = await agent.loadSession({
     sessionId: "s1",
     cwd,
@@ -580,28 +589,32 @@ test("a throwing model resolves with an error instead of rejecting", async () =>
   expect(result.error).toContain("unexpected model request");
 });
 
-test("a missing API key resolves with an error naming the env var, without calling the model", async () => {
+/** Credentials with a key for these providers only; `asked` records every lookup. */
+function keysFor(keys: Record<string, ResolvedAccount>): Credentials & { asked: string[] } {
+  const asked: string[] = [];
+  return {
+    asked,
+    resolve: (provider) => {
+      asked.push(provider);
+      return Promise.resolve(keys[provider]);
+    },
+    providers: () => Object.keys(keys),
+    missing: (provider) => `No key for "${provider}".`,
+  };
+}
+
+test("a missing API key resolves with what the credentials say, without calling the model", async () => {
   const model = fakeModel([reply("never")]);
   const agent = createNeoAgent({
-    config: { ...TEST_CONFIG, apiKey: undefined },
+    config: TEST_CONFIG,
+    credentials: keysFor({}),
     streamFn: model.streamFn,
   });
-  const saved = process.env.DEEPSEEK_API_KEY;
-  delete process.env.DEEPSEEK_API_KEY;
-  try {
-    const session = await agent.newSession({
-      sessionId: "s",
-      cwd: await tempDir(),
-      mcpServers: [],
-    });
-    const { updates, result } = await run(session, "x");
-    expect(result.stopReason).toBe("error");
-    expect(result.error).toContain("DEEPSEEK_API_KEY");
-    expect(updates).toEqual([]);
-    expect(model.requests).toEqual([]);
-  } finally {
-    if (saved !== undefined) process.env.DEEPSEEK_API_KEY = saved;
-  }
+  const session = await agent.newSession({ sessionId: "s", cwd: await tempDir(), mcpServers: [] });
+  const { updates, result } = await run(session, "x");
+  expect(result).toEqual({ stopReason: "error", error: 'No key for "deepseek".' });
+  expect(updates).toEqual([]);
+  expect(model.requests).toEqual([]);
 });
 
 test("cancel aborts the running prompt and it resolves cancelled", async () => {
@@ -642,8 +655,9 @@ async function sessionWith(
   model: FakeModel,
   settings?: Parameters<ReturnType<typeof createNeoAgent>["newSession"]>[0]["settings"],
   config = TEST_CONFIG,
+  credentials: Credentials = TEST_CREDENTIALS,
 ): Promise<AgentSession> {
-  const agent = createNeoAgent({ config, streamFn: model.streamFn });
+  const agent = createNeoAgent({ config, credentials, streamFn: model.streamFn });
   return agent.newSession({ sessionId: "s1", cwd: await tempDir(), mcpServers: [], settings });
 }
 
@@ -676,7 +690,7 @@ test("a bare model id means the configured provider", async () => {
 test("invalid stored settings fall back to the defaults", async () => {
   const warnings: string[] = [];
   const logger = { warn: (message: string) => warnings.push(message) } as never;
-  const agent = createNeoAgent({ config: TEST_CONFIG, logger });
+  const agent = createNeoAgent({ ...TEST_NEO, logger });
   for (const settings of [
     { model: "nope/model", thought_level: "ludicrous" },
     { model: "deepseek/" },
@@ -733,89 +747,51 @@ test("setConfigOption changes the model and thinking level for the next prompt",
 });
 
 test("the API key follows the model's provider", async () => {
-  const config = { ...TEST_CONFIG, apiKey: undefined, provider: "openai", modelId: "gpt-4o" };
-  const saved = { deepseek: process.env.DEEPSEEK_API_KEY, openai: process.env.OPENAI_API_KEY };
-  process.env.DEEPSEEK_API_KEY = "deepseek-key";
-  delete process.env.OPENAI_API_KEY;
-  try {
-    const model = fakeModel([reply("ok")]);
-    const session = await sessionWith(model, undefined, config);
-    await setOption(session, "model", "deepseek/deepseek-v4-pro");
-    const { result } = await run(session, "hi");
-    expect(result).toEqual({ stopReason: "end_turn" });
-    await setOption(session, "model", "gpt-4o");
-    const missing = await run(session, "hi");
-    expect(missing.result.error).toContain('"openai"');
-  } finally {
-    if (saved.deepseek === undefined) delete process.env.DEEPSEEK_API_KEY;
-    else process.env.DEEPSEEK_API_KEY = saved.deepseek;
-    if (saved.openai !== undefined) process.env.OPENAI_API_KEY = saved.openai;
-  }
+  const config = { ...TEST_CONFIG, provider: "openai", modelId: "gpt-4o" };
+  const credentials = keysFor({ deepseek: { apiKey: "deepseek-key" } });
+  const model = fakeModel([reply("ok")]);
+  const session = await sessionWith(model, undefined, config, credentials);
+  await setOption(session, "model", "deepseek/deepseek-v4-pro");
+  const { result } = await run(session, "hi");
+  expect(result).toEqual({ stopReason: "end_turn" });
+  await setOption(session, "model", "gpt-4o");
+  const missing = await run(session, "hi");
+  expect(missing.result.error).toBe('No key for "openai".');
+  expect(credentials.asked).toContain("deepseek");
+  expect(credentials.asked.at(-1)).toBe("openai");
 });
 
-const COPILOT_ENV = ["COPILOT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"];
-
-async function withAccount<T>(
-  provider: string,
-  account: unknown,
-  body: (config: typeof TEST_CONFIG) => Promise<T>,
-): Promise<T> {
-  const authPath = join(await tempDir(), "auth.json");
-  await writeFile(authPath, JSON.stringify({ [provider]: account }));
-  const saved = COPILOT_ENV.map((name) => process.env[name]);
-  for (const name of COPILOT_ENV) delete process.env[name];
-  try {
-    return await body({ ...TEST_CONFIG, apiKey: undefined, authPath, provider, modelId: "x" });
-  } finally {
-    COPILOT_ENV.forEach((name, i) => {
-      const value = saved[i];
-      if (value !== undefined) process.env[name] = value;
-    });
-  }
-}
-
-test("a Copilot login is sent as its token, to the base URL its token names", async () => {
-  const token = "tid=1;exp=2;proxy-ep=proxy.business.githubcopilot.com";
-  const account = { type: "oauth", access: token, refresh: "r", expires: Date.now() + 3_600_000 };
-  await withAccount("github-copilot", account, async (config) => {
-    const seen: { baseUrl: string; apiKey: string | undefined }[] = [];
-    const inner = fakeModel([reply("ok")]);
-    const streamFn: StreamFn = (model, context, options) => {
-      seen.push({ baseUrl: model.baseUrl, apiKey: options?.apiKey });
-      return inner.streamFn(model, context, options);
-    };
-    const agent = createNeoAgent({ config, streamFn });
-    const session = await agent.newSession({
-      sessionId: "s",
-      cwd: await tempDir(),
-      mcpServers: [],
-    });
-    expect((await run(session, "hi")).result).toEqual({ stopReason: "end_turn" });
-    expect(seen).toEqual([{ baseUrl: "https://api.business.githubcopilot.com", apiKey: token }]);
-  });
-});
-
-test("a login that can't be refreshed ends the turn with an error, without calling the model", async () => {
-  const auth = {
-    oauthProvider: () => ({
-      refresh: () => Promise.reject(new Error("invalid_grant")),
-      toAuth: () => Promise.resolve({ apiKey: "unused" }),
-    }),
+test("an account that changes the model sends its requests where it says", async () => {
+  const seen: { baseUrl: string; apiKey: string | undefined }[] = [];
+  const inner = fakeModel([reply("ok")]);
+  const streamFn: StreamFn = (model, context, options) => {
+    seen.push({ baseUrl: model.baseUrl, apiKey: options?.apiKey });
+    return inner.streamFn(model, context, options);
   };
-  const account = { type: "oauth", access: "a", refresh: "r", expires: Date.now() - 1000 };
-  await withAccount("openai-codex", account, async (config) => {
-    const model = fakeModel([reply("never")]);
-    const agent = createNeoAgent({ config, streamFn: model.streamFn, auth });
-    const session = await agent.newSession({
-      sessionId: "s",
-      cwd: await tempDir(),
-      mcpServers: [],
-    });
-    const { result } = await run(session, "hi");
-    expect(result.stopReason).toBe("error");
-    expect(result.error).toContain("Log in again");
-    expect(model.requests).toEqual([]);
+  const credentials = keysFor({
+    deepseek: {
+      apiKey: "token",
+      adjustModel: (model) => ({ ...model, baseUrl: "https://elsewhere" }),
+    },
   });
+  const agent = createNeoAgent({ config: TEST_CONFIG, credentials, streamFn });
+  const session = await agent.newSession({ sessionId: "s", cwd: await tempDir(), mcpServers: [] });
+  expect((await run(session, "hi")).result).toEqual({ stopReason: "end_turn" });
+  expect(seen).toEqual([{ baseUrl: "https://elsewhere", apiKey: "token" }]);
+});
+
+test("a key that can't be had (a refresh failed) ends the turn with its error, without calling the model", async () => {
+  const model = fakeModel([reply("never")]);
+  const credentials: Credentials = {
+    ...TEST_CREDENTIALS,
+    resolve: () => Promise.reject(new Error("Could not refresh the login. Log in again.")),
+  };
+  const agent = createNeoAgent({ config: TEST_CONFIG, credentials, streamFn: model.streamFn });
+  const session = await agent.newSession({ sessionId: "s", cwd: await tempDir(), mcpServers: [] });
+  const { result } = await run(session, "hi");
+  expect(result.stopReason).toBe("error");
+  expect(result.error).toContain("Log in again");
+  expect(model.requests).toEqual([]);
 });
 
 async function rejection(promise: Promise<void>): Promise<string> {
@@ -868,7 +844,7 @@ test("generateText asks the configured model, or the one given, with the system 
       { type: "text", text: "o" },
     ]),
   ]);
-  const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+  const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
   expect(await agent.generateText?.({ system: "Be brief.", prompt: "Hello" })).toBe("one");
   expect(model.models[0]).toEqual({ provider: "deepseek", id: "deepseek-flash" });
   expect(model.requests[0]).toMatchObject([{ role: "user", content: "Hello" }]);
@@ -880,7 +856,7 @@ test("generateText asks the configured model, or the one given, with the system 
 
 test("generateText rejects with the model's error, and for an unknown provider or no key", async () => {
   const model = fakeModel([reply([], "error", "rate limited")]);
-  const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+  const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
   const asking = async (target: typeof agent, setting?: string): Promise<string> => {
     try {
       await target.generateText?.({ system: "s", prompt: "p", model: setting });
@@ -892,14 +868,9 @@ test("generateText rejects with the model's error, and for an unknown provider o
   expect(await asking(agent)).toContain("rate limited");
   expect(await asking(agent, "nowhere/x")).toContain('Unknown model provider "nowhere"');
   const keyless = createNeoAgent({
-    config: { ...TEST_CONFIG, apiKey: undefined },
+    config: TEST_CONFIG,
+    credentials: keysFor({}),
     streamFn: fakeModel([]).streamFn,
   });
-  const saved = process.env.DEEPSEEK_API_KEY;
-  delete process.env.DEEPSEEK_API_KEY;
-  try {
-    expect(await asking(keyless)).toContain('No API key or login for provider "deepseek"');
-  } finally {
-    if (saved !== undefined) process.env.DEEPSEEK_API_KEY = saved;
-  }
+  expect(await asking(keyless)).toBe('No key for "deepseek".');
 });

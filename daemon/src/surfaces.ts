@@ -7,8 +7,8 @@ import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AppComponents } from "@neoworks/neoui";
-import { neoConfigDir } from "@neoworks-dev/neo/mcp-config";
-import { enabledPlugins } from "@neoworks-dev/neo/plugins";
+import { neoConfigDir } from "./paths.ts";
+import { enabledPlugins } from "./plugins/registry.ts";
 import type {
   Choice,
   ChoiceOption,

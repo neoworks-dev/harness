@@ -6,7 +6,7 @@
 // Until there is one, the numbers measured when this version was made stand in.
 import { findEnvKeys, getProviders } from "@earendil-works/pi-ai/compat";
 import type { HarnessInfo, HarnessTools, ToolsChoice } from "@neoworks-dev/neo-protocol/types";
-import { accountProviders } from "@neoworks-dev/neo/auth";
+import { accountProviders } from "./accounts.ts";
 import type { GuestManager } from "./guests/guests.ts";
 import type { Settings } from "./settings.ts";
 import type { SessionStore } from "./store.ts";

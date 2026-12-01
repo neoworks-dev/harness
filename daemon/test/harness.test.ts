@@ -7,10 +7,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { fauxToolCall } from "@earendil-works/pi-ai";
-import { createNeoAgent } from "@neoworks-dev/neo/neo";
+import { createNeoAgent } from "@neoworks-dev/neo";
 import type { Envelope, HarnessSettings, SessionEvent } from "@neoworks-dev/neo-protocol/types";
 import { validateEnvelope } from "@neoworks-dev/neo-protocol/validate";
-import { fakeModel, reply, TEST_CONFIG, withUsage } from "../../neo/test/fake-model.ts";
+import { fakeModel, reply, TEST_CONFIG, TEST_NEO, withUsage } from "../../neo/test/fake-model.ts";
 import type { GuestConfig } from "../src/guests/guests.ts";
 import { startTestDaemon, type TestDaemon } from "../src/testing.ts";
 import { FakeAgent } from "./fake-agent.ts";
@@ -914,7 +914,7 @@ describe("neo subagents", () => {
       withUsage(reply("Hi from neo."), { input: 10, output: 5 }, 0.01),
       reply("Again."),
     ]);
-    const neo = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+    const neo = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
     const { daemon, session } = await setup({ neo, gate: "manual" });
     const call = daemon.gateway.call(
       "delegate",
@@ -970,7 +970,7 @@ describe("neo subagents", () => {
 
   test("an unknown model is the harness's error, and nothing runs", async () => {
     const model = fakeModel([]);
-    const neo = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+    const neo = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
     const { daemon, session } = await setup({ neo });
     const result = await daemon.gateway.call(
       "delegate",
@@ -985,7 +985,7 @@ describe("neo subagents", () => {
 
   test("a model neo doesn't list is refused with the valid names; its spelling is forgiven", async () => {
     const model = fakeModel([reply("Hi.")]);
-    const neo = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+    const neo = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
     const { daemon, session } = await setup({ neo });
     const unknown = await daemon.gateway.call(
       "delegate",
@@ -1017,7 +1017,7 @@ describe("neo subagents", () => {
       reply([fauxToolCall("delegate", { agent: "claude", task: "x" }, { id: "d1" })], "toolUse"),
       reply("Could not."),
     ]);
-    const neo = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+    const neo = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
     const { daemon, session } = await setup({ neo });
     const result = await daemon.gateway.call("delegate", { agent: "neo", task: "x" }, undefined, {
       session,

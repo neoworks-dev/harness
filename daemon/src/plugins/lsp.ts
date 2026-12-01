@@ -2,11 +2,13 @@
 // or a `.lsp.json` in its folder:
 //   { "clangd": { "command": "clangd", "args": ["--background-index"],
 //                 "extensionToLanguage": { ".c": "c", ".cpp": "cpp" } } }
-// services/lsp adds them to its fixed set.
+// services/lsp adds them to its fixed set (it imports this file, as the daemon's "./plugin-lsp").
 import { join } from "node:path";
-import { readJsonObject, readManifest } from "./plugin-parts.ts";
-import { enabledPlugins, expandPluginRoot, type Plugin } from "./plugins.ts";
-import { isRecord } from "./util.ts";
+
+export { neoConfigDir } from "../paths.ts";
+import { readJsonObject, readManifest } from "./parts.ts";
+import { enabledPlugins, expandPluginRoot, type Plugin } from "./registry.ts";
+import { isRecord } from "../util.ts";
 
 export interface PluginLspServer {
   /** The plugin's id, `name@marketplace`. */

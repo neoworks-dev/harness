@@ -4,7 +4,7 @@
 //
 //   <dir>/marketplaces.json              { version: 1, marketplaces: { name: MarketplaceRecord } }
 //   <dir>/marketplaces/<name>/           the marketplace's repository
-//   <dir>/installed.json                 what is installed (plugins.ts)
+//   <dir>/installed.json                 what is installed (registry.ts)
 //   <dir>/cache/<marketplace>/<name>/<version>/   an installed plugin
 //
 // An entry's `source` is a path in the marketplace ("./plugins/x"), or {source: "github", repo},
@@ -25,12 +25,12 @@ import {
 } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { readPluginCommands } from "./plugin-commands.ts";
-import { pluginLspServers } from "./plugin-lsp.ts";
-import { inside, readJsonObject, readManifest } from "./plugin-parts.ts";
-import { type Plugin, readInstalled } from "./plugins.ts";
+import { readPluginCommands } from "./commands.ts";
+import { pluginLspServers } from "./lsp.ts";
+import { inside, readJsonObject, readManifest } from "./parts.ts";
+import { type Plugin, readInstalled } from "./registry.ts";
 import { readPluginSkills } from "./skills.ts";
-import { isRecord } from "./util.ts";
+import { isRecord } from "../util.ts";
 
 /** Where a marketplace was added from. */
 export type MarketplaceSource =

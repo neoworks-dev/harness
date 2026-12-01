@@ -14,7 +14,7 @@ import {
   parseEndpoints,
   type FetchFn,
 } from "../src/openrouter.ts";
-import { fakeModel, reply, TEST_CONFIG } from "./fake-model.ts";
+import { fakeModel, reply, TEST_CONFIG, TEST_CREDENTIALS } from "./fake-model.ts";
 import { errorMessage, tempDir } from "./helpers.ts";
 
 const fixture = async (name: string): Promise<unknown> =>
@@ -67,7 +67,12 @@ async function openRouterSession(
   settings?: { model: string },
   streamFn: StreamFn = fakeModel([]).streamFn,
 ): Promise<AgentSession> {
-  const agent = createNeoAgent({ config: CONFIG, streamFn, fetch: net.fetch });
+  const agent = createNeoAgent({
+    config: CONFIG,
+    credentials: TEST_CREDENTIALS,
+    streamFn,
+    fetch: net.fetch,
+  });
   return agent.newSession({ sessionId: "s1", cwd: await tempDir(), mcpServers: [], settings });
 }
 

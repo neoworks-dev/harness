@@ -1,7 +1,7 @@
 // /plugin as a menu that stays open: the installed plugins (pick one to enable, disable or
 // uninstall it), what the marketplaces offer (pick one to install it), the marketplaces (update,
 // remove) and a line to add one. What is picked is done by the /plugin commands
-// (plugins.ts); this builds what the menu shows. Plain functions.
+// (command.ts); this builds what the menu shows. Plain functions.
 import type { Choice, ChoiceOption } from "@neoworks-dev/neo-protocol/types";
 
 /** Which screen of the menu is shown. */

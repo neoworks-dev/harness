@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fauxToolCall } from "@earendil-works/pi-ai";
 import type {
@@ -10,13 +10,9 @@ import type {
   PromptResult,
   RequestPermission,
 } from "@neoworks-dev/neo-protocol/agent";
-import type { HarnessConfig } from "../src/config.ts";
 import { createNeoAgent } from "../src/neo-agent.ts";
-import { fakeModel, reply, TEST_CONFIG, type FakeModel } from "./fake-model.ts";
+import { fakeModel, reply, TEST_NEO, type FakeModel } from "./fake-model.ts";
 import { ofType, tempDir } from "./helpers.ts";
-
-const HAVE_PYTHON = Bun.which("python3") !== null;
-const HAVE_RALPH_TOOLS = Bun.which("jq") !== null && Bun.which("perl") !== null;
 
 type HookSpec = Record<string, { matcher?: string; command: string; timeout?: number }[]>;
 
@@ -44,15 +40,16 @@ async function setup(
   model: FakeModel,
   options: {
     ask?: RequestPermission;
-    config?: Partial<HarnessConfig>;
     subagent?: boolean;
     cwd?: string;
   } = {},
 ): Promise<Setup> {
   const cwd = options.cwd ?? (await tempDir());
   const asked: PermissionAsk[] = [];
+  const hooks = [{ value: hooksConfig(spec), source: "the hooks of config.json" }];
   const agent = createNeoAgent({
-    config: { ...TEST_CONFIG, hooks: hooksConfig(spec), ...options.config },
+    ...TEST_NEO,
+    setup: () => ({ skills: [], agents: [], hooks }),
     streamFn: model.streamFn,
   });
   const ask: RequestPermission =
@@ -412,7 +409,9 @@ test("in a subagent, SubagentStop runs and Stop doesn't", async () => {
   });
 });
 
-test.skipIf(!HAVE_RALPH_TOOLS)("the transcript the hooks get is Claude Code's JSONL", async () => {
+const HAVE_JQ = Bun.which("jq") !== null;
+
+test.skipIf(!HAVE_JQ)("the transcript the hooks get is Claude Code's JSONL", async () => {
   const model = fakeModel([reply("the answer")]);
   const { session, cwd } = await setup(
     {
@@ -434,103 +433,9 @@ test.skipIf(!HAVE_RALPH_TOOLS)("the transcript the hooks get is Claude Code's JS
   });
 });
 
-test.skipIf(!HAVE_RALPH_TOOLS)(
-  "ralph-loop's real Stop hook keeps the loop going from the transcript",
-  async () => {
-    const plugins = await tempDir();
-    const root = join(plugins, "ralph-loop");
-    await cp(join(import.meta.dir, "fixtures", "plugins", "ralph-loop"), root, { recursive: true });
-    await writeFile(
-      join(plugins, "installed.json"),
-      JSON.stringify({
-        version: 1,
-        plugins: { "ralph-loop@official": { root, version: "1", installedAt: "t" } },
-      }),
-    );
-    const cwd = await tempDir();
-    await mkdir(join(cwd, ".claude"), { recursive: true });
-    await writeFile(
-      join(cwd, ".claude", "ralph-loop.local.md"),
-      `---\nactive: true\niteration: 1\nmax_iterations: 3\ncompletion_promise: "DONE"\n---\nBuild the thing`,
-    );
-    const model = fakeModel([
-      reply("working"),
-      reply("still working"),
-      reply("<promise>DONE</promise>"),
-    ]);
-    const { session } = await setup({}, model, { config: { plugins, hooks: undefined }, cwd });
-    const { updates, result } = await run(session, "start");
-    expect(result.stopReason).toBe("end_turn");
-    // Twice back to work with the saved prompt, then the promise ends it.
-    expect(model.requests).toHaveLength(3);
-    expect(JSON.stringify(model.requests[1])).toContain("Build the thing");
-    expect(notices(updates).some((text) => text.includes("Stop hook sent the agent back"))).toBe(
-      true,
-    );
-    expect(existsSync(join(cwd, ".claude", "ralph-loop.local.md"))).toBe(false);
-  },
-);
-
-test.skipIf(!HAVE_PYTHON)(
-  "hookify's real scripts block a command by Claude Code's names",
-  async () => {
-    const plugins = await tempDir();
-    const root = join(plugins, "hookify");
-    await cp(join(import.meta.dir, "fixtures", "plugins", "hookify"), root, { recursive: true });
-    await writeFile(
-      join(plugins, "installed.json"),
-      JSON.stringify({
-        version: 1,
-        plugins: { "hookify@official": { root, version: "1", installedAt: "t" } },
-      }),
-    );
-    const cwd = await tempDir();
-    await mkdir(join(cwd, ".claude"), { recursive: true });
-    await writeFile(
-      join(cwd, ".claude", "hookify.no-rm.local.md"),
-      "---\nname: block-dangerous-rm\nenabled: true\nevent: bash\npattern: rm\\s+-rf\naction: block\n---\nDangerous rm!\n",
-    );
-    const model = fakeModel([
-      bashCall("rm -rf build", "b1"),
-      bashCall("echo fine", "b2"),
-      reply("ok"),
-    ]);
-    const { session } = await setup({}, model, { config: { plugins, hooks: undefined }, cwd });
-    const { updates, result } = await run(session, "go");
-    expect(result.stopReason).toBe("end_turn");
-    const calls = ofType(updates, "tool_call_update").filter(
-      (u) => u.status === "failed" || u.status === "completed",
-    );
-    expect(calls.map((call) => call.status)).toEqual(["failed", "completed"]);
-    expect(outputOf(updates)).toContain("Dangerous rm!");
-    expect(outputOf(updates)).toContain("fine");
-    // Its message is for the user too.
-    expect(notices(updates).join("\n")).toContain("block-dangerous-rm");
-  },
-);
-
-test("project hooks are read from .neo/settings.json", async () => {
-  const cwd = await tempDir();
-  await mkdir(join(cwd, ".neo"), { recursive: true });
-  await writeFile(
-    join(cwd, ".neo", "settings.json"),
-    JSON.stringify({
-      hooks: {
-        PreToolUse: [
-          { matcher: "Bash", hooks: [{ type: "command", command: "echo no >&2; exit 2" }] },
-        ],
-      },
-    }),
-  );
-  const model = fakeModel([bashCall("touch made"), reply("ok")]);
-  const { session } = await setup({}, model, { cwd, config: { hooks: undefined } });
-  await run(session, "go");
-  expect(existsSync(join(cwd, "made"))).toBe(false);
-});
-
 test("without hooks nothing changes", async () => {
   const model = fakeModel([bashCall("echo plain"), reply("ok")]);
-  const { session, asked } = await setup({}, model, { config: { hooks: undefined } });
+  const { session, asked } = await setup({}, model);
   const { updates } = await run(session, "go");
   expect(outputOf(updates)).toContain("plain");
   expect(asked[0]?.hook).toBeUndefined();

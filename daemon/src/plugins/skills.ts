@@ -1,12 +1,11 @@
 // Skills: instructions neo loads when the work calls for them, kept out of the system prompt
 // until then. A skill is a directory with a SKILL.md: frontmatter `name` and `description`, then
-// the text. They come from the harness itself (neo/skills), the user's
-// ~/.config/neo/skills and the session's <cwd>/.neo/skills; a later one replaces an earlier
-// one of the same name.
+// the text. They come from the enabled plugins, the user's ~/.config/neo/skills and the session's
+// <cwd>/.neo/skills; a later one replaces an earlier one of the same name.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { declaredPaths } from "./plugin-parts.ts";
-import { enabledPlugins, expandPluginRoot, type Plugin } from "./plugins.ts";
+import { declaredPaths } from "./parts.ts";
+import { enabledPlugins, expandPluginRoot, type Plugin } from "./registry.ts";
 
 export interface Skill {
   name: string;
@@ -20,9 +19,9 @@ export interface Skill {
 
 /** Where skills are looked for. The session's own is `<cwd>/.neo/skills`. */
 export interface SkillDirs {
-  bundled: string;
+  /** The user's (~/.config/neo/skills). */
   user: string;
-  /** The plugins directory (plugins.ts): the skills of the enabled plugins, under the others. */
+  /** The plugins directory (registry.ts): the skills of the enabled plugins, under the others. */
   plugins?: string;
 }
 
@@ -117,14 +116,14 @@ function pluginSkills(dir: string): Skill[] {
 }
 
 /**
- * The skills a session has: the enabled plugins', then bundled, the user's and the project's, by
- * name (a later one replaces an earlier one).
+ * The skills a session has: the enabled plugins', then the user's and the project's, by name (a
+ * later one replaces an earlier one).
  */
 export function loadSkills(cwd: string, dirs: SkillDirs | undefined): Skill[] {
   if (!dirs) return [];
   const byName = new Map<string, Skill>();
   if (dirs.plugins) for (const skill of pluginSkills(dirs.plugins)) byName.set(skill.name, skill);
-  for (const dir of [dirs.bundled, dirs.user, join(cwd, ".neo", "skills")]) {
+  for (const dir of [dirs.user, join(cwd, ".neo", "skills")]) {
     for (const skill of readSkills(dir)) byName.set(skill.name, skill);
   }
   return [...byName.values()];

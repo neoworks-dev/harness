@@ -4,7 +4,7 @@ import type { SessionEvent } from "@neoworks-dev/neo-protocol/types";
 import type { AgentSession, AgentUpdate } from "@neoworks-dev/neo-protocol/agent";
 import { createNeoAgent } from "../src/neo-agent.ts";
 import { INTERRUPTED_RESULT, repairMessages, restoreMessages } from "../src/restore.ts";
-import { fakeModel, reply, TEST_CONFIG, type FakeModel } from "./fake-model.ts";
+import { fakeModel, reply, TEST_NEO, type FakeModel } from "./fake-model.ts";
 import { tempDir } from "./helpers.ts";
 
 function user(text: string): Message {
@@ -52,7 +52,7 @@ function expectValid(messages: Message[]): void {
 }
 
 async function load(history: SessionEvent[], model: FakeModel): Promise<AgentSession> {
-  const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: model.streamFn });
+  const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
   return agent.loadSession({ sessionId: "s1", cwd: await tempDir(), history, mcpServers: [] });
 }
 
@@ -80,7 +80,7 @@ test("restores only what came after the context was last cleared", () => {
 test("a completed session continues exactly where it left off", async () => {
   // First run: a real session produces the log.
   const first = fakeModel([reply([call("c1")], "toolUse"), reply("all done")]);
-  const agent = createNeoAgent({ config: TEST_CONFIG, streamFn: first.streamFn });
+  const agent = createNeoAgent({ ...TEST_NEO, streamFn: first.streamFn });
   const session = await agent.newSession({ sessionId: "s1", cwd: await tempDir(), mcpServers: [] });
   const history: SessionEvent[] = [];
   const updates = await prompt(session, "first");

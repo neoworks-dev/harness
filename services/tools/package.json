@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@neoworks-dev/neo": "workspace:*",
     "@neoworks-dev/neo-sdk": "workspace:*"
   },
   "devDependencies": {

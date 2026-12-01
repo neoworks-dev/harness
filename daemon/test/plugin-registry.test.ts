@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { writeFile } from "node:fs/promises";
-import { enabledPlugins, expandPluginRoot } from "../src/plugins.ts";
+import { enabledPlugins, expandPluginRoot } from "../src/plugins/registry.ts";
 import { tempDir } from "./helpers.ts";
 
 test("enabled plugins come from installed.json, broken and disabled ones left out", async () => {

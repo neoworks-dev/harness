@@ -1,9 +1,9 @@
 // /plugin: marketplaces and the plugins installed from them (#25). The work is the
-// harness's (neo/src/plugin-install.ts); this reads the command line and tells the user, in
-// the session's log, what happened and what needs a new session.
+// installer's (install.ts); this reads the command line and tells the user, in the session's
+// log, what happened and what needs a new session.
 //
 //   /plugin                                   a menu: the plugins (enable, disable, uninstall),
-//                                             what to install, the marketplaces (plugin-menu.ts)
+//                                             what to install, the marketplaces (menu.ts)
 //   /plugin list                              what is installed, and the marketplaces
 //   /plugin marketplace add <owner/repo|url|path>, marketplace remove|update [name], marketplace list
 //   /plugin install <name>@<marketplace>      (the marketplace may be left out when one has it)
@@ -22,12 +22,12 @@ import {
   setPluginEnabled,
   uninstallPlugin,
   updateMarketplaces,
-} from "@neoworks-dev/neo/plugin-install";
-import { enabledPlugins, readInstalled } from "@neoworks-dev/neo/plugins";
+} from "./install.ts";
+import { enabledPlugins, readInstalled } from "./registry.ts";
 import type { Choice } from "@neoworks-dev/neo-protocol/types";
-import type { Asker } from "./asker.ts";
-import { BadRequestError } from "./focus.ts";
-import { type MenuData, type MenuView, menuChoice, menuStep } from "./plugin-menu.ts";
+import type { Asker } from "../asker.ts";
+import { BadRequestError } from "../focus.ts";
+import { type MenuData, type MenuView, menuChoice, menuStep } from "./menu.ts";
 
 const USAGE =
   "usage: /plugin [list] | marketplace add|remove|update|list … | install|uninstall|enable|disable <name>@<marketplace> | search [text]";

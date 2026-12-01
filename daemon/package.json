@@ -10,9 +10,14 @@
     "@neoworks/neoui": "link:@neoworks/neoui",
     "ajv": "^8.20.0",
     "diff": "^9.0.0",
-    "marked": "^18.1.1"
+    "marked": "^18.1.1",
+    "proper-lockfile": "^4.1.2"
+  },
+  "devDependencies": {
+    "@types/proper-lockfile": "^4.1.4"
   },
   "exports": {
+    "./plugin-lsp": "./src/plugins/lsp.ts",
     "./testing": "./src/testing.ts"
   }
 }

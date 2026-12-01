@@ -3,9 +3,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { createNeoAgent } from "@neoworks-dev/neo/neo";
+import { createNeoAgent } from "@neoworks-dev/neo";
 import type { SessionEvent } from "@neoworks-dev/neo-protocol/types";
-import { fakeModel, TEST_CONFIG } from "../../neo/test/fake-model.ts";
+import { fakeModel, TEST_CONFIG, TEST_CREDENTIALS } from "../../neo/test/fake-model.ts";
 import { startTestDaemon, type TestDaemon } from "../src/testing.ts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -24,6 +24,7 @@ const CONFIG = { ...TEST_CONFIG, provider: "openrouter", modelId: "anthropic/cla
 async function setup(offline = false): Promise<{ daemon: TestDaemon; session: string }> {
   const agent = createNeoAgent({
     config: CONFIG,
+    credentials: TEST_CREDENTIALS,
     streamFn: fakeModel([]).streamFn,
     fetch: (url) => {
       if (offline) return Promise.reject(new Error("offline"));

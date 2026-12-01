@@ -4,9 +4,6 @@ bin
 *.go
 go.work.sum
 fixtures/*/web.html
-<<<<<<< HEAD
-neo/test/fixtures/marketplace
-=======
-neo/test/fixtures/plugins
-neo/test/fixtures/agents
->>>>>>> hooks-agents
+daemon/test/fixtures/marketplace
+daemon/test/fixtures/plugins
+daemon/test/fixtures/agents

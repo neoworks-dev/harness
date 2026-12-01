@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { appIdFor, expandEnv, loadMcpServers, parseServer } from "../src/mcp-config.ts";
+import { appIdFor, expandEnv, loadMcpServers, parseServer } from "../src/gateway/mcp-config.ts";
 import { tempDir } from "./helpers.ts";
 
 test("app ids fit the pattern and can't clash with an app's", () => {

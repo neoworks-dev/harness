@@ -1,6 +1,4 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 import {
   getModels,
   getProviders,
@@ -10,12 +8,12 @@ import {
   type KnownProvider,
   type Model,
 } from "@earendil-works/pi-ai/compat";
-import { loadHarnessConfig } from "../src/config.ts";
+import { type HarnessConfig, parseHarnessConfig } from "../src/config.ts";
 import { createNeoAgent } from "../src/neo-agent.ts";
 import { pinnedTo, withRouting } from "../src/openrouter.ts";
 import { proxiedModel, throughProxy } from "../src/proxy.ts";
 import type { AgentUpdate } from "@neoworks-dev/neo-protocol/agent";
-import { TEST_CONFIG } from "./fake-model.ts";
+import { TEST_CONFIG, TEST_CREDENTIALS } from "./fake-model.ts";
 import { ofType, tempDir } from "./helpers.ts";
 
 /** A request the fake proxy got. */
@@ -255,7 +253,7 @@ test("a payload hook the options had still runs, before the body is put right", 
 test("neo's turns go through the proxy and its usage still counts cached tokens", async () => {
   const proxy = fakeProxy();
   const config = { ...TEST_CONFIG, proxy: { deepseek: proxy.url } };
-  const agent = createNeoAgent({ config });
+  const agent = createNeoAgent({ config, credentials: TEST_CREDENTIALS });
   const cwd = await tempDir();
   const session = await agent.newSession({ sessionId: "s1", cwd, mcpServers: [] });
   const updates: AgentUpdate[] = [];
@@ -282,7 +280,10 @@ test("neo's turns go through the proxy and its usage still counts cached tokens"
 
 test("generateText goes through the proxy too", async () => {
   const proxy = fakeProxy();
-  const agent = createNeoAgent({ config: { ...TEST_CONFIG, proxy: { deepseek: proxy.url } } });
+  const agent = createNeoAgent({
+    config: { ...TEST_CONFIG, proxy: { deepseek: proxy.url } },
+    credentials: TEST_CREDENTIALS,
+  });
   const text = await agent.generateText?.({ system: "s", prompt: "p" });
   expect(text).toBe("Hello from the proxy");
   expect(proxy.seen).toHaveLength(1);
@@ -290,7 +291,10 @@ test("generateText goes through the proxy too", async () => {
 
 test("a proxy that fails is the turn's error, with its message", async () => {
   const proxy = fakeProxy(400);
-  const agent = createNeoAgent({ config: { ...TEST_CONFIG, proxy: { deepseek: proxy.url } } });
+  const agent = createNeoAgent({
+    config: { ...TEST_CONFIG, proxy: { deepseek: proxy.url } },
+    credentials: TEST_CREDENTIALS,
+  });
   const cwd = await tempDir();
   const session = await agent.newSession({ sessionId: "s1", cwd, mcpServers: [] });
   const result = await session.prompt({
@@ -303,15 +307,12 @@ test("a proxy that fails is the turn's error, with its message", async () => {
   expect(result.error).toContain("nope");
 });
 
-async function configWith(proxy: unknown): Promise<() => ReturnType<typeof loadHarnessConfig>> {
-  const home = await tempDir();
-  await mkdir(join(home, ".config", "neo"), { recursive: true });
-  await writeFile(join(home, ".config", "neo", "config.json"), JSON.stringify({ proxy }));
-  return () => loadHarnessConfig({ HOME: home });
+function configWith(proxy: unknown): () => HarnessConfig {
+  return () => parseHarnessConfig({ proxy }, "config.json", {});
 }
 
-test("config.json's proxy is a provider-keyed object of http(s) URLs", async () => {
-  const good = await configWith({
+test("config.json's proxy is a provider-keyed object of http(s) URLs", () => {
+  const good = configWith({
     openrouter: "http://localhost:8787/v1",
     deepseek: "https://p.example/v1",
   });
@@ -319,16 +320,16 @@ test("config.json's proxy is a provider-keyed object of http(s) URLs", async () 
     openrouter: "http://localhost:8787/v1",
     deepseek: "https://p.example/v1",
   });
-  expect((await configWith({}))().proxy).toEqual({});
-  expect(await configWith("http://localhost:8787/v1")).toThrow("proxy must be an object");
-  expect(await configWith({ nonesuch: "http://x/v1" })).toThrow('unknown provider "nonesuch"');
-  expect(await configWith({ openrouter: "localhost:8787" })).toThrow(
+  expect(configWith({})().proxy).toEqual({});
+  expect(configWith("http://localhost:8787/v1")).toThrow("proxy must be an object");
+  expect(configWith({ nonesuch: "http://x/v1" })).toThrow('unknown provider "nonesuch"');
+  expect(configWith({ openrouter: "localhost:8787" })).toThrow(
     "proxy.openrouter must be an http(s) URL",
   );
-  expect(await configWith({ openrouter: "ftp://x/v1" })).toThrow("must be an http(s) URL");
-  expect(await configWith({ openrouter: 5 })).toThrow("must be an http(s) URL");
+  expect(configWith({ openrouter: "ftp://x/v1" })).toThrow("must be an http(s) URL");
+  expect(configWith({ openrouter: 5 })).toThrow("must be an http(s) URL");
 });
 
 test("no proxy setting, no proxy", () => {
-  expect(loadHarnessConfig({ HOME: "/nonexistent" }).proxy).toBeUndefined();
+  expect(parseHarnessConfig(undefined, "config.json", {}).proxy).toBeUndefined();
 });

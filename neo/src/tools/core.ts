@@ -7,7 +7,7 @@ import { createTodoWriteTool } from "./todo.ts";
 import { createWriteTool } from "./write.ts";
 import { createGatewayTools, type GatewayConnection } from "./gateway.ts";
 import type { RequestPermission } from "@neoworks-dev/neo-protocol/agent";
-import type { Skill } from "../skills.ts";
+import type { Skill } from "./skill.ts";
 import type { AssetResolver } from "./paths.ts";
 import { createWebTools, type WebToolsOptions } from "./web.ts";
 

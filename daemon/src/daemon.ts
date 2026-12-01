@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { findEnvKeys, getProviders } from "@earendil-works/pi-ai/compat";
 import type { Agent, McpServer } from "@neoworks-dev/neo-protocol/agent";
-import { type OAuthProvider, oauthProviders } from "@neoworks-dev/neo/auth";
+import { type OAuthProvider, oauthProviders } from "./accounts.ts";
 import type {
   DiffContent,
   SessionInfo,
@@ -18,7 +18,7 @@ import { AssetStore } from "./assets.ts";
 import { FocusManager } from "./focus.ts";
 import { ViewManager } from "./view/views.ts";
 import { Gateway } from "./gateway/gateway.ts";
-import { FileTools } from "./gateway/file-tools.ts";
+import { FileTools, type FileToolKit } from "./gateway/file-tools.ts";
 import { mcpHandler } from "./gateway/mcp-server.ts";
 import { McpServers, type McpServersOptions } from "./gateway/mcp-servers.ts";
 import { ConnectorRegistry } from "./gateway/registry.ts";
@@ -32,16 +32,12 @@ import {
   type GuestPrompts,
 } from "./guests/guests.ts";
 import { Harnesses } from "./harnesses.ts";
-import { loadMcpServers, projectMcpAllowed } from "@neoworks-dev/neo/mcp-config";
-import {
-  loadPluginCommands,
-  type PluginCommand,
-  pluginPrompt,
-} from "@neoworks-dev/neo/plugin-commands";
+import { loadMcpServers, projectMcpAllowed } from "./gateway/mcp-config.ts";
+import { loadPluginCommands, type PluginCommand, pluginPrompt } from "./plugins/commands.ts";
 import { Asker } from "./asker.ts";
 import { ToolFolders, userToolsDir } from "./tool-folders.ts";
 import { Commands, DAEMON_COMMANDS } from "./commands.ts";
-import { PluginCommands } from "./plugins.ts";
+import { PluginCommands } from "./plugins/command.ts";
 import { Login } from "./login.ts";
 import { MESSAGES_APP, Messenger } from "./messages.ts";
 import { handoffSummary } from "./handoff.ts";
@@ -97,12 +93,14 @@ export interface DaemonOptions {
   /** The providers /login offers an account login for. Default: pi-ai's. */
   oauthProviders?: () => OAuthProvider[];
   /**
-   * Where plugins are installed (neo/src/plugins.ts): /plugin works on it, and the enabled
+   * Where plugins are installed (plugins/registry.ts): /plugin works on it, and the enabled
    * plugins' commands, MCP servers and language servers are used. No plugins without.
    */
   plugins?: string;
+  /** neo's file tools, which the gateway offers guests in place of their own (neo.ts). */
+  fileTools?: FileToolKit;
   /**
-   * The MCP servers the daemon runs (see neo/src/mcp-config.ts): config.json, the enabled
+   * The MCP servers the daemon runs (see gateway/mcp-config.ts): config.json, the enabled
    * plugins' `.mcp.json`, and the sessions' directories when config.json allows. None without.
    */
   mcp?: {
@@ -580,12 +578,14 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       mcp: mcpHandler(
         gateway,
         // neo's file tools, for a guest that works with them in place of its own.
-        new FileTools({
-          cwd: (session) => store.getSession(session)?.cwd ?? options.defaultCwd,
-          resolveAsset: (handle) => assets.resolve(handle),
-          ask: (session, agent) => permissions.hook(session, agent),
-          changed: (path, session) => hub.fileChanged({ path, app: "agent", session }),
-        }),
+        options.fileTools &&
+          new FileTools({
+            kit: options.fileTools,
+            cwd: (session) => store.getSession(session)?.cwd ?? options.defaultCwd,
+            resolveAsset: (handle) => assets.resolve(handle),
+            ask: (session, agent) => permissions.hook(session, agent),
+            changed: (path, session) => hub.fileChanged({ path, app: "agent", session }),
+          }),
       ),
       assets,
     });

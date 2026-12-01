@@ -4,28 +4,23 @@
 // NEO_AGENT=neo|echo (default neo); NEO_SERVICES=none skips the background services (lsp);
 // NEO_TITLES=off keeps a model from writing session titles (/title still does, see titles.ts);
 // guests (Claude Code, Codex) are configured in guests/config.ts (NEO_GUESTS=none: none);
-// model and API key settings are read by the harness (see neo/src/config.ts).
+// neo's model and keys: config.json and the accounts (see neo.ts, credentials.ts).
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Agent } from "@neoworks-dev/neo-protocol/agent";
-import { authPaths } from "@neoworks-dev/neo/config";
-import { neoConfigDir } from "@neoworks-dev/neo/mcp-config";
 import { createDaemon } from "./daemon.ts";
 import { createEchoAgent } from "./echo-agent.ts";
 import { loadGuestConfigs } from "./guests/config.ts";
 import { createLogger, type Logger } from "./log.ts";
-import { resolvePaths } from "./paths.ts";
+import { createNeo, neoFileTools } from "./neo.ts";
+import { authPaths, neoConfigDir, resolvePaths } from "./paths.ts";
 import { servicesFor, startServices } from "./services.ts";
 import { loadTheme } from "./theme.ts";
 
-async function createAgent(name: string, log: Logger): Promise<Agent> {
+function createAgent(name: string, log: Logger): Agent {
   if (name === "echo") return createEchoAgent();
   if (name !== "neo") throw new Error(`unknown NEO_AGENT ${name} (expected neo or echo)`);
-  const { createNeoAgent } = await import("@neoworks-dev/neo/neo");
-  const { loadHarnessConfig } = await import("@neoworks-dev/neo/config");
-  const config = loadHarnessConfig();
-  log.info(`agent: neo, model ${config.provider}/${config.modelId}`);
-  return createNeoAgent({ config, logger: log });
+  return createNeo(log);
 }
 
 async function main(): Promise<void> {
@@ -33,7 +28,7 @@ async function main(): Promise<void> {
   const paths = resolvePaths();
   const daemon = await createDaemon({
     paths,
-    agent: await createAgent(process.env.NEO_AGENT ?? "neo", log),
+    agent: createAgent(process.env.NEO_AGENT ?? "neo", log),
     log,
     port: Number(process.env.NEO_PORT ?? 0),
     defaultCwd: homedir(),
@@ -42,6 +37,7 @@ async function main(): Promise<void> {
     titles: process.env.NEO_TITLES !== "off",
     accounts: authPaths(),
     plugins: join(neoConfigDir(), "plugins"),
+    fileTools: neoFileTools,
     mcp: { configFile: join(neoConfigDir(), "config.json") },
   });
   log.info(`listening on ${paths.socket} and ${daemon.info.url}, data in ${paths.dataDir}`);

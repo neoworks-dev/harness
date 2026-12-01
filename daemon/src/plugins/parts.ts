@@ -3,8 +3,8 @@
 // paths it points at. Skills, commands and MCP servers each read their own part with these.
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import type { Plugin } from "./plugins.ts";
-import { isRecord } from "./util.ts";
+import type { Plugin } from "./registry.ts";
+import { isRecord } from "../util.ts";
 
 /** A JSON file's object; undefined when it is missing, broken or not an object. */
 export function readJsonObject(path: string): Record<string, unknown> | undefined {

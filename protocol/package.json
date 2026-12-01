@@ -8,6 +8,7 @@
   "exports": {
     "./agent": "./src/agent.ts",
     "./context-events": "./src/context-events.ts",
+    "./prompt": "./src/prompt.ts",
     "./types": "./gen/types.ts",
     "./validate": "./src/validate.ts",
     "./core-tools": "./src/core-tools.ts"

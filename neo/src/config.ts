@@ -1,11 +1,8 @@
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+// neo's settings: its part of config.json, which the daemon reads and hands over (parseHarnessConfig),
+// with the NEO_* variables over it.
 import type { ThinkingLevel } from "./loop/index.ts";
-import { getEnvApiKey, getProviders } from "@earendil-works/pi-ai/compat";
+import { getProviders } from "@earendil-works/pi-ai/compat";
 import type { SafeSearch } from "@neoworks/websearch";
-import { accountProviders, resolveAccount, type AuthDeps, type ResolvedAccount } from "./auth.ts";
-import type { SkillDirs } from "./skills.ts";
 import { isRecord } from "./util.ts";
 
 const DEFAULT_MODEL = "deepseek/deepseek-flash";
@@ -27,27 +24,13 @@ export interface HarnessConfig {
    * Unset: what the registry says. Text-only models get a placeholder instead of each image.
    */
   images?: boolean;
-  /** From NEO_API_KEY; used when the provider's own env var is not set. */
-  apiKey?: string;
-  /** Neo's own accounts file (NEO_AUTH), read per request and written by /login. */
-  authPath: string;
-  /** pi's auth file, read lazily as the last key source; also refreshed in place. */
-  piAuthPath: string;
   /** For web_search and web_fetch. */
   web: WebConfig;
-  /** Where skills are found besides the session's own; none without. */
-  skills?: SkillDirs;
-  /** Where the harness installs Claude Code plugins (plugins.ts); none without. */
-  plugins?: string;
   /**
    * Base URLs that replace the models' own, by provider (`proxy` in config.json): requests of a
    * provider's models go to a proxy that forwards them. See proxy.ts.
    */
   proxy?: Record<string, string>;
-  /** The user's agent definitions (agents.ts); none without. */
-  agents?: string;
-  /** Claude Code hooks (`hooks` in config.json), in Claude Code's settings shape; see hooks.ts. */
-  hooks?: Record<string, unknown>;
 }
 
 /** The web tools' settings: the user's to choose, never the agent's. */
@@ -73,7 +56,7 @@ function parseSafeSearch(value: string, source: string): SafeSearch {
 function parseWeb(
   file: Record<string, unknown> | undefined,
   path: string,
-  env: NodeJS.ProcessEnv,
+  env: Record<string, string | undefined>,
 ): WebConfig {
   const section = file?.web;
   if (section !== undefined && !isRecord(section))
@@ -115,22 +98,6 @@ function parseProxy(value: unknown, path: string): Record<string, string> {
   return proxy;
 }
 
-/** Parses a JSON file; undefined if it doesn't exist. Throws on invalid JSON. */
-function readJson(path: string): unknown {
-  let text: string;
-  try {
-    text = readFileSync(path, "utf8");
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
-    throw error;
-  }
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new Error(`${path} is not valid JSON`);
-  }
-}
-
 function parseThinkingLevel(value: string, source: string): ThinkingLevel {
   const level = THINKING_LEVELS.find((candidate) => candidate === value);
   if (level) return level;
@@ -151,34 +118,16 @@ function parseImages(value: string, source: string): boolean {
   throw new Error(`${source}: expected 1 or 0, got "${value}"`);
 }
 
-/** Neo's accounts file (NEO_AUTH, else in the data dir) and pi's, which is read only. */
-export function authPaths(env: NodeJS.ProcessEnv = process.env): {
-  authPath: string;
-  piAuthPath: string;
-} {
-  const home = env.HOME || homedir();
-  // Where the daemon keeps its data (daemon/src/paths.ts).
-  const dataDir =
-    env.NEO_DATA_DIR ||
-    (env.XDG_DATA_HOME ? join(env.XDG_DATA_HOME, "neo") : join(home, ".local", "share", "neo"));
-  return {
-    authPath: env.NEO_AUTH || join(dataDir, "auth.json"),
-    piAuthPath: env.NEO_PI_AUTH || join(home, ".pi", "agent", "auth.json"),
-  };
-}
-
 /**
- * Reads `$XDG_CONFIG_HOME/neo/config.json` (optional; keys `model` = "provider/id",
- * `thinkingLevel`, `images`, `web`, `proxy` and `hooks`), overridden by NEO_MODEL, NEO_THINKING, NEO_IMAGES,
- * NEO_SAFE_SEARCH and NEO_SEARXNG_URL.
+ * neo's settings from config.json's object (`model` = "provider/id", `thinkingLevel`, `images`,
+ * `web`, `proxy`; undefined: no file), overridden by NEO_MODEL, NEO_THINKING, NEO_IMAGES,
+ * NEO_SAFE_SEARCH and NEO_SEARXNG_URL. `path` names the file in errors.
  */
-export function loadHarnessConfig(env: NodeJS.ProcessEnv = process.env): HarnessConfig {
-  const home = env.HOME || homedir();
-  const configHome = env.XDG_CONFIG_HOME || join(home, ".config");
-  const path = join(configHome, "neo", "config.json");
-  const file = readJson(path);
-  if (file !== undefined && !isRecord(file)) throw new Error(`${path} must contain an object`);
-
+export function parseHarnessConfig(
+  file: Record<string, unknown> | undefined,
+  path: string,
+  env: Record<string, string | undefined> = process.env,
+): HarnessConfig {
   let model = DEFAULT_MODEL;
   let modelSource = "default model";
   let thinking = "off";
@@ -203,96 +152,10 @@ export function loadHarnessConfig(env: NodeJS.ProcessEnv = process.env): Harness
   const config: HarnessConfig = {
     ...parseModel(model, modelSource),
     thinkingLevel: parseThinkingLevel(thinking, thinkingSource),
-    apiKey: env.NEO_API_KEY || undefined,
-    ...authPaths(env),
     web: parseWeb(file, path, env),
-    skills: {
-      bundled: join(import.meta.dir, "..", "skills"),
-      user: join(configHome, "neo", "skills"),
-      plugins: join(configHome, "neo", "plugins"),
-    },
-    plugins: join(configHome, "neo", "plugins"),
-    agents: join(configHome, "neo", "agents"),
   };
   if (env.NEO_IMAGES) config.images = parseImages(env.NEO_IMAGES, "NEO_IMAGES");
   else if (file && typeof file.images === "boolean") config.images = file.images;
   if (file?.proxy !== undefined) config.proxy = parseProxy(file.proxy, path);
-  if (file?.hooks !== undefined) {
-    if (!isRecord(file.hooks)) throw new Error(`${path}: hooks must be an object`);
-    config.hooks = file.hooks;
-  }
   return config;
-}
-
-/**
- * Provider env var (pi-ai) -> NEO_API_KEY -> neo's auth file -> pi's auth file. In the
- * files an API key counts as it is and an OAuth login as its access token, refreshed first (and
- * written back to the file it came from) when expired. Called per request, so a login added while
- * the daemon runs is picked up. `provider` defaults to the configured one; pass another when the
- * session uses a model of a different provider. Throws when a refresh fails.
- */
-export async function resolveAuth(
-  config: HarnessConfig,
-  provider: string = config.provider,
-  deps?: AuthDeps,
-): Promise<ResolvedAccount | undefined> {
-  const fromEnv = getEnvApiKey(provider);
-  if (fromEnv) return { apiKey: fromEnv };
-  if (config.apiKey) return { apiKey: config.apiKey };
-  return (
-    (await resolveAccount(config.authPath, provider, deps)) ??
-    (await resolveAccount(config.piAuthPath, provider, deps))
-  );
-}
-
-/** The key alone; see resolveAuth. */
-export async function resolveApiKey(
-  config: HarnessConfig,
-  provider: string = config.provider,
-  deps?: AuthDeps,
-): Promise<string | undefined> {
-  return (await resolveAuth(config, provider, deps))?.apiKey;
-}
-
-export function missingApiKeyMessage(
-  config: HarnessConfig,
-  provider: string = config.provider,
-): string {
-  const providerVar = `${provider.toUpperCase().replaceAll("-", "_")}_API_KEY`;
-  return (
-    `No API key or login for provider "${provider}". Set ${providerVar} or NEO_API_KEY ` +
-    `in the daemon's environment, or add it to ${config.authPath} (pi's ${config.piAuthPath} ` +
-    `works too).`
-  );
-}
-
-/** Where a provider's credential comes from; the first that has one, in resolveAuth's order. */
-export type CredentialSource = "env" | "config" | "neo" | "pi";
-
-export interface ProviderCredential {
-  provider: string;
-  source: CredentialSource;
-}
-
-/**
- * Every pi-ai provider with a credential resolveAuth would find: its env var, NEO_API_KEY (for
- * the configured provider only), an entry in neo's auth file or in pi's. Reads, never
- * refreshes or writes. In pi-ai's provider order.
- */
-export function providersWithCredential(
-  config: HarnessConfig,
-  deps: Pick<AuthDeps, "oauthProvider"> = {},
-): ProviderCredential[] {
-  const ours = new Set(accountProviders(config.authPath, deps.oauthProvider));
-  const pis = new Set(accountProviders(config.piAuthPath, deps.oauthProvider));
-  const found: ProviderCredential[] = [];
-  for (const provider of getProviders()) {
-    let source: CredentialSource | undefined;
-    if (getEnvApiKey(provider)) source = "env";
-    else if (config.apiKey && provider === config.provider) source = "config";
-    else if (ours.has(provider)) source = "neo";
-    else if (pis.has(provider)) source = "pi";
-    if (source) found.push({ provider, source });
-  }
-  return found;
 }

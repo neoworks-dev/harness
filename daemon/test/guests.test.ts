@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { SessionEvent, ViewItem } from "@neoworks-dev/neo-protocol/types";
-import { CORE_PROMPT, SYSTEM_PROMPT } from "../../neo/src/system-prompt.ts";
 import { loadGuestConfigs } from "../src/guests/config.ts";
 import {
   describeCall,
@@ -14,7 +13,7 @@ import {
   withNotebookEdit,
   withoutImageData,
 } from "../src/guests/guests.ts";
-import { GUEST_PROMPT, MAIN_PROMPT } from "../src/guests/prompt.ts";
+import { GUEST_PROMPT } from "../src/guests/prompt.ts";
 import { startTestDaemon, type TestDaemon } from "../src/testing.ts";
 import { FakeAgent } from "./fake-agent.ts";
 import { type AppTool, startMcpApp } from "./mcp-app.ts";
@@ -989,15 +988,6 @@ describe("/approvals", () => {
       asked,
     );
   });
-});
-
-test("every agent gets neo's core prompt, word for word, and its role", () => {
-  expect(GUEST_PROMPT).toStartWith(CORE_PROMPT);
-  expect(MAIN_PROMPT).toStartWith(CORE_PROMPT);
-  expect(SYSTEM_PROMPT).toStartWith(CORE_PROMPT);
-  expect(GUEST_PROMPT).toContain("You're a subagent");
-  expect(MAIN_PROMPT).toContain("You're the session's main agent");
-  expect(GUEST_PROMPT).toContain('"neo" MCP server');
 });
 
 test("a harness resumes its last conversation, unless the context was cleared since", () => {

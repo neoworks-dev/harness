@@ -8,15 +8,26 @@ import {
   type Message,
 } from "@earendil-works/pi-ai";
 import type { HarnessConfig } from "../src/config.ts";
+import type { Credentials, NeoAgentOptions } from "../src/neo-agent.ts";
 
 export const TEST_CONFIG: HarnessConfig = {
   provider: "deepseek",
   modelId: "deepseek-flash",
   thinkingLevel: "off",
-  apiKey: "test-key-not-real",
-  authPath: "/nonexistent/neo-auth.json",
-  piAuthPath: "/nonexistent/auth.json",
   web: { safeSearch: "moderate" },
+};
+
+/** A key for every provider; none of them is listed as having one. */
+export const TEST_CREDENTIALS: Credentials = {
+  resolve: () => Promise.resolve({ apiKey: "test-key-not-real" }),
+  providers: () => [],
+  missing: (provider) => `No key for ${provider}.`,
+};
+
+/** What createNeoAgent takes in tests, but the model. */
+export const TEST_NEO: Pick<NeoAgentOptions, "config" | "credentials"> = {
+  config: TEST_CONFIG,
+  credentials: TEST_CREDENTIALS,
 };
 
 export type Step =

@@ -7,11 +7,10 @@
 // (with `${CLAUDE_PLUGIN_ROOT}` expanded), and, when config.json says `"projectMcp": true`, from
 // `<cwd>/.mcp.json` of the user's sessions. A project's file starts programs of whoever wrote the
 // repository, so it is off until the user turns it on. The first source to name an app wins.
-import { homedir } from "node:os";
 import { join } from "node:path";
-import { declaredPaths, readJsonObject, readManifest } from "./plugin-parts.ts";
-import { enabledPlugins, expandPluginRoot, type Plugin } from "./plugins.ts";
-import { isRecord } from "./util.ts";
+import { declaredPaths, readJsonObject, readManifest } from "../plugins/parts.ts";
+import { enabledPlugins, expandPluginRoot, type Plugin } from "../plugins/registry.ts";
+import { isRecord } from "../util.ts";
 
 export type McpServerConfig =
   | { type: "stdio"; command: string; args: string[]; env: Record<string, string>; cwd?: string }
@@ -31,7 +30,7 @@ export interface McpServerSpec {
 export interface McpSources {
   /** ~/.config/neo/config.json. */
   configFile?: string;
-  /** The plugins directory (HarnessConfig.plugins). */
+  /** The plugins directory (plugins/registry.ts). */
   plugins?: string;
   /** Session directories whose `.mcp.json` counts, if config.json allows projects. */
   projects?: string[];
@@ -43,11 +42,6 @@ export interface LoadedMcp {
   servers: McpServerSpec[];
   /** What was skipped, in words for a log. */
   problems: string[];
-}
-
-/** Where neo keeps its configuration: $XDG_CONFIG_HOME/neo. */
-export function neoConfigDir(env: Record<string, string | undefined> = process.env): string {
-  return join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "neo");
 }
 
 /** `${VAR}` and `${VAR:-default}`, from `env`; an unset variable without a default is empty. */
