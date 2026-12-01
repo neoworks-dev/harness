@@ -15,7 +15,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
-import type { AgentUpdate } from "./agent.ts";
+import type { AgentUpdate } from "@neoworks-dev/neo-protocol/agent";
 import type { HookEvent, HookResult, Hooks } from "./hooks.ts";
 import type { AgentOptions } from "./loop/agent.ts";
 import { toClaudeCall, toNeoArgs, toolResponse, type ClaudeCall } from "./tool-names.ts";

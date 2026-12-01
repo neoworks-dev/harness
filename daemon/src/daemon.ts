@@ -2,7 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { findEnvKeys, getProviders } from "@earendil-works/pi-ai/compat";
-import type { Agent, McpServer } from "@neoworks-dev/neo/agent";
+import type { Agent, McpServer } from "@neoworks-dev/neo-protocol/agent";
 import { type OAuthProvider, oauthProviders } from "@neoworks-dev/neo/auth";
 import type {
   DiffContent,

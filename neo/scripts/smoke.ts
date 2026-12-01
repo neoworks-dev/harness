@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadHarnessConfig } from "../src/config.ts";
 import { createNeoAgent } from "../src/neo-agent.ts";
-import type { AgentUpdate } from "../src/agent.ts";
+import type { AgentUpdate } from "@neoworks-dev/neo-protocol/agent";
 
 function show(update: AgentUpdate): string | undefined {
   switch (update.type) {

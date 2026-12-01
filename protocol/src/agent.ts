@@ -25,12 +25,24 @@ import type {
   Usage,
   UserNote,
   Work,
-} from "@neoworks-dev/neo-protocol/types";
-import type { SafeSearch } from "@neoworks/websearch";
-import type { AgentInfo } from "./agents.ts";
+} from "../gen/types.ts";
 
-export type { SafeSearch };
-export type { AgentInfo } from "./agents.ts";
+/** How much adult content a web search may return (@neoworks/websearch's levels). */
+export type SafeSearch = "strict" | "moderate" | "off";
+
+/** Where an agent definition comes from. */
+export type AgentSource = "project" | "user" | "plugin";
+
+/** What a harness tells of one of its agent definitions (see Agent.agents), without its prompt. */
+export interface AgentInfo {
+  name: string;
+  description: string;
+  /** A model setting of the harness; absent when the agent takes the session's model. */
+  model?: string;
+  source: AgentSource;
+  /** The plugin's name, for a plugin's agent (`plugin:name` also finds it). */
+  plugin?: string;
+}
 
 /**
  * What an agent may emit during a prompt (ACP session/update plus harness_message and usage, and

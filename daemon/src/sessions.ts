@@ -15,7 +15,7 @@ import type {
   PromptParams,
   RequestPermission,
   SafeSearch,
-} from "@neoworks-dev/neo/agent";
+} from "@neoworks-dev/neo-protocol/agent";
 import type {
   SessionEvent,
   SessionInfo,

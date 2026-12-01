@@ -29,7 +29,7 @@ import {
   type SearchOptions,
 } from "@neoworks/websearch";
 import { Type } from "typebox";
-import type { RequestPermission } from "../agent.ts";
+import type { RequestPermission } from "@neoworks-dev/neo-protocol/agent";
 import type { WebConfig } from "../config.ts";
 import type { AgentState, AgentTool } from "../loop/index.ts";
 import { askToProceed, withNote } from "./permission.ts";

@@ -1,4 +1,4 @@
-import type { PermissionAsk, RequestPermission } from "../agent.ts";
+import type { PermissionAsk, RequestPermission } from "@neoworks-dev/neo-protocol/agent";
 
 /** What the user's answer asks of the tool beyond going ahead. */
 export interface Proceed {

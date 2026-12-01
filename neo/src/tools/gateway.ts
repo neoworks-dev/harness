@@ -8,7 +8,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { type CallToolResult, CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { CORE_TOOLS, type CoreToolName } from "@neoworks-dev/neo-protocol/core-tools";
-import type { McpServer } from "../agent.ts";
+import type { McpServer } from "@neoworks-dev/neo-protocol/agent";
 
 export interface GatewayConnection {
   call(

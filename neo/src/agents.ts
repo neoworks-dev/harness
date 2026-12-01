@@ -22,11 +22,12 @@
 // whatever else a Claude Code agent can carry.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
+import type { AgentInfo, AgentSource } from "@neoworks-dev/neo-protocol/agent";
 import { enabledPlugins } from "./plugins.ts";
 import { neoToolsFor, SEARCH_ONLY } from "./tool-names.ts";
 import { isRecord } from "./util.ts";
 
-export type AgentSource = "project" | "user" | "plugin";
+export type { AgentInfo, AgentSource };
 
 export interface AgentDefinition {
   name: string;
@@ -42,17 +43,6 @@ export interface AgentDefinition {
   source: AgentSource;
   path: string;
   /** The plugin's name (not its id), for a plugin's agent. */
-  plugin?: string;
-}
-
-/** What other code needs to know of a definition without its prompt. */
-export interface AgentInfo {
-  name: string;
-  description: string;
-  /** A neo model setting; absent when the agent takes the session's model. */
-  model?: string;
-  source: AgentSource;
-  /** The plugin's name, for a plugin's agent (`plugin:name` also finds it). */
   plugin?: string;
 }
 

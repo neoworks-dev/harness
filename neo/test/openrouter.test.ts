@@ -4,7 +4,7 @@ import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { getModels } from "@earendil-works/pi-ai/compat";
-import type { AgentSession, ConfigOption } from "../src/agent.ts";
+import type { AgentSession, ConfigOption } from "@neoworks-dev/neo-protocol/agent";
 import type { StreamFn } from "../src/loop/index.ts";
 import { createNeoAgent } from "../src/neo-agent.ts";
 import {

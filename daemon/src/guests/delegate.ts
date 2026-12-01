@@ -19,7 +19,7 @@
 // goes on with them before the subagent is over. One subagent per harness and directory runs at
 // a time, which is how a message finds its recipient.
 import { homedir } from "node:os";
-import type { AgentInfo, AgentUpdate, ConfigCategory, ConfigOption } from "@neoworks-dev/neo/agent";
+import type { AgentInfo, AgentUpdate, ConfigCategory, ConfigOption } from "@neoworks-dev/neo-protocol/agent";
 import { findAgent, listAgents } from "@neoworks-dev/neo/agents";
 import type { DelegateArgs, ModelsArgs } from "@neoworks-dev/neo-protocol/core-tools";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";

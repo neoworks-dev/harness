@@ -2,7 +2,7 @@
 // the user chose with /title-model.
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import type { GenerateTextParams } from "@neoworks-dev/neo/agent";
+import type { GenerateTextParams } from "@neoworks-dev/neo-protocol/agent";
 import type { SessionInfo } from "@neoworks-dev/neo-protocol/types";
 import type { GuestConfig } from "../src/guests/guests.ts";
 import {

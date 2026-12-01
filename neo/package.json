@@ -4,11 +4,9 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./agent": "./src/agent.ts",
     "./agents": "./src/agents.ts",
     "./auth": "./src/auth.ts",
     "./config": "./src/config.ts",
-    "./context-events": "./src/context-events.ts",
     "./file-tools": "./src/file-tools.ts",
     "./mcp-config": "./src/mcp-config.ts",
     "./neo": "./src/neo-agent.ts",

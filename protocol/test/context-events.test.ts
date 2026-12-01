@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ContextEvent } from "../src/agent.ts";
 import { formatPrompt, SHOW_DONT_TELL_OFF, SHOW_DONT_TELL_ON } from "../src/context-events.ts";
-import { SYSTEM_PROMPT } from "../src/system-prompt.ts";
 
 test("no events leaves the text unchanged", () => {
   expect(formatPrompt("hello\nworld", [])).toBe("hello\nworld");
@@ -91,13 +90,6 @@ test("escapes attribute values but not the user text", () => {
   expect(formatPrompt("a < b & c", events)).toBe(
     '<focus app="b" url="https://x/?a=1&amp;b=&quot;2&quot;&lt;3&gt;"/>\na < b & c',
   );
-});
-
-test("the system prompt uses underscore tool names and holds no session state", () => {
-  expect(SYSTEM_PROMPT).toContain("tools_search");
-  expect(SYSTEM_PROMPT).toContain("tools_call");
-  expect(SYSTEM_PROMPT).toContain("apps_launch");
-  expect(SYSTEM_PROMPT).not.toMatch(/tools\.\w|apps\.\w/);
 });
 
 test("first connect says what the app is for; a reconnect or a tool change says only that", () => {
@@ -204,14 +196,4 @@ test("Show, don't tell. asks for UI and hands over the library, or takes it back
   expect(formatPrompt("go", [{ type: "show_dont_tell", on: false }])).toBe(
     `<show-dont-tell on="false">\n${SHOW_DONT_TELL_OFF}\n</show-dont-tell>\ngo`,
   );
-});
-
-test("the system prompt is short: how neo works, the rest left to tools, ui_library and skills", () => {
-  expect(SYSTEM_PROMPT.length).toBeLessThan(2000);
-  expect(SYSTEM_PROMPT).toContain("```neoui block");
-  expect(SYSTEM_PROMPT).toContain("ui_library");
-  expect(SYSTEM_PROMPT).toContain("skills_load");
-  // What a tool needs said is in its description.
-  expect(SYSTEM_PROMPT).not.toContain("todo_write");
-  expect(SYSTEM_PROMPT).not.toContain("12:k3");
 });

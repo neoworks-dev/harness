@@ -7,7 +7,7 @@
 // model and API key settings are read by the harness (see neo/src/config.ts).
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Agent } from "@neoworks-dev/neo/agent";
+import type { Agent } from "@neoworks-dev/neo-protocol/agent";
 import { authPaths } from "@neoworks-dev/neo/config";
 import { neoConfigDir } from "@neoworks-dev/neo/mcp-config";
 import { createDaemon } from "./daemon.ts";

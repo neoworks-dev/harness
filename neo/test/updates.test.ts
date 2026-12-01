@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AgentUpdate } from "../src/agent.ts";
+import type { AgentUpdate } from "@neoworks-dev/neo-protocol/agent";
 import type { AgentEvent } from "../src/loop/index.ts";
 import { createUpdateMapper } from "../src/updates.ts";
 

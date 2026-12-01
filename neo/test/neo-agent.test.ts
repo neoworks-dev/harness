@@ -10,7 +10,7 @@ import type {
   ConfigCategory,
   ConfigOption,
   PromptResult,
-} from "../src/agent.ts";
+} from "@neoworks-dev/neo-protocol/agent";
 import type { StreamFn } from "../src/loop/index.ts";
 import { createNeoAgent } from "../src/neo-agent.ts";
 import { SYSTEM_PROMPT } from "../src/system-prompt.ts";

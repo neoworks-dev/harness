@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
 import type { AgentTool } from "../loop/index.ts";
 import { Type } from "typebox";
-import type { PermissionAsk, RequestPermission } from "../agent.ts";
+import type { PermissionAsk, RequestPermission } from "@neoworks-dev/neo-protocol/agent";
 import { fileLines, parseAnchor, resolveAnchor, tagLines } from "./hashline.ts";
 import { resolveWritablePath } from "./paths.ts";
 import { askToProceed, reviewEdit, withNote } from "./permission.ts";

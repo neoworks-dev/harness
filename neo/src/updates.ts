@@ -1,6 +1,6 @@
 import type { AgentEvent } from "./loop/index.ts";
 import type { ToolCallContent, ToolKind } from "@neoworks-dev/neo-protocol/types";
-import type { AgentUpdate } from "./agent.ts";
+import type { AgentUpdate } from "@neoworks-dev/neo-protocol/agent";
 import { HARNESS_NAME } from "./restore.ts";
 import { parseTodos } from "./tools/todo.ts";
 import { tailBytes } from "./tools/truncate.ts";

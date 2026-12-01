@@ -9,7 +9,7 @@ import type {
   PermissionAsk,
   PromptResult,
   RequestPermission,
-} from "../src/agent.ts";
+} from "@neoworks-dev/neo-protocol/agent";
 import type { HarnessConfig } from "../src/config.ts";
 import { createNeoAgent } from "../src/neo-agent.ts";
 import { fakeModel, reply, TEST_CONFIG, type FakeModel } from "./fake-model.ts";

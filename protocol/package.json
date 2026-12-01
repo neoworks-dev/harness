@@ -1,11 +1,13 @@
 {
   "name": "@neoworks-dev/neo-protocol",
   "version": "0.1.0",
-  "description": "The neo harness's protocol: message types, JSON schemas and the core tools.",
+  "description": "How neo's parts talk: message types, JSON schemas, the core tools and the contract between the daemon and a harness.",
   "license": "MIT",
   "private": true,
   "type": "module",
   "exports": {
+    "./agent": "./src/agent.ts",
+    "./context-events": "./src/context-events.ts",
     "./types": "./gen/types.ts",
     "./validate": "./src/validate.ts",
     "./core-tools": "./src/core-tools.ts"

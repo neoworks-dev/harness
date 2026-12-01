@@ -1,3 +1,5 @@
+// How a harness puts the context events (agent.ts) in front of the user's text: neo does it for
+// its own prompts, the daemon for the guests'.
 import type { ContextEvent } from "./agent.ts";
 
 function escapeAttr(value: string): string {

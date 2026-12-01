@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { fauxToolCall, type Message } from "@earendil-works/pi-ai";
 import type { SessionEvent } from "@neoworks-dev/neo-protocol/types";
-import type { AgentSession, AgentUpdate } from "../src/agent.ts";
+import type { AgentSession, AgentUpdate } from "@neoworks-dev/neo-protocol/agent";
 import { createNeoAgent } from "../src/neo-agent.ts";
 import { INTERRUPTED_RESULT, repairMessages, restoreMessages } from "../src/restore.ts";
 import { fakeModel, reply, TEST_CONFIG, type FakeModel } from "./fake-model.ts";

@@ -16,7 +16,7 @@ import { StringDecoder } from "node:string_decoder";
 import type { AgentTool } from "../loop/index.ts";
 import { Type } from "typebox";
 import { MAX_BYTES, MAX_LINES, truncateTail } from "./truncate.ts";
-import type { RequestPermission } from "../agent.ts";
+import type { RequestPermission } from "@neoworks-dev/neo-protocol/agent";
 import { type AssetResolver, resolveAssetsInCommand } from "./paths.ts";
 import { askToProceed, withNote } from "./permission.ts";
 

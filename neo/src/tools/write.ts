@@ -2,7 +2,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { AgentTool } from "../loop/index.ts";
 import { Type } from "typebox";
-import type { PermissionAsk, RequestPermission } from "../agent.ts";
+import type { PermissionAsk, RequestPermission } from "@neoworks-dev/neo-protocol/agent";
 import { resolveWritablePath } from "./paths.ts";
 import { askToProceed, reviewEdit, withNote } from "./permission.ts";
 

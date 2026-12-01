@@ -6,7 +6,7 @@ import type {
   NewSessionParams,
   PromptParams,
   PromptResult,
-} from "@neoworks-dev/neo/agent";
+} from "@neoworks-dev/neo-protocol/agent";
 
 interface Pending {
   params: PromptParams;

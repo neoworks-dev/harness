@@ -19,8 +19,8 @@ import type {
   McpServer,
   PromptResult,
   RequestPermission,
-} from "@neoworks-dev/neo/agent";
-import { formatPrompt } from "@neoworks-dev/neo/context-events";
+} from "@neoworks-dev/neo-protocol/agent";
+import { formatPrompt } from "@neoworks-dev/neo-protocol/context-events";
 import { isCoreToolName } from "@neoworks-dev/neo-protocol/core-tools";
 import type {
   PermissionOption,

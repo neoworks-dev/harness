@@ -1,7 +1,7 @@
 // neo's file tools on their own: hashline read, edit and write, for a harness that works with
 // them in place of its own (the daemon serves them to Claude Code over MCP).
 import { type JsonObject, validateToolArguments } from "@earendil-works/pi-ai";
-import type { RequestPermission } from "./agent.ts";
+import type { RequestPermission } from "@neoworks-dev/neo-protocol/agent";
 import type { AgentTool, AgentToolResult } from "./loop/index.ts";
 import { createEditTool } from "./tools/edit.ts";
 import type { AssetResolver } from "./tools/paths.ts";

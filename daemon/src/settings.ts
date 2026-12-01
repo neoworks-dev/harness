@@ -6,7 +6,7 @@
 // Safe search (/safesearch) is the user's, not a session's: one value for every session, and so
 // are the toggles /settings lists ("Show, don't tell.").
 // Nothing is set that the user didn't choose: each harness keeps its own defaults.
-import type { ConfigCategory, SafeSearch } from "@neoworks-dev/neo/agent";
+import type { ConfigCategory, SafeSearch } from "@neoworks-dev/neo-protocol/agent";
 import type { SettingName, UserSettings, Work } from "@neoworks-dev/neo-protocol/types";
 import type { SessionStore } from "./store.ts";
 

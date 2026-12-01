@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { OAuthRefresher } from "../src/auth.ts";
 import { providersWithCredential, type HarnessConfig } from "../src/config.ts";
 import { createNeoAgent } from "../src/neo-agent.ts";
-import type { AgentSession } from "../src/agent.ts";
+import type { AgentSession } from "@neoworks-dev/neo-protocol/agent";
 import { fakeModel } from "./fake-model.ts";
 import { errorMessage, tempDir } from "./helpers.ts";
 

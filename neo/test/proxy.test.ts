@@ -14,7 +14,7 @@ import { loadHarnessConfig } from "../src/config.ts";
 import { createNeoAgent } from "../src/neo-agent.ts";
 import { pinnedTo, withRouting } from "../src/openrouter.ts";
 import { proxiedModel, throughProxy } from "../src/proxy.ts";
-import type { AgentUpdate } from "../src/agent.ts";
+import type { AgentUpdate } from "@neoworks-dev/neo-protocol/agent";
 import { TEST_CONFIG } from "./fake-model.ts";
 import { ofType, tempDir } from "./helpers.ts";
 

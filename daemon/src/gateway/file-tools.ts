@@ -2,7 +2,7 @@
 // with them in place of its own (Claude Code, with /settings claude-tools neo). They run in the
 // session's directory and ask the way neo's own do: an edit with its diff, through the session's
 // approvals mode. A file they change is announced like the agents' edits (file.changed).
-import type { RequestPermission } from "@neoworks-dev/neo/agent";
+import type { RequestPermission } from "@neoworks-dev/neo-protocol/agent";
 import {
   type AgentTool,
   createFileTools,

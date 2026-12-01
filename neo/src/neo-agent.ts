@@ -27,7 +27,7 @@ import type {
   PromptParams,
   PromptResult,
   RequestPermission,
-} from "./agent.ts";
+} from "@neoworks-dev/neo-protocol/agent";
 import { resolveAccount } from "./auth.ts";
 import {
   agentInfo,
@@ -38,7 +38,7 @@ import {
   toolFilter,
 } from "./agents.ts";
 import type { AuthDeps } from "./auth.ts";
-import { formatPrompt } from "./context-events.ts";
+import { formatPrompt } from "@neoworks-dev/neo-protocol/context-events";
 import { Hooks, loadHooks } from "./hooks.ts";
 import {
   missingApiKeyMessage,

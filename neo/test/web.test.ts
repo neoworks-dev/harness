@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Engine, Fetch, Hit } from "@neoworks/websearch";
-import type { PermissionAsk, RequestPermission } from "../src/agent.ts";
+import type { PermissionAsk, RequestPermission } from "@neoworks-dev/neo-protocol/agent";
 import { createCoreTools } from "../src/tools/core.ts";
 import { createWebTools, fileNameFor, type WebToolsOptions } from "../src/tools/web.ts";
 import { errorMessage, resultText, tempDir } from "./helpers.ts";

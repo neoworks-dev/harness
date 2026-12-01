@@ -11,7 +11,7 @@
 // goes on without the file (see secretTimeout).
 // The question is a permission_request with the content to preview. "Allow for this session"
 // holds per session and kind (per file for sensitive ones), in memory only.
-import type { PermissionAnswer, PermissionAsk, RequestPermission } from "@neoworks-dev/neo/agent";
+import type { PermissionAnswer, PermissionAsk, RequestPermission } from "@neoworks-dev/neo-protocol/agent";
 import type {
   DiffContent,
   PermissionOption,
