@@ -1,0 +1,33 @@
+# neo for Android
+
+Follow and steer the sessions on your desktop from your phone. Kotlin, Jetpack Compose, no Google services.
+
+## Pair
+
+On the desktop, start the daemon with the remote listener and show the pairing code:
+
+```sh
+NEO_REMOTE=tailscale bun run daemon
+bun run pair
+```
+
+The phone must be on the same tailnet. Scan the QR code (or open the `neo://pair?…` link) and the app connects.
+
+## Build
+
+```sh
+cd apps/android
+./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testDebugUnitTest
+./gradlew :app:installDebug           # with a phone on adb
+```
+
+`local.properties` points at the SDK (`sdk.dir=…`, platform 37).
+
+## How it works
+
+- `protocol/`: the bus frames and the resolved view (`view.schema.json`), a hand-written subset of the generated types. Unknown tags decode into `Unknown…` variants, so a newer daemon doesn't break the app.
+- `bus/BusClient`: one WebSocket to the daemon's remote listener (`/bus`, bearer token), `bus.hello` → `bus.welcome`, requests matched to their replies by id.
+- `view/SessionView`: a session's view, the `view.snapshot` with every `view.patch` and `view.page` applied.
+- `sessions/`, `session/`: ViewModels and screens for the session list and one session.
+- `pairing/`: the pairing link and where it is kept.
