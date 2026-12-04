@@ -1,19 +1,51 @@
-// Turns the session store's changes into notifications, by [NotificationPolicy].
+// Turns the session store's changes into notifications, by [NotificationPolicy]; fills the ones that
+// ask with the question's buttons (read from the session's view, see [SessionViews]); keeps the
+// ongoing "working" notification; and runs what the buttons do ([answer], [reply]).
 package dev.neoworks.neo.notify
 
 import android.content.Context
+import dev.neoworks.neo.R
+import dev.neoworks.neo.bus.BusClient
+import dev.neoworks.neo.bus.BusException
+import dev.neoworks.neo.bus.ViewLeases
+import dev.neoworks.neo.protocol.Outgoing
 import dev.neoworks.neo.sessions.SessionEvent
 import dev.neoworks.neo.sessions.SessionStore
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
 
 class SessionNotifier(
     private val context: Context,
     private val store: SessionStore,
+    private val bus: BusClient,
+    leases: ViewLeases,
     scope: CoroutineScope,
 ) {
     private val posted = ConcurrentHashMap<String, NoteKind>()
+
+    private val lock = Any()
+    /** The question each asking notification carries buttons for (absent: none known yet). */
+    private val postedQuestion = HashMap<String, Question>()
+    /** Questions answered from a notification, until their card in the view says so too. */
+    private val answered = HashMap<String, MutableSet<String>>()
+
+    private val views = SessionViews(bus, leases, scope)
+
+    /** Whether the app is on screen, and which session it shows. */
+    private data class Screen(val visible: Boolean = false, val session: String? = null) {
+        /** The session being looked at: only counts while the app is on screen. */
+        val foreground: String? get() = if (visible) session else null
+    }
+
+    private val screen = MutableStateFlow(Screen())
 
     /**
      * The session the user has open on screen, or null. Set it when a session screen is shown and
@@ -24,6 +56,7 @@ class SessionNotifier(
     var foregroundSession: String? = null
         set(value) {
             field = value
+            screen.update { it.copy(session = value) }
             dropForeground()
         }
 
@@ -32,14 +65,26 @@ class SessionNotifier(
     var visible: Boolean = false
         set(value) {
             field = value
+            screen.update { it.copy(visible = value) }
             dropForeground()
         }
 
-    private fun foreground(): String? = if (visible) foregroundSession else null
+    private fun foreground(): String? = screen.value.foreground
 
     private fun dropForeground() {
         val session = foreground() ?: return
-        if (posted.remove(session) != null) Notifications.cancel(context, session)
+        if (posted.containsKey(session)) {
+            forget(session)
+            Notifications.cancel(context, session)
+        }
+    }
+
+    private fun forget(session: String) {
+        posted.remove(session)
+        synchronized(lock) {
+            postedQuestion.remove(session)
+            answered.remove(session)
+        }
     }
 
     init {
@@ -48,12 +93,41 @@ class SessionNotifier(
                 when (event) {
                     is SessionEvent.Changed -> handle(event)
                     is SessionEvent.Removed -> {
-                        posted.remove(event.id)
+                        forget(event.id)
                         Notifications.cancel(context, event.id)
                     }
                 }
             }
         }
+        // Follow the views that are worth reading: the sessions that ask, the one being worked on.
+        scope.launch {
+            combine(store.sessions, screen) { sessions, now ->
+                if (!Notifications.canPost(context)) {
+                    emptySet()
+                } else {
+                    val ids = askingSessions(sessions, now.foreground).mapTo(LinkedHashSet<String>()) { it.id }
+                    progressTarget(sessions, now.visible, now.foreground)?.let { ids += it.id }
+                    ids
+                }
+            }.distinctUntilChanged().collect { views.follow(it) }
+        }
+        // A question's buttons arrive with the view, after the notification: update it, quietly.
+        scope.launch {
+            combine(views.views, store.sessions) { _, _ -> }.collect {
+                for ((session, kind) in posted) if (kind == NoteKind.Asking) refreshQuestion(session)
+            }
+        }
+        val progress = combine(store.sessions, views.views, screen) { sessions, held, now ->
+            if (!Notifications.canPost(context)) null
+            else progressOf(sessions, held, now.visible, now.foreground)
+        }.distinctUntilChanged()
+        scope.launch {
+            progress.throttleLatest(PROGRESS_INTERVAL_MS).collect { p ->
+                if (p == null) Notifications.cancelProgress(context) else Notifications.postProgress(context, p)
+            }
+        }
+        // Ending is not throttled: the notification goes the moment there is nothing to show.
+        scope.launch { progress.collect { if (it == null) Notifications.cancelProgress(context) } }
     }
 
     private fun handle(event: SessionEvent.Changed) {
@@ -61,13 +135,111 @@ class SessionNotifier(
         when (val action = NotificationPolicy.decide(event.old, session, foreground(), posted[session.id])) {
             is NoteAction.Post -> {
                 posted[session.id] = action.kind
-                Notifications.post(context, session, action.kind)
+                val question = if (action.kind == NoteKind.Asking) questionOf(session.id) else null
+                synchronized(lock) {
+                    if (question != null) postedQuestion[session.id] = question else postedQuestion.remove(session.id)
+                }
+                Notifications.post(context, session, action.kind, question)
             }
             NoteAction.Clear -> {
-                posted.remove(session.id)
+                forget(session.id)
                 Notifications.cancel(context, session.id)
             }
             NoteAction.None -> Unit
         }
+    }
+
+    private fun questionOf(session: String): Question? {
+        val view = views.views.value[session] ?: return null
+        val skip = synchronized(lock) { answered[session].orEmpty().toSet() }
+        return findQuestion(view.items, skip)
+    }
+
+    /** Brings an asking notification in line with the question the view holds now. */
+    private fun refreshQuestion(session: String) {
+        synchronized(lock) {
+            if (posted[session] != NoteKind.Asking) return
+            val view = views.views.value[session] ?: return
+            val skip = answered[session].orEmpty()
+            val question = findQuestion(view.items, skip)
+            if (question == postedQuestion[session]) return
+            // What was answered from here is gone and nothing else is open: nothing left to show.
+            if (question == null && skip.isNotEmpty()) {
+                forget(session)
+                Notifications.cancel(context, session)
+                return
+            }
+            if (question != null) postedQuestion[session] = question else postedQuestion.remove(session)
+            val info = store.get(session) ?: return
+            Notifications.post(context, info, NoteKind.Asking, question, quiet = true)
+        }
+    }
+
+    /** The button of a question was pressed: sends the answer; a failure shows on the notification. */
+    suspend fun answer(session: String, ref: String, action: String, args: JsonElement?) {
+        try {
+            bus.request(ActionReceiver.REQUEST_TIMEOUT_MS) { Outgoing.uiAction(it, session, ref, action, args) }
+        } catch (e: CancellationException) {
+            if (e is TimeoutCancellationException) failed(session, e) else throw e
+            return
+        } catch (e: Exception) {
+            failed(session, e)
+            return
+        }
+        synchronized(lock) { answered.getOrPut(session) { HashSet() }.add(ref) }
+        if (views.views.value[session] == null) {
+            // Nothing to tell what else is open; the session's next change posts again if anything is.
+            forget(session)
+            Notifications.cancel(context, session)
+        } else {
+            refreshQuestion(session)
+        }
+    }
+
+    /** What was typed into Reply: sends it to the session as input. */
+    suspend fun reply(session: String, text: String) {
+        if (text.isBlank()) {
+            restore(session)
+            return
+        }
+        try {
+            bus.request(ActionReceiver.REQUEST_TIMEOUT_MS) { Outgoing.sessionInput(it, session, text.trim()) }
+        } catch (e: CancellationException) {
+            if (e is TimeoutCancellationException) failed(session, e) else throw e
+            return
+        } catch (e: Exception) {
+            failed(session, e)
+            return
+        }
+        // Until the session's change replaces it (running again clears a finished one).
+        restore(session, context.getString(R.string.note_sent))
+    }
+
+    private fun failed(session: String, error: Exception) {
+        val why = when (error) {
+            is TimeoutCancellationException -> "no answer from the daemon"
+            is BusException -> error.error.message
+            else -> error.message ?: error.toString()
+        }
+        restore(session, context.getString(R.string.note_send_failed, why))
+    }
+
+    /**
+     * Posts the session's notification again, with [status] for its text: a RemoteInput reply keeps
+     * its spinner until the notification is updated. Gone when the session no longer has one.
+     */
+    private fun restore(session: String, status: String? = null) {
+        val kind = posted[session]
+        val info = store.get(session)
+        if (kind == null || info == null) {
+            Notifications.cancel(context, session)
+            return
+        }
+        val question = synchronized(lock) { postedQuestion[session] }
+        Notifications.post(context, info, kind, question, status, quiet = true)
+    }
+
+    private companion object {
+        const val PROGRESS_INTERVAL_MS = 1_000L
     }
 }

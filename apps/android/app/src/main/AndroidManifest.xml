@@ -46,6 +46,11 @@
             </intent-filter>
         </activity>
 
+        <!-- The buttons on a notification: answer a question, reply. -->
+        <receiver
+            android:name=".notify.ActionReceiver"
+            android:exported="false" />
+
         <service
             android:name=".service.ConnectionService"
             android:exported="false"

@@ -3,7 +3,17 @@
 // message either waits for the turn to end (queue) or goes into it now (steer).
 package dev.neoworks.neo.session
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.ContextCompat
+import com.adamglin.phosphoricons.fill.Microphone
+import com.adamglin.phosphoricons.regular.Microphone
+import dev.neoworks.neo.protocol.SlashCommand
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -81,14 +91,51 @@ fun Composer(
     onSend: (text: String, steer: Boolean, images: List<String>) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
+    /** The session's harness's own slash commands, for the / menu. */
+    commands: List<SlashCommand> = emptyList(),
+    /** Writes out a recording (base64, format); null when it failed. */
+    transcribe: suspend (String, String) -> String? = { _, _ -> null },
 ) {
     val colors = NeoTheme.colors
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val assets = remember { (context.applicationContext as NeoApp).assets }
     val scope = rememberCoroutineScope()
     var text by rememberSaveable(session) { mutableStateOf("") }
     var steer by rememberSaveable(session) { mutableStateOf(false) }
     val attachments = remember(session) { mutableStateListOf<Attachment>() }
+    val suggestions = remember(text, commands) { slashSuggestions(text, commands).take(6) }
+
+    val recorder = remember { Recorder(context) }
+    var recording by remember { mutableStateOf(false) }
+    var transcribing by remember { mutableStateOf(false) }
+    DisposableEffect(recorder) { onDispose { recorder.stopQuietly() } }
+    fun startRecording() {
+        if (runCatching { recorder.start() }.isSuccess) {
+            recording = true
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+    fun stopRecording() {
+        recording = false
+        val audio = recorder.stop() ?: return
+        transcribing = true
+        scope.launch {
+            val heard = transcribe(audio, "ogg")
+            transcribing = false
+            if (!heard.isNullOrBlank()) text = if (text.isBlank()) heard.trim() else text.trimEnd() + " " + heard.trim()
+        }
+    }
+    val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) startRecording()
+    }
+    fun toggleMic() {
+        when {
+            recording -> stopRecording()
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> startRecording()
+            else -> askMic.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
 
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
         for (uri in uris) {
@@ -107,6 +154,7 @@ fun Composer(
     val uploading = attachments.any { it.path == null && !it.failed }
     val ready = (text.isNotBlank() || attachments.any { it.path != null }) && !uploading
     fun send() {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onSend(text.trim(), running && steer, attachments.mapNotNull { it.path })
         text = ""
         attachments.clear()
@@ -118,6 +166,7 @@ fun Composer(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (waiting.isNotEmpty()) Waiting(waiting)
+        if (suggestions.isNotEmpty()) SlashMenu(suggestions) { text = "/${it.name} " }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -146,7 +195,9 @@ fun Composer(
                         if (text.isEmpty()) {
                             Text(
                                 when {
-                                    !running -> "Message"
+                                    recording -> "Listening… tap the mic to stop"
+                                    transcribing -> "Writing out what you said…"
+                                    !running -> "Message, or / for commands"
                                     steer -> "Tell the running turn…"
                                     else -> "Message for after this turn…"
                                 },
@@ -169,6 +220,17 @@ fun Composer(
                     { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     size = ButtonSize.Small,
                 )
+                if (transcribing) {
+                    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { LoadingSpinner(size = 16.dp, color = colors.muted) }
+                } else {
+                    IconButton(
+                        if (recording) PhosphorIcons.Fill.Microphone else PhosphorIcons.Regular.Microphone,
+                        if (recording) "Stop recording" else "Speak",
+                        ::toggleMic,
+                        variant = if (recording) ButtonVariant.Danger else ButtonVariant.Ghost,
+                        size = ButtonSize.Small,
+                    )
+                }
                 AnimatedVisibility(running) { ModeToggle(steer) { steer = it } }
                 Spacer(Modifier.weight(1f))
                 when {
@@ -246,6 +308,34 @@ private fun Thumbnail(attachment: Attachment, onRemove: () -> Unit) {
             Modifier.align(Alignment.TopEnd).padding(3.dp).size(20.dp).clip(CircleShape).background(colors.fill).clickable(onClick = onRemove),
             contentAlignment = Alignment.Center,
         ) { Icon(PhosphorIcons.Bold.X, "Remove", size = 11.dp, tint = colors.onFill) }
+    }
+}
+
+/** The / menu above the field: a command's name, its arguments and what it does. */
+@Composable
+private fun SlashMenu(commands: List<SlashCommand>, onPick: (SlashCommand) -> Unit) {
+    val colors = NeoTheme.colors
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(colors.surface).border(1.dp, colors.line, RoundedCornerShape(18.dp)).padding(vertical = 4.dp),
+    ) {
+        commands.forEach { command ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onPick(command) }.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("/${command.name}", style = NeoTypography.BodySmall.copy(fontFamily = NeoTheme.fontFamilies.mono, fontWeight = FontWeight.Medium))
+                command.hint?.let { Text(it, style = NeoTypography.Caption.copy(fontFamily = NeoTheme.fontFamilies.mono), color = colors.faint, maxLines = 1) }
+                Text(
+                    command.description.orEmpty(),
+                    Modifier.weight(1f),
+                    style = NeoTypography.Caption,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

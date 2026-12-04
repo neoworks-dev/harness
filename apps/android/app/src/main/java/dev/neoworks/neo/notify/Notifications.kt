@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import dev.neoworks.neo.EXTRA_SESSION
 import dev.neoworks.neo.MainActivity
@@ -23,6 +24,8 @@ object Notifications {
     const val CHANNEL_CONNECTION = "connection"
     const val CHANNEL_QUESTIONS = "questions"
     const val CHANNEL_FINISHED = "finished"
+    const val CHANNEL_PROGRESS = "progress"
+    private const val PROGRESS_TAG = "progress"
 
     /** The service's notification id; session notifications use their session id as tag and id 0. */
     const val CONNECTION_ID = 1
@@ -51,6 +54,7 @@ object Notifications {
         channel(CHANNEL_CONNECTION, R.string.channel_connection, R.string.channel_connection_description, NotificationManager.IMPORTANCE_LOW)
         channel(CHANNEL_QUESTIONS, R.string.channel_questions, R.string.channel_questions_description, NotificationManager.IMPORTANCE_HIGH)
         channel(CHANNEL_FINISHED, R.string.channel_finished, R.string.channel_finished_description, NotificationManager.IMPORTANCE_DEFAULT)
+        channel(CHANNEL_PROGRESS, R.string.channel_progress, R.string.channel_progress_description, NotificationManager.IMPORTANCE_LOW)
     }
 
     /** Opens the app on a session, or just the app when [session] is null. */
@@ -66,36 +70,100 @@ object Notifications {
         )
     }
 
-    /** The notification for a session: [kind] says which channel and wording. */
-    fun session(context: Context, info: SessionInfo, kind: NoteKind): Notification {
+    /**
+     * The notification for a session: [kind] says which channel and wording. An asking one carries
+     * [question]'s options as buttons; both kinds carry Reply when there is room. [status] replaces
+     * the text (sent, failed); [quiet] is for updates, which must not sound again.
+     */
+    fun session(
+        context: Context,
+        info: SessionInfo,
+        kind: NoteKind,
+        question: Question? = null,
+        status: String? = null,
+        quiet: Boolean = false,
+    ): Notification {
         val title = info.displayTitle()
         val builder = NotificationCompat.Builder(context, if (kind == NoteKind.Asking) CHANNEL_QUESTIONS else CHANNEL_FINISHED)
             .setSmallIcon(R.drawable.ic_stat_neo)
             .setContentIntent(openIntent(context, info.id))
-            .setAutoCancel(true)
+            // A question stays until it is answered; the buttons on it must not take it away.
+            .setAutoCancel(kind == NoteKind.Finished)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setWhen(info.lastActivity)
+            .setOnlyAlertOnce(quiet)
+        val answers = if (kind == NoteKind.Asking) question?.answers.orEmpty() else emptyList()
         when (kind) {
             NoteKind.Asking -> builder
                 .setContentTitle(context.getString(R.string.note_needs_answer, title))
-                .setContentText(info.preview ?: context.getString(R.string.note_open))
+                .setContentText(status ?: question?.title ?: info.preview ?: context.getString(R.string.note_open))
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
             NoteKind.Finished -> builder
                 .setContentTitle(title)
-                .setContentText(info.preview ?: context.getString(R.string.note_finished_empty))
+                .setContentText(status ?: info.preview ?: context.getString(R.string.note_finished_empty))
         }
+        if (question != null) {
+            answers.take(MAX_ACTIONS).forEachIndexed { index, answer ->
+                builder.addAction(0, answer.label, ActionReceiver.answerIntent(context, info.id, question.ref, index, answer))
+            }
+        }
+        if (replyFits(answers.size)) builder.addAction(replyAction(context, info.id))
         return builder.build()
     }
 
+    private fun replyAction(context: Context, session: String): NotificationCompat.Action {
+        val input = RemoteInput.Builder(ActionReceiver.KEY_REPLY)
+            .setLabel(context.getString(R.string.note_reply_hint))
+            .build()
+        return NotificationCompat.Action.Builder(0, context.getString(R.string.note_reply), ActionReceiver.replyIntent(context, session))
+            .addRemoteInput(input)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+            .setShowsUserInterface(false)
+            .setAllowGeneratedReplies(false)
+            .build()
+    }
+
     /** Posts (or replaces: one notification per session) when notifications are allowed. */
-    fun post(context: Context, info: SessionInfo, kind: NoteKind) {
+    fun post(
+        context: Context,
+        info: SessionInfo,
+        kind: NoteKind,
+        question: Question? = null,
+        status: String? = null,
+        quiet: Boolean = false,
+    ) {
         if (!canPost(context)) return
         runCatching {
-            NotificationManagerCompat.from(context).notify(info.id, SESSION_NOTE_ID, session(context, info, kind))
+            NotificationManagerCompat.from(context)
+                .notify(info.id, SESSION_NOTE_ID, session(context, info, kind, question, status, quiet))
         }
     }
 
     fun cancel(context: Context, session: String) {
         NotificationManagerCompat.from(context).cancel(session, SESSION_NOTE_ID)
+    }
+
+    /** The ongoing "working" notification: calm, no sound, no heads-up; one for the app. */
+    fun progress(context: Context, progress: Progress): Notification =
+        NotificationCompat.Builder(context, CHANNEL_PROGRESS)
+            .setSmallIcon(R.drawable.ic_stat_neo)
+            .setContentTitle(progress.title)
+            .setContentText(progress.line ?: context.getString(R.string.note_working))
+            .setContentIntent(openIntent(context, progress.session))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setShowWhen(false)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+
+    fun postProgress(context: Context, progress: Progress) {
+        if (!canPost(context)) return
+        runCatching { NotificationManagerCompat.from(context).notify(PROGRESS_TAG, SESSION_NOTE_ID, progress(context, progress)) }
+    }
+
+    fun cancelProgress(context: Context) {
+        NotificationManagerCompat.from(context).cancel(PROGRESS_TAG, SESSION_NOTE_ID)
     }
 }

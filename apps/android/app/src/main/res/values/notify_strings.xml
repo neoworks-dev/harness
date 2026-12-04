@@ -7,6 +7,9 @@
     <string name="channel_finished">Finished</string>
     <string name="channel_finished_description">A session finished its turn.</string>
 
+    <string name="channel_progress">Working</string>
+    <string name="channel_progress_description">What a session is doing right now, while it runs.</string>
+
     <string name="connection_connected">Connected to %1$s</string>
     <string name="connection_connecting">Connecting to %1$s…</string>
     <string name="connection_reconnecting">Reconnecting…</string>
@@ -16,4 +19,10 @@
     <string name="note_needs_answer">%1$s needs your answer</string>
     <string name="note_open">Tap to answer</string>
     <string name="note_finished_empty">Finished</string>
+    <string name="note_working">Working…</string>
+    <string name="note_reply">Reply</string>
+    <string name="note_reply_hint">Message</string>
+    <string name="note_sent">Sent</string>
+    <string name="note_answered">Answered</string>
+    <string name="note_send_failed">Not sent: %1$s</string>
 </resources>

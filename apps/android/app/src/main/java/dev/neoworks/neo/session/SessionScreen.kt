@@ -63,7 +63,9 @@ import com.adamglin.phosphoricons.bold.ArrowDown
 import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.bold.Question
 import com.adamglin.phosphoricons.bold.X
+import com.adamglin.phosphoricons.regular.GitDiff
 import com.adamglin.phosphoricons.regular.List
+import com.adamglin.phosphoricons.regular.SlidersHorizontal
 import com.adamglin.phosphoricons.regular.Brain
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.CaretRight
@@ -94,7 +96,7 @@ import kotlinx.coroutines.launch
 /** One session as a chat: the newest at the bottom, the composer under it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit) {
+fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit, onOpenAgent: (SubagentRun) -> Unit = {}) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // No notifications for the session the user is looking at.
     dev.neoworks.neo.notify.ForegroundSession(state.id)
@@ -103,6 +105,8 @@ fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit) {
     val imageUrl: suspend (String) -> String? = remember(assets) { { src -> assets.imageUrl(src) } }
     val snackbar = remember { SnackbarHostState() }
     var showPanels by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showChanges by remember { mutableStateOf(false) }
 
     val info = state.info
     val view = state.view
@@ -128,6 +132,9 @@ fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit) {
                 panels = panels.isNotEmpty(),
                 onMenu = onMenu,
                 onPanels = { showPanels = true },
+                changed = (info?.added ?: 0) + (info?.removed ?: 0) > 0,
+                onChanges = { showChanges = true },
+                onSettings = { showSettings = true },
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (view == null) {
@@ -144,12 +151,15 @@ fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit) {
                     bottom.forEach { SurfaceCard(it, viewModel, imageUrl) }
                 }
             }
+            if (state.subagents.isNotEmpty()) AgentsStrip(state.subagents, onOpenAgent)
             Composer(
                 session = state.id,
                 running = running,
                 waiting = info?.waiting.orEmpty(),
                 onSend = { text, steer, images -> viewModel.send(text, steer, images) },
                 onStop = viewModel::cancel,
+                commands = info?.harness?.let { state.commands[it] }.orEmpty(),
+                transcribe = viewModel::transcribe,
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
@@ -165,6 +175,20 @@ fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit) {
             }
         }
     }
+    if (showSettings) {
+        ModalBottomSheet(onDismissRequest = { showSettings = false }, containerColor = NeoTheme.colors.canvas) {
+            SettingsSheet(viewModel) { command ->
+                viewModel.send(command)
+                showSettings = false
+            }
+        }
+    }
+    if (showChanges) {
+        val files = remember(view?.items) { changedFiles(view?.items.orEmpty()) }
+        ModalBottomSheet(onDismissRequest = { showChanges = false }, containerColor = NeoTheme.colors.canvas) {
+            ChangesSheet(files, info?.let { (it.added ?: 0) to (it.removed ?: 0) })
+        }
+    }
 }
 
 @Composable
@@ -176,6 +200,9 @@ private fun TopBar(
     panels: Boolean,
     onMenu: () -> Unit,
     onPanels: () -> Unit,
+    changed: Boolean,
+    onChanges: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val colors = NeoTheme.colors
     Column(Modifier.fillMaxWidth().background(colors.canvas).statusBarsPadding()) {
@@ -204,6 +231,8 @@ private fun TopBar(
                 }
             }
             if (panels) IconButton(PhosphorIcons.Regular.SquaresFour, "Panels", onPanels)
+            if (changed) IconButton(PhosphorIcons.Regular.GitDiff, "Changed files", onChanges)
+            IconButton(PhosphorIcons.Regular.SlidersHorizontal, "Agent and model", onSettings)
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
     }
@@ -212,7 +241,7 @@ private fun TopBar(
 // ---- The list -------------------------------------------------------------------------------
 
 @Composable
-private fun Chat(state: SessionState, viewModel: SessionViewModel, imageUrl: suspend (String) -> String?) {
+internal fun Chat(state: SessionState, viewModel: SessionViewModel, imageUrl: suspend (String) -> String?) {
     val view = state.view ?: return
     val listState = rememberLazyListState()
     // Newest first with reverseLayout: the newest row is at the bottom, and a growing one grows upward.

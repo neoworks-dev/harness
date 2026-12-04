@@ -24,7 +24,12 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import com.adamglin.phosphoricons.regular.PushPinSlash
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -247,9 +252,42 @@ private fun LazyListScope.rows(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+/** A chat in the sidebar; swiped right (or long-pressed) it is pinned or unpinned, and springs back. */
 @Composable
 private fun ChatRow(row: SessionRow, pinned: Boolean, selected: Boolean, now: Long, showProject: Boolean, actions: DrawerActions) {
+    val colors = NeoTheme.colors
+    val haptics = LocalHapticFeedback.current
+    val swipe = rememberSwipeToDismissBoxState(
+        confirmValueChange = { value ->
+            if (value == SwipeToDismissBoxValue.StartToEnd) {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                actions.togglePin(row.info.id)
+            }
+            false
+        },
+        positionalThreshold = { it * 0.35f },
+    )
+    SwipeToDismissBox(
+        state = swipe,
+        enableDismissFromEndToStart = false,
+        backgroundContent = {
+            Row(
+                Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(colors.successSoft).padding(start = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(if (pinned) PhosphorIcons.Regular.PushPinSlash else PhosphorIcons.Fill.PushPin, null, size = 16.dp, tint = colors.success)
+                Text(if (pinned) "Unpin" else "Pin", style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium), color = colors.success)
+            }
+        },
+    ) {
+        ChatRowContent(row, pinned, selected, now, showProject, actions)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatRowContent(row: SessionRow, pinned: Boolean, selected: Boolean, now: Long, showProject: Boolean, actions: DrawerActions) {
     val colors = NeoTheme.colors
     val haptics = LocalHapticFeedback.current
     val session = row.info

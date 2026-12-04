@@ -27,9 +27,12 @@ data class SessionView(
     val surfaces: Map<String, ViewItem> = emptyMap(),
     /** Items older than the first one held, not loaded yet (view.page brings them). */
     val before: Int = 0,
+    /** Set for one subagent's view (view.subscribe with agent); null for the session's own. */
+    val agent: String? = null,
 ) {
     companion object {
         fun of(snapshot: ViewSnapshot): SessionView = SessionView(
+            agent = snapshot.agent,
             session = snapshot.session,
             seq = snapshot.seq,
             items = snapshot.items.filter { it.place == null },
@@ -40,7 +43,7 @@ data class SessionView(
 
     /** This view with a patch applied; one that is not newer than [seq] changes nothing. */
     fun apply(patch: ViewPatch): SessionView {
-        if (patch.session != session || patch.agent != null || patch.seq <= seq) return this
+        if (patch.session != session || patch.agent != agent || patch.seq <= seq) return this
         var items = items
         var surfaces = surfaces
         for (op in patch.ops) {
@@ -81,7 +84,7 @@ data class SessionView(
 
     /** This view with an older page put in front (the reply to view.page). */
     fun prepend(page: ViewPage): SessionView {
-        if (page.session != session || page.agent != null) return this
+        if (page.session != session || page.agent != agent) return this
         val held = items.mapTo(HashSet()) { it.ref }
         val older = page.items.filter { it.place == null && it.ref !in held }
         return copy(items = older + items, before = page.before ?: 0)

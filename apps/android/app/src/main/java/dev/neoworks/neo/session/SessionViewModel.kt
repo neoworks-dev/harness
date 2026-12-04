@@ -20,7 +20,12 @@ import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.bus.ViewLeases
 import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.Outgoing
+import dev.neoworks.neo.protocol.HarnessSettings
 import dev.neoworks.neo.protocol.SessionInfo
+import dev.neoworks.neo.protocol.SlashCommand
+import dev.neoworks.neo.protocol.Subagent
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import dev.neoworks.neo.sessions.SessionEvent
 import dev.neoworks.neo.sessions.SessionStore
 import dev.neoworks.neo.view.SessionView
@@ -52,7 +57,24 @@ data class SessionState(
     val stale: Boolean = false,
     /** The daemon deleted the session. */
     val removed: Boolean = false,
+    /** The slash commands each harness offers in this session, beyond the daemon's own. */
+    val commands: Map<String, List<SlashCommand>> = emptyMap(),
+    /** Set when this follows one subagent's work (its `agent` label), not the session's own view. */
+    val agent: String? = null,
+    /** The session's subagents, the newest started first (only with withCommands). */
+    val subagents: List<SubagentRun> = emptyList(),
 )
+
+/** A subagent and how its run went; [endedAt] null while it runs. */
+data class SubagentRun(
+    val subagent: Subagent,
+    val startedAt: Long,
+    val endedAt: Long? = null,
+    val stopReason: String? = null,
+    val error: String? = null,
+) {
+    val running: Boolean get() = endedAt == null
+}
 
 class SessionViewModel(
     private val bus: BusClient,
@@ -60,15 +82,21 @@ class SessionViewModel(
     private val store: SessionStore? = null,
     /** Shared with every other holder of a view of this session (ViewLeases). */
     private val leases: ViewLeases? = null,
+    /** Follow the event log for the harnesses' slash commands and the subagents (the open chat). */
+    private val withCommands: Boolean = false,
+    /** Follow one subagent's work (view.subscribe with agent) instead of the session's view. */
+    private val agent: String? = null,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(SessionState(id, info = store?.get(id), connection = bus.state.value))
+    private val _state = MutableStateFlow(SessionState(id, info = store?.get(id), connection = bus.state.value, agent = agent))
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     private val lock = Any()
     private var inFlight = 0
+    /** The daemon keeps a subscription per session and agent: a subagent's view leases on its own. */
+    private val lease = if (agent == null) id else "$id#$agent"
 
     init {
-        leases?.take(id)
+        leases?.take(lease)
         // Collectors first: they must be listening before the first subscribe's snapshot comes.
         viewModelScope.launch {
             bus.incoming.collect { frame -> _state.update { reduce(it, frame) } }
@@ -89,15 +117,33 @@ class SessionViewModel(
             bus.state.collectLatest { connection ->
                 // Whatever view is held predates this connection until its snapshot comes.
                 _state.update { it.copy(connection = connection, stale = it.view != null) }
-                if (connection is BusState.Connected) subscribe()
+                if (connection is BusState.Connected) {
+                    if (withCommands) {
+                        // A fresh replay rebuilds the subagent list.
+                        _state.update { it.copy(subagents = emptyList()) }
+                        bus.send(Outgoing.sessionSubscribe(bus.nextId(), id, LOG_TYPES))
+                    }
+                    subscribe()
+                }
             }
         }
+    }
+
+    /** What the session's harnesses offer to set; empty when the daemon couldn't say. */
+    suspend fun settings(): List<HarnessSettings> =
+        (ask { Outgoing.sessionSettings(it, id) }.first as? Incoming.Settings)?.harnesses.orEmpty()
+
+    /** Writes out a recording; null when it failed (the error goes to the snackbar). */
+    suspend fun transcribe(base64: String, format: String): String? {
+        val (reply, error) = ask { Outgoing.speechTranscribe(it, base64, format) }
+        error?.let(::fail)
+        return (reply as? Incoming.SpeechText)?.text
     }
 
     private suspend fun subscribe() {
         var failures = 0
         while (true) {
-            val error = call { Outgoing.viewSubscribe(it, id, tail = TAIL) } ?: return
+            val error = call { Outgoing.viewSubscribe(it, id, tail = TAIL, agent = agent) } ?: return
             if (error is BusException) {
                 if (error.error.code == "not_found") _state.update { it.copy(removed = true) }
                 fail(error)
@@ -119,7 +165,7 @@ class SessionViewModel(
         if (view.before == 0 || _state.value.loadingOlder || _state.value.stale) return
         _state.update { it.copy(loadingOlder = true) }
         viewModelScope.launch {
-            val (reply, error) = ask { Outgoing.viewPage(it, id, oldest.ref, TAIL) }
+            val (reply, error) = ask { Outgoing.viewPage(it, id, oldest.ref, TAIL, agent) }
             if (reply is Incoming.Page) _state.update { s -> s.copy(view = s.view?.prepend(reply.page)) }
             error?.let(::fail)
             _state.update { it.copy(loadingOlder = false) }
@@ -139,6 +185,11 @@ class SessionViewModel(
     }
 
     fun cancel() = act { Outgoing.sessionCancel(it, id) }
+
+    /** Stops a running subagent of this session (neo.cancel_agent, by its subagent_started id). */
+    fun stopSubagent(subagentId: String) = act {
+        Outgoing.uiAction(it, id, "", "neo.cancel_agent", buildJsonObject { put("id", subagentId) })
+    }
 
     fun dismissError() = _state.update { it.copy(error = null) }
 
@@ -182,18 +233,23 @@ class SessionViewModel(
     }
 
     override fun onCleared() {
-        if (leases?.release(id) != false) bus.send(Outgoing.viewUnsubscribe(bus.nextId(), id))
+        if (leases?.release(lease) != false) bus.send(Outgoing.viewUnsubscribe(bus.nextId(), id, agent))
+        if (withCommands) bus.send(Outgoing.sessionUnsubscribe(bus.nextId(), id))
     }
 
     companion object {
         /** Items a session opens with; older ones page in. */
         const val TAIL = 40
         private const val SUBSCRIBE_TRIES = 3
+
+        /** What the chat reads from the event log; the view carries everything else. */
+        private val LOG_TYPES = setOf("commands_available", "subagent_started", "subagent_ended")
         private const val SUBSCRIBE_RETRY_MS = 2_000L
 
-        fun factory(app: NeoApp, id: String): ViewModelProvider.Factory = viewModelFactory {
-            initializer { SessionViewModel(app.bus, id, app.sessionStore, app.viewLeases) }
-        }
+        fun factory(app: NeoApp, id: String, withCommands: Boolean = false, agent: String? = null): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { SessionViewModel(app.bus, id, app.sessionStore, app.viewLeases, withCommands, agent) }
+            }
 
         /**
          * The state after a frame from the bus. The main view's snapshot replaces whatever is held
@@ -202,7 +258,7 @@ class SessionViewModel(
          */
         fun reduce(state: SessionState, frame: Incoming): SessionState = when (frame) {
             is Incoming.Snapshot ->
-                if (frame.snapshot.session == state.id && frame.snapshot.agent == null) {
+                if (frame.snapshot.session == state.id && frame.snapshot.agent == state.agent) {
                     state.copy(view = SessionView.of(frame.snapshot), stale = false)
                 } else {
                     state
@@ -211,6 +267,25 @@ class SessionViewModel(
                 if (state.stale || state.view == null) state else state.copy(view = state.view.apply(frame.patch))
             is Incoming.SessionChanged ->
                 if (frame.session.id == state.id) state.copy(info = frame.session) else state
+            // The latest offer of a harness replaces its earlier one.
+            is Incoming.Commands ->
+                if (frame.session == state.id) state.copy(commands = state.commands + (frame.harness to frame.commands)) else state
+            is Incoming.SubagentStarted ->
+                if (frame.session != state.id || state.subagents.any { it.subagent.id == frame.subagent.id }) {
+                    state
+                } else {
+                    state.copy(subagents = listOf(SubagentRun(frame.subagent, frame.ts)) + state.subagents)
+                }
+            is Incoming.SubagentEnded ->
+                if (frame.session != state.id) {
+                    state
+                } else {
+                    state.copy(
+                        subagents = state.subagents.map {
+                            if (it.subagent.id == frame.id) it.copy(endedAt = frame.ts, stopReason = frame.stopReason, error = frame.error) else it
+                        },
+                    )
+                }
             else -> state
         }
     }

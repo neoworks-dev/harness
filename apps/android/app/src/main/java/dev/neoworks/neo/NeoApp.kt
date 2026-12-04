@@ -60,7 +60,7 @@ class NeoApp : Application() {
         sessionStore = SessionStore()
         sessionSync = SessionSync(bus, sessionStore, scope)
         Notifications.createChannels(this)
-        notifier = SessionNotifier(this, sessionStore, scope)
+        notifier = SessionNotifier(this, sessionStore, bus, viewLeases, scope)
         network = NetworkWatcher(this, bus).also { it.start() }
 
         // The service runs while the bus is trying to be connected, and not when it is off or refused.

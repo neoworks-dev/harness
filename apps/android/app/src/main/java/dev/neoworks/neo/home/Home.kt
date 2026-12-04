@@ -21,6 +21,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.neoworks.neo.NeoApp
+import dev.neoworks.neo.session.AgentScreen
 import dev.neoworks.neo.session.SessionScreen
 import dev.neoworks.neo.session.SessionViewModel
 import dev.neoworks.neo.sessions.SessionsScreen
@@ -114,8 +115,31 @@ fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> U
             composable("chat/{id}") { backStackEntry ->
                 val id = backStackEntry.arguments?.getString("id") ?: return@composable
                 SessionScreen(
-                    viewModel = viewModel(key = id, factory = SessionViewModel.factory(app, id)),
+                    viewModel = viewModel(key = id, factory = SessionViewModel.factory(app, id, withCommands = true)),
                     onMenu = openDrawer,
+                    onOpenAgent = { run ->
+                        val child = run.subagent.child
+                        if (child != null) {
+                            openChat(child)
+                        } else {
+                            // On top of its chat: back returns to it, and the chat's model (its
+                            // subagents, Stop) stays alive for the agent's screen.
+                            nav.navigate("agent/${Uri.encode(id)}/${Uri.encode(run.subagent.id)}/${Uri.encode(run.subagent.agent)}")
+                        }
+                    },
+                )
+            }
+            composable("agent/{id}/{sub}/{agent}") { backStackEntry ->
+                val id = backStackEntry.arguments?.getString("id") ?: return@composable
+                val sub = backStackEntry.arguments?.getString("sub") ?: return@composable
+                val agent = backStackEntry.arguments?.getString("agent") ?: return@composable
+                val chatEntry = remember(backStackEntry) { nav.previousBackStackEntry }
+                if (chatEntry == null) return@composable
+                AgentScreen(
+                    viewModel = viewModel(key = "$id#$agent", factory = SessionViewModel.factory(app, id, agent = agent)),
+                    parent = viewModel(viewModelStoreOwner = chatEntry, key = id, factory = SessionViewModel.factory(app, id, withCommands = true)),
+                    subagentId = sub,
+                    onBack = { nav.popBackStack() },
                 )
             }
             composable("inbox") { InboxScreen(onMenu = openDrawer, onOpen = openChat) }

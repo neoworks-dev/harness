@@ -89,6 +89,58 @@ data class HarnessInfo(
     val signedIn: Boolean? = null,
 )
 
+/** What a harness offers to set in a session (model, effort, mode); session.settings_result. */
+@Serializable
+data class HarnessSettings(
+    val name: String,
+    val title: String,
+    val current: Boolean = false,
+    val options: List<ConfigOption> = emptyList(),
+    val error: String? = null,
+)
+
+/** category: model | thought_level | mode (/model, /effort, /mode). */
+@Serializable
+data class ConfigOption(val category: String, val current: String? = null, val values: List<ConfigValue> = emptyList())
+
+@Serializable
+data class ConfigValue(val value: String, val name: String, val description: String? = null)
+
+/** A command of the / menu. */
+@Serializable
+data class SlashCommand(val name: String, val description: String? = null, val hint: String? = null)
+
+@Serializable
+private data class SettingsPayload(val harnesses: List<HarnessSettings> = emptyList())
+
+@Serializable
+private data class SpeechTextPayload(val text: String = "")
+
+@Serializable
+private data class EventRecord(val session: String, val ts: Long = 0, val event: JsonObject)
+
+/**
+ * A subagent (subagent_started). [agent] labels its work: view.subscribe {session, agent} shows
+ * it. [child] is set when it runs as a session of its own. [id] is what neo.cancel_agent takes.
+ */
+@Serializable
+data class Subagent(
+    val id: String,
+    val agent: String,
+    val name: String? = null,
+    val task: String? = null,
+    val model: String? = null,
+    val child: String? = null,
+    val background: Boolean? = null,
+    val native: Boolean? = null,
+)
+
+@Serializable
+private data class SubagentEndedEvent(val id: String, val stopReason: String? = null, val error: String? = null)
+
+@Serializable
+private data class CommandsOffer(val harness: String, val commands: List<SlashCommand> = emptyList())
+
 @Serializable
 private data class HarnessesPayload(val harnesses: List<HarnessInfo> = emptyList())
 
@@ -118,6 +170,16 @@ sealed interface Incoming {
     data class SessionCreated(val id: String, val session: SessionInfo) : Incoming
     /** Reply to harnesses.list. */
     data class Harnesses(val id: String, val harnesses: List<HarnessInfo>) : Incoming
+    /** Reply to session.settings. */
+    data class Settings(val id: String, val harnesses: List<HarnessSettings>) : Incoming
+    /** Reply to speech.transcribe. */
+    data class SpeechText(val id: String, val text: String) : Incoming
+    /** A harness's slash commands, from session.events. */
+    data class Commands(val session: String, val harness: String, val commands: List<SlashCommand>) : Incoming
+    /** A subagent started (session.events); [ts] Unix ms. */
+    data class SubagentStarted(val session: String, val ts: Long, val subagent: Subagent) : Incoming
+    /** The subagent started under [id] finished, failed or was stopped. */
+    data class SubagentEnded(val session: String, val ts: Long, val id: String, val stopReason: String?, val error: String?) : Incoming
     /** Any other topic, or a known one whose payload didn't decode. */
     data class Other(val topic: String, val id: String?, val payload: JsonElement?) : Incoming
 
@@ -132,6 +194,8 @@ sealed interface Incoming {
             is AssetInfo -> id
             is SessionCreated -> id
             is Harnesses -> id
+            is Settings -> id
+            is SpeechText -> id
             is Other -> id
             else -> null
         }
@@ -163,6 +227,28 @@ sealed interface Incoming {
                 "asset.info" -> AssetInfo(id ?: return null, decode(Asset.serializer()))
                 "session.info" -> SessionCreated(id ?: return null, decode(SessionInfo.serializer()))
                 "harnesses.list_result" -> Harnesses(id ?: return null, decode(HarnessesPayload.serializer()).harnesses)
+                "session.settings_result" -> Settings(id ?: return null, decode(SettingsPayload.serializer()).harnesses)
+                "speech.text" -> SpeechText(id ?: return null, decode(SpeechTextPayload.serializer()).text)
+                "session.events" -> {
+                    val record = decode(EventRecord.serializer())
+                    val event = record.event
+                    when (event["type"].stringOrNull()) {
+                        "commands_available" -> {
+                            val offer = NeoJson.decodeFromJsonElement(CommandsOffer.serializer(), event)
+                            Commands(record.session, offer.harness, offer.commands)
+                        }
+                        "subagent_started" -> SubagentStarted(
+                            record.session,
+                            record.ts,
+                            NeoJson.decodeFromJsonElement(Subagent.serializer(), event),
+                        )
+                        "subagent_ended" -> {
+                            val ended = NeoJson.decodeFromJsonElement(SubagentEndedEvent.serializer(), event)
+                            SubagentEnded(record.session, record.ts, ended.id, ended.stopReason, ended.error)
+                        }
+                        else -> null
+                    }
+                }
                 else -> null
             }
         }
@@ -183,22 +269,30 @@ object Outgoing {
         put("id", id)
     }
 
-    /** The resolved view of a session; `tail` = only the last that many items (view.page for more). */
-    fun viewSubscribe(id: String, session: String, tail: Int? = null): JsonObject = frame("view.subscribe", id) {
-        put("session", session)
-        if (tail != null) put("tail", tail)
-    }
+    /**
+     * The resolved view of a session, or with [agent] of one subagent's work in it; `tail` = only
+     * the last that many items (view.page for more).
+     */
+    fun viewSubscribe(id: String, session: String, tail: Int? = null, agent: String? = null): JsonObject =
+        frame("view.subscribe", id) {
+            put("session", session)
+            if (agent != null) put("agent", agent)
+            if (tail != null) put("tail", tail)
+        }
 
-    fun viewUnsubscribe(id: String, session: String): JsonObject = frame("view.unsubscribe", id) {
+    fun viewUnsubscribe(id: String, session: String, agent: String? = null): JsonObject = frame("view.unsubscribe", id) {
         put("session", session)
+        if (agent != null) put("agent", agent)
     }
 
     /** The `count` items just ahead of item `before` (a ref). */
-    fun viewPage(id: String, session: String, before: String, count: Int): JsonObject = frame("view.page", id) {
-        put("session", session)
-        put("before", before)
-        put("count", count)
-    }
+    fun viewPage(id: String, session: String, before: String, count: Int, agent: String? = null): JsonObject =
+        frame("view.page", id) {
+            put("session", session)
+            if (agent != null) put("agent", agent)
+            put("before", before)
+            put("count", count)
+        }
 
     /** A button press: `ref` is the item the button is in. */
     fun uiAction(id: String, session: String, ref: String, action: String, args: JsonElement?): JsonObject =
@@ -247,6 +341,39 @@ object Outgoing {
     fun sessionCreate(id: String, cwd: String): JsonObject = frame("session.create", id) {
         put("cwd", cwd)
     }
+
+    /** What the session's harnesses offer to set; replied to with session.settings_result. */
+    fun sessionSettings(id: String, session: String): JsonObject = frame("session.settings", id) {
+        put("session", session)
+    }
+
+    /** A recording to write out (format: ogg, wav, mp3, flac); replied to with speech.text. */
+    fun speechTranscribe(id: String, base64: String, format: String): JsonObject = frame("speech.transcribe", id) {
+        put("data", base64)
+        put("format", format)
+    }
+
+    /**
+     * The session's events with every type but [keep] left out of the replay (live events all
+     * come); the app follows the log only for what the view doesn't carry, the / menu.
+     */
+    fun sessionSubscribe(id: String, session: String, keep: Set<String>): JsonObject = frame("session.subscribe", id) {
+        put("session", session)
+        put("skipTypes", JsonArray(EVENT_TYPES.filter { it !in keep }.map { JsonPrimitive(it) }))
+    }
+
+    fun sessionUnsubscribe(id: String, session: String): JsonObject = frame("session.unsubscribe", id) {
+        put("session", session)
+    }
+
+    /** Every session event type (session.schema.json's SessionEvent). */
+    val EVENT_TYPES = listOf(
+        "user_message", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "turn_ended",
+        "app_connected", "app_disconnected", "focus_changed", "harness_message", "tool_result", "guest_turn",
+        "permission_request", "permission_resolved", "setting_changed", "choice", "choice_made", "plan", "usage",
+        "edits_reverted", "user_note", "show_dont_tell", "notice", "subagent_started", "subagent_ended",
+        "agent_message", "commands_available", "todos", "context_cleared", "surface_opened", "surface_closed",
+    )
 
     /** The agents a session can run on; replied to with harnesses.list_result. */
     fun harnessesList(id: String): JsonObject = buildJsonObject {
