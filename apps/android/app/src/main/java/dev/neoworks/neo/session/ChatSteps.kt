@@ -60,6 +60,7 @@ import com.adamglin.phosphoricons.regular.ShieldWarning
 import com.adamglin.phosphoricons.regular.Terminal
 import dev.neoworks.neo.protocol.ButtonComponent
 import dev.neoworks.neo.protocol.CodeComponent
+import dev.neoworks.neo.protocol.DiffComponent
 import dev.neoworks.neo.protocol.Component
 import dev.neoworks.neo.protocol.RowComponent
 import dev.neoworks.neo.protocol.StackComponent
@@ -267,14 +268,38 @@ private fun StepLine(item: ViewItem, viewModel: SessionViewModel, imageUrl: susp
 
 private val DENYING = setOf("reject", "reject_once", "reject_always", "deny", "revert", "no", "cancel", "decline", "never", "abort")
 
-/** What a question shows above its buttons, and the buttons. */
-private fun split(component: Component): Pair<List<Component>, List<ButtonComponent>> {
-    fun isButtonRow(c: Component) = c is RowComponent && c.children.isNotEmpty() && c.children.all { it is ButtonComponent }
-    return when {
-        component is StackComponent -> component.children.filterNot(::isButtonRow) to component.buttons()
-        isButtonRow(component) -> emptyList<Component>() to component.buttons()
-        else -> listOf(component) to emptyList()
+/** The option id a question's button answers with. */
+internal fun optionOf(button: ButtonComponent): String? = (button.args as? JsonObject)?.get("option").stringOrNull()
+
+/** A button that says no: deny, reject, revert. */
+internal fun denies(button: ButtonComponent): Boolean {
+    val option = optionOf(button)?.lowercase()
+    val label = button.label.lowercase()
+    return option in DENYING || DENYING.any { label == it || label.startsWith("$it,") || label.startsWith("$it ") }
+}
+
+/** An option of a question: its button, and the line that describes it, if any. */
+internal class AskOption(val button: ButtonComponent, val description: String?)
+
+/**
+ * What a question shows above its options, and the options: a button on its own, a row of
+ * buttons, or a row of a button and its description (a choice's option with one).
+ */
+internal fun splitAsk(component: Component): Pair<List<Component>, List<AskOption>> {
+    val preview = ArrayList<Component>()
+    val options = ArrayList<AskOption>()
+    val children = if (component is StackComponent) component.children else listOf(component)
+    for (child in children) {
+        when {
+            child is ButtonComponent -> options += AskOption(child, null)
+            child is RowComponent && child.children.isNotEmpty() && child.children.all { it is ButtonComponent } ->
+                child.children.forEach { options += AskOption(it as ButtonComponent, null) }
+            child is RowComponent && child.children.size == 2 && child.children[0] is ButtonComponent && child.children[1] !is ButtonComponent ->
+                options += AskOption(child.children[0] as ButtonComponent, child.children[1].plainText().ifBlank { null })
+            else -> preview += child
+        }
     }
+    return preview to options
 }
 
 /** A permission request or a choice: always open, set apart, with room for a note. */
@@ -283,7 +308,12 @@ internal fun AskItem(item: ViewItem, note: MutableState<String>) {
     val colors = NeoTheme.colors
     val env = LocalRenderEnv.current
     val shape = RoundedCornerShape(NeoRadius.Card)
-    val (preview, buttons) = remember(item.component) { split(item.component) }
+    val (preview, options) = remember(item.component) { splitAsk(item.component) }
+    // A review of the turn's edits opens as a pull request.
+    if (isEditReview(preview, options)) {
+        ReviewCard(item, preview.filterIsInstance<DiffComponent>(), options, note)
+        return
+    }
     Column(
         Modifier.fillMaxWidth().clip(shape).background(colors.surface).border(1.dp, colors.warning.copy(alpha = 0.35f), shape).padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -312,28 +342,30 @@ internal fun AskItem(item: ViewItem, note: MutableState<String>) {
         }
         preview.forEach { RenderComponent(it) }
         if (item.component.takesNote()) NoteField(note)
-        if (buttons.isNotEmpty()) {
+        if (options.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                buttons.forEachIndexed { index, button ->
+                options.forEachIndexed { index, option ->
+                    val button = option.button
                     // Asking for text or counting down: the renderer's own button knows how.
                     if (button.input != null || button.deadline != null) {
                         ButtonView(button, Modifier.fillMaxWidth())
-                        return@forEachIndexed
+                    } else {
+                        Button(
+                            onClick = {
+                                val text = if (button.note == true) env.note() else null
+                                env.press(button.action, pressArgs(button.args, text, null, button.stays == true))
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            variant = when {
+                                denies(button) -> ButtonVariant.Danger
+                                index == 0 || button.current == true -> ButtonVariant.Primary
+                                else -> ButtonVariant.Surface
+                            },
+                        ) { Text(button.label, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                     }
-                    val option = (button.args as? JsonObject)?.get("option").stringOrNull()?.lowercase()
-                    val denies = option in DENYING || button.label.lowercase().let { l -> DENYING.any { l == it || l.startsWith("$it,") || l.startsWith("$it ") } }
-                    Button(
-                        onClick = {
-                            val text = if (button.note == true) env.note() else null
-                            env.press(button.action, pressArgs(button.args, text, null, button.stays == true))
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        variant = when {
-                            denies -> ButtonVariant.Danger
-                            index == 0 -> ButtonVariant.Primary
-                            else -> ButtonVariant.Surface
-                        },
-                    ) { Text(button.label, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                    option.description?.let {
+                        Text(it, Modifier.padding(horizontal = 4.dp), style = NeoTypography.Caption, color = colors.muted)
+                    }
                 }
             }
         }

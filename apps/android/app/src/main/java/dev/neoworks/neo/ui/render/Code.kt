@@ -98,10 +98,10 @@ fun CodeBox(code: String, language: String?, modifier: Modifier = Modifier) {
 }
 
 /** A diff line drawn: its number, mark and highlighted text. */
-private class Shown(val line: DiffLine, val text: AnnotatedString)
+internal class Shown(val line: DiffLine, val text: AnnotatedString)
 
 @Composable
-private fun rememberShown(path: String?, lines: List<DiffLine>): List<Shown> {
+internal fun rememberShown(path: String?, lines: List<DiffLine>): List<Shown> {
     val syntax = syntaxColors()
     return remember(path, lines, syntax) {
         val lang = langOf(path)
@@ -165,11 +165,11 @@ private fun DiffHeader(path: String?, lines: List<DiffLine>, modifier: Modifier 
     }
 }
 
-private fun digitsOf(lines: List<DiffLine>): Int =
+internal fun digitsOf(lines: List<DiffLine>): Int =
     (lines.maxOfOrNull { maxOf(it.new ?: 0, it.old ?: 0) } ?: 0).toString().length.coerceAtLeast(2)
 
 @Composable
-private fun DiffRow(shown: Shown, digits: Int, wrap: Boolean, modifier: Modifier = Modifier) {
+internal fun DiffRow(shown: Shown, digits: Int, wrap: Boolean, modifier: Modifier = Modifier) {
     val colors = NeoTheme.colors
     val line = shown.line
     val style = monoStyle()
