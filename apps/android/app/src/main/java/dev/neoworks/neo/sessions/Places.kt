@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+private const val RECENT_MODELS = 5
+
 class Places(context: Context) {
     private val prefs = context.getSharedPreferences("places", Context.MODE_PRIVATE)
 
@@ -23,6 +25,15 @@ class Places(context: Context) {
     var lastSession: String?
         get() = prefs.getString("last", null)
         set(value) = prefs.edit { if (value == null) remove("last") else putString("last", value) }
+
+    /** The models last picked for [harness], newest first. */
+    fun recentModels(harness: String): List<String> =
+        prefs.getString("models:$harness", null)?.split('\n')?.filter { it.isNotEmpty() }.orEmpty()
+
+    fun rememberModel(harness: String, model: String) {
+        val next = (listOf(model) + recentModels(harness).filter { it != model }).take(RECENT_MODELS)
+        prefs.edit { putString("models:$harness", next.joinToString("\n")) }
+    }
 
     fun togglePin(session: String) {
         val next = if (session in _pinned.value) _pinned.value - session else _pinned.value + session
