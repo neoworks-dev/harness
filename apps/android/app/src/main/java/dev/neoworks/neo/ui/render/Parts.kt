@@ -31,13 +31,24 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.icons.outlined.BrokenImage
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.compose.SubcomposeAsyncImage
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -251,36 +262,80 @@ fun ImageBox(
     height: Int? = null,
 ) {
     val env = LocalRenderEnv.current
-    val url = remember(src) {
-        when {
-            src.startsWith("asset://") -> env.assetUrl(src)
-            src.startsWith("http://") || src.startsWith("https://") -> src
-            else -> null
-        }
-    }
-    if (url == null) {
-        Fallback("image", alt ?: src.substringAfterLast('/'), modifier)
-        return
-    }
+    // Loading: a desktop path is copied into the asset store first (assets/Assets.kt).
+    val url by produceState<ImageUrl>(ImageUrl.Loading, src) { value = env.imageUrl(src)?.let { ImageUrl.Ready(it) } ?: ImageUrl.Missing }
+    var zoomed by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val sized = if (width != null && height != null && width > 0 && height > 0) {
             Modifier.fillMaxWidth().aspectRatio(width.toFloat() / height)
         } else {
-            Modifier.fillMaxWidth().heightIn(max = 360.dp)
+            Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 360.dp)
         }
-        AsyncImage(
-            model = url,
-            contentDescription = alt,
-            modifier = sized.clip(RoundedCornerShape(8.dp)),
-            contentScale = ContentScale.Fit,
-            alignment = Alignment.CenterStart,
-        )
+        val shape = RoundedCornerShape(12.dp)
+        when (val state = url) {
+            is ImageUrl.Ready -> SubcomposeAsyncImage(
+                model = state.url,
+                contentDescription = alt,
+                modifier = sized.clip(shape).clickable { zoomed = true },
+                contentScale = ContentScale.Fit,
+                alignment = Alignment.CenterStart,
+                loading = { ImagePlaceholder(null) },
+                error = { ImagePlaceholder(alt ?: src.substringAfterLast('/')) },
+            )
+            ImageUrl.Loading -> Box(sized.clip(shape)) { ImagePlaceholder(null) }
+            ImageUrl.Missing -> Box(Modifier.fillMaxWidth().height(72.dp).clip(shape)) {
+                ImagePlaceholder(alt ?: src.substringAfterLast('/'))
+            }
+        }
+        if (zoomed) {
+            (url as? ImageUrl.Ready)?.let { ZoomedImage(it.url, alt) { zoomed = false } }
+        }
         if (caption != null) {
             Text(
                 caption,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+private sealed interface ImageUrl {
+    data object Loading : ImageUrl
+    data object Missing : ImageUrl
+    data class Ready(val url: String) : ImageUrl
+}
+
+/** The sunk box an image sits in while it loads, or with its name when it can't be had. */
+@Composable
+private fun ImagePlaceholder(name: String?) {
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (name == null) {
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Outlined.BrokenImage, null, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    name,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+/** The image on its own, filling the screen; a tap or back closes it. */
+@Composable
+private fun ZoomedImage(url: String, alt: String?, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Box(Modifier.fillMaxSize().background(Color.Black).clickable(onClick = onClose), contentAlignment = Alignment.Center) {
+            AsyncImage(model = url, contentDescription = alt, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
         }
     }
 }

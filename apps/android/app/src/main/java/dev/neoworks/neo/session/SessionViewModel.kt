@@ -128,9 +128,10 @@ class SessionViewModel(
      */
     fun press(ref: String, action: String, args: JsonElement?) = act { Outgoing.uiAction(it, id, ref, action, args) }
 
-    fun send(text: String, steer: Boolean = false) {
-        if (text.isBlank()) return
-        act { Outgoing.sessionInput(it, id, text, steer) }
+    /** [images]: desktop paths of pictures already uploaded (Assets.upload). */
+    fun send(text: String, steer: Boolean = false, images: List<String> = emptyList()) {
+        if (text.isBlank() && images.isEmpty()) return
+        act { Outgoing.sessionInput(it, id, text, steer, images) }
     }
 
     fun cancel() = act { Outgoing.sessionCancel(it, id) }

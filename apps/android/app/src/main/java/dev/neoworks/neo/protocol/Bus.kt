@@ -4,6 +4,7 @@ package dev.neoworks.neo.protocol
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -74,6 +75,10 @@ data class Welcome(val protocol: Int, val daemonVersion: String, val pid: Int, v
 @Serializable
 data class ErrorInfo(val code: String, val message: String)
 
+/** A stored asset: `handle` is asset://…, `path` where the desktop keeps it. */
+@Serializable
+data class Asset(val handle: String, val path: String, val name: String? = null, val mime: String? = null, val size: Long? = null)
+
 @Serializable
 private data class SessionListPayload(val sessions: List<SessionInfo> = emptyList())
 
@@ -94,6 +99,8 @@ sealed interface Incoming {
     data class Patch(val patch: ViewPatch) : Incoming
     data class Page(val id: String, val page: ViewPage) : Incoming
     data class ThemeChanged(val theme: Theme) : Incoming
+    /** Reply to asset.put / asset.get. */
+    data class AssetInfo(val id: String, val asset: Asset) : Incoming
     /** Any other topic, or a known one whose payload didn't decode. */
     data class Other(val topic: String, val id: String?, val payload: JsonElement?) : Incoming
 
@@ -105,6 +112,7 @@ sealed interface Incoming {
             is SessionList -> id
             is Snapshot -> id
             is Page -> id
+            is AssetInfo -> id
             is Other -> id
             else -> null
         }
@@ -133,6 +141,7 @@ sealed interface Incoming {
                 "view.patch" -> Patch(decode(ViewPatch.serializer()))
                 "view.page_result" -> Page(id ?: return null, decode(ViewPage.serializer()))
                 "theme" -> ThemeChanged(decode(Theme.serializer()))
+                "asset.info" -> AssetInfo(id ?: return null, decode(Asset.serializer()))
                 else -> null
             }
         }
@@ -179,14 +188,35 @@ object Outgoing {
             if (args != null) put("args", args)
         }
 
-    /** What the user typed; `steer` puts it into the running turn instead of queueing it. */
-    fun sessionInput(id: String, session: String, text: String, steer: Boolean = false): JsonObject =
-        frame("session.input", id) {
-            put("session", session)
-            put("app", CLIENT_NAME)
-            put("text", text)
-            if (steer) put("steer", true)
-        }
+    /**
+     * What the user typed; `steer` puts it into the running turn instead of queueing it. `images`
+     * are absolute paths on the desktop: the asset store's paths of what the phone uploaded.
+     */
+    fun sessionInput(
+        id: String,
+        session: String,
+        text: String,
+        steer: Boolean = false,
+        images: List<String> = emptyList(),
+    ): JsonObject = frame("session.input", id) {
+        put("session", session)
+        put("app", CLIENT_NAME)
+        put("text", text)
+        if (steer) put("steer", true)
+        if (images.isNotEmpty()) put("images", JsonArray(images.map { JsonPrimitive(it) }))
+    }
+
+    /** Copies a file on the desktop into the asset store, so the phone can load it from /assets. */
+    fun assetPutPath(id: String, path: String): JsonObject = frame("asset.put", id) {
+        put("path", path)
+    }
+
+    /** Uploads bytes (base64) into the asset store. */
+    fun assetPutData(id: String, base64: String, name: String?, mime: String?): JsonObject = frame("asset.put", id) {
+        put("data", base64)
+        if (name != null) put("name", name)
+        if (mime != null) put("mime", mime)
+    }
 
     fun sessionCancel(id: String, session: String): JsonObject = frame("session.cancel", id) {
         put("session", session)

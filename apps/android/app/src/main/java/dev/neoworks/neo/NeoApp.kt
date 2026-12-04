@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import dev.neoworks.neo.assets.Assets
 import dev.neoworks.neo.bus.BusClient
 import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.bus.NetworkWatcher
@@ -35,6 +36,9 @@ class NeoApp : Application() {
     /** Notifications for the sessions; the UI sets [SessionNotifier.foregroundSession]. */
     lateinit var notifier: SessionNotifier
         private set
+    /** Images from the desktop, pictures to it. */
+    lateinit var assets: Assets
+        private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var network: NetworkWatcher
@@ -44,6 +48,7 @@ class NeoApp : Application() {
         super.onCreate()
         bus = BusClient()
         pairings = PairingStore(this)
+        assets = Assets(bus, pairings)
         sessionStore = SessionStore()
         sessionSync = SessionSync(bus, sessionStore, scope)
         Notifications.createChannels(this)

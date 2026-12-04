@@ -1,12 +1,13 @@
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
 }
 
 android {
     namespace = "dev.neoworks.neo"
-    compileSdk = 37
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "dev.neoworks.neo"
@@ -40,6 +41,9 @@ kotlin {
 }
 
 dependencies {
+    // The neoworks design system (settings.gradle.kts includes its build) and its icon set.
+    implementation(libs.dev.neoworks.ui)
+    implementation(libs.phosphor.icon)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

@@ -22,7 +22,7 @@ import dev.neoworks.neo.pairing.Pairing
 import dev.neoworks.neo.session.SessionScreen
 import dev.neoworks.neo.session.SessionViewModel
 import dev.neoworks.neo.sessions.SessionsScreen
-import dev.neoworks.neo.ui.NeoTheme
+import dev.neoworks.neo.ui.AppTheme
 
 /**
  * Intents into the app: a notification opens a session with [EXTRA_SESSION] set to its id; a
@@ -48,7 +48,7 @@ class MainActivity : ComponentActivity() {
         // A recreated activity (rotation) gets the same intent again: it was handled the first time.
         if (savedInstanceState == null) handle(intent)
         setContent {
-            NeoTheme {
+            AppTheme {
                 NeoNavigation(app, command, onHandled = { command = null })
             }
         }

@@ -20,8 +20,8 @@ class RenderEnv(
     val press: (action: String, args: JsonElement?) -> Unit,
     /** The note the user typed for the agent, empty for none. */
     val note: () -> String = { "" },
-    /** An `asset://` handle as a URL the app can load, null for anything else. */
-    val assetUrl: (String) -> String? = { null },
+    /** An image's src as a URL the app can load (assets/Assets.kt), null when it can't be had. */
+    val imageUrl: suspend (String) -> String? = { null },
 )
 
 val LocalRenderEnv = compositionLocalOf { RenderEnv("", { _, _ -> }) }

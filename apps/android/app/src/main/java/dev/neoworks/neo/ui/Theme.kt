@@ -1,120 +1,133 @@
-// The app's Material 3 theme: the device's dynamic colors on Android 12+, a fixed indigo palette
-// before, light and dark. The view's tones (accent, muted, success, danger) map onto it here, so
-// every renderer draws a tone the same way.
+// The app's look is the neoworks design system (neoworks.dev/packages/ui-compose): its NeoTheme
+// gives the colors, Geist and the components. The renderer and the few Material widgets kept
+// (sheets, pull to refresh, text selection) read MaterialTheme, so its scheme and type scale are
+// derived here from the same tokens: every surface, accent and text size comes from one place.
 package dev.neoworks.neo.ui
 
-import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-
-/** What Material's scheme has no slot for: the success tone. */
-@Immutable
-class NeoColors(
-    val success: Color,
-    val onSuccess: Color,
-    val successContainer: Color,
-    val onSuccessContainer: Color,
-)
-
-private val LightNeoColors = NeoColors(
-    success = Color(0xFF1B7F3B),
-    onSuccess = Color.White,
-    successContainer = Color(0xFFB7F2C4),
-    onSuccessContainer = Color(0xFF00210B),
-)
-
-private val DarkNeoColors = NeoColors(
-    success = Color(0xFF7ADB93),
-    onSuccess = Color(0xFF00391A),
-    successContainer = Color(0xFF0F5228),
-    onSuccessContainer = Color(0xFFB7F2C4),
-)
-
-private val LightScheme = lightColorScheme(
-    primary = Color(0xFF3B5BDB),
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFFDDE3FF),
-    onPrimaryContainer = Color(0xFF001258),
-    secondary = Color(0xFF5A5D72),
-    tertiary = Color(0xFF9A5B00),
-    tertiaryContainer = Color(0xFFFFDDB3),
-    onTertiaryContainer = Color(0xFF301A00),
-)
-
-private val DarkScheme = darkColorScheme(
-    primary = Color(0xFFB9C3FF),
-    onPrimary = Color(0xFF0D2486),
-    primaryContainer = Color(0xFF2A41B0),
-    onPrimaryContainer = Color(0xFFDDE3FF),
-    secondary = Color(0xFFC3C5DD),
-    tertiary = Color(0xFFFFB95C),
-    tertiaryContainer = Color(0xFF734300),
-    onTertiaryContainer = Color(0xFFFFDDB3),
-)
-
-private val LocalNeoColors = staticCompositionLocalOf { LightNeoColors }
-
-/** The colors beyond Material's scheme. */
-object Neo {
-    val colors: NeoColors
-        @Composable get() = LocalNeoColors.current
-}
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import dev.neoworks.ui.NeoTheme
+import dev.neoworks.ui.tokens.NeoColors
 
 @Composable
-fun NeoTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
-    dynamicColor: Boolean = true,
-    content: @Composable () -> Unit,
-) {
-    val scheme = when {
-        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-            val context = LocalContext.current
-            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        }
-        darkTheme -> DarkScheme
-        else -> LightScheme
-    }
-    CompositionLocalProvider(LocalNeoColors provides if (darkTheme) DarkNeoColors else LightNeoColors) {
-        MaterialTheme(colorScheme = scheme, content = content)
+fun AppTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
+    NeoTheme(darkTheme = darkTheme) {
+        val colors = NeoTheme.colors
+        val fonts = NeoTheme.fontFamilies
+        MaterialTheme(
+            colorScheme = materialScheme(colors, darkTheme),
+            typography = materialTypography(fonts.sans),
+            content = content,
+        )
     }
 }
 
-/** The text color of a tone: accent is the primary color, muted the secondary text, danger the error. Null: no tone. */
+private fun materialScheme(c: NeoColors, dark: Boolean): ColorScheme {
+    val base = if (dark) darkColorScheme() else lightColorScheme()
+    return base.copy(
+        primary = c.accent,
+        onPrimary = c.onAccent,
+        primaryContainer = c.successSoft,
+        onPrimaryContainer = c.text,
+        secondary = c.muted,
+        onSecondary = c.surface,
+        secondaryContainer = c.sunken,
+        onSecondaryContainer = c.text,
+        tertiary = c.info,
+        tertiaryContainer = c.infoSoft,
+        onTertiaryContainer = c.text,
+        background = c.canvas,
+        onBackground = c.text,
+        surface = c.canvas,
+        onSurface = c.text,
+        surfaceVariant = c.sunken,
+        onSurfaceVariant = c.muted,
+        surfaceContainerLowest = c.surface,
+        surfaceContainerLow = c.surface,
+        surfaceContainer = c.surface,
+        surfaceContainerHigh = c.sunken,
+        surfaceContainerHighest = c.hover,
+        surfaceTint = Color.Transparent,
+        outline = c.lineStrong,
+        outlineVariant = c.line,
+        error = c.danger,
+        onError = c.surface,
+        errorContainer = c.dangerSoft,
+        onErrorContainer = c.text,
+        inverseSurface = c.fill,
+        inverseOnSurface = c.onFill,
+        scrim = Color.Black.copy(alpha = 0.4f),
+    )
+}
+
+/** Material's roles on Geist, sized like the design system's type scale for a phone. */
+private fun materialTypography(sans: FontFamily): Typography {
+    fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, tracking: Double = 0.0) =
+        TextStyle(fontFamily = sans, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = tracking.sp)
+    return Typography(
+        displaySmall = style(36, 40, tracking = -1.2),
+        headlineLarge = style(32, 36, tracking = -1.1),
+        headlineMedium = style(28, 32, tracking = -0.9),
+        headlineSmall = style(24, 30, tracking = -0.6),
+        titleLarge = style(22, 28, tracking = -0.4),
+        titleMedium = style(17, 24, FontWeight.Medium, -0.2),
+        titleSmall = style(15, 20, FontWeight.Medium),
+        bodyLarge = style(17, 26),
+        bodyMedium = style(15, 22),
+        bodySmall = style(13, 18),
+        labelLarge = style(14, 20, FontWeight.Medium),
+        labelMedium = style(13, 18, FontWeight.Medium),
+        labelSmall = style(12, 16, FontWeight.Medium),
+    )
+}
+
+/** What Material's scheme has no slot for. */
+@Immutable
+class StatusColors(val success: Color, val successSoft: Color, val warning: Color, val warningSoft: Color)
+
+object Neo {
+    val colors: StatusColors
+        @Composable
+        @ReadOnlyComposable
+        get() = NeoTheme.colors.let { StatusColors(it.success, it.successSoft, it.warning, it.warningSoft) }
+}
+
+/** The text color of a tone: accent, muted, success, danger. Null: no tone. */
 @Composable
 fun toneColor(tone: String?): Color? = when (tone) {
-    "accent" -> MaterialTheme.colorScheme.primary
-    "muted" -> MaterialTheme.colorScheme.onSurfaceVariant
-    "success" -> Neo.colors.success
-    "danger" -> MaterialTheme.colorScheme.error
+    "accent" -> NeoTheme.colors.accent
+    "muted" -> NeoTheme.colors.muted
+    "success" -> NeoTheme.colors.success
+    "danger" -> NeoTheme.colors.danger
     else -> null
 }
 
 /** The wash behind something of a tone (a tag, a callout). Null: no tone. */
 @Composable
 fun toneContainer(tone: String?): Color? = when (tone) {
-    "accent" -> MaterialTheme.colorScheme.primaryContainer
-    "muted" -> MaterialTheme.colorScheme.surfaceContainerHighest
-    "success" -> Neo.colors.successContainer
-    "danger" -> MaterialTheme.colorScheme.errorContainer
+    "accent" -> NeoTheme.colors.infoSoft
+    "muted" -> NeoTheme.colors.sunken
+    "success" -> NeoTheme.colors.successSoft
+    "danger" -> NeoTheme.colors.dangerSoft
     else -> null
 }
 
 /** The text color on [toneContainer]. */
 @Composable
 fun onToneContainer(tone: String?): Color? = when (tone) {
-    "accent" -> MaterialTheme.colorScheme.onPrimaryContainer
-    "muted" -> MaterialTheme.colorScheme.onSurfaceVariant
-    "success" -> Neo.colors.onSuccessContainer
-    "danger" -> MaterialTheme.colorScheme.onErrorContainer
+    "accent", "success", "danger" -> NeoTheme.colors.text
+    "muted" -> NeoTheme.colors.muted
     else -> null
 }

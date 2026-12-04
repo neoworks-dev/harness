@@ -1,51 +1,71 @@
 package dev.neoworks.neo.sessions
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.bold.Question
+import com.adamglin.phosphoricons.regular.QrCode
+import com.adamglin.phosphoricons.regular.Robot
+import com.adamglin.phosphoricons.regular.WifiSlash
 import dev.neoworks.neo.bus.BusState
-import dev.neoworks.neo.ui.Neo
+import dev.neoworks.ui.Button
+import dev.neoworks.ui.ButtonSize
+import dev.neoworks.ui.ButtonVariant
+import dev.neoworks.ui.Icon
+import dev.neoworks.ui.IconButton
+import dev.neoworks.ui.LoadingSpinner
+import dev.neoworks.ui.NeoTheme
+import dev.neoworks.ui.StatusBadge
+import dev.neoworks.ui.StatusTone
+import dev.neoworks.ui.Text
+import dev.neoworks.ui.tokens.NeoRadius
+import dev.neoworks.ui.tokens.NeoTypography
 import kotlinx.coroutines.delay
 
-/** The sessions: what waits for an answer first, then the rest by activity. */
+/** Sessions shown in Recent before "Show all". */
+private const val RECENT = 12
+
+/** The sessions: what needs an answer, what is working, then the rest by activity. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPair: () -> Unit) {
@@ -53,6 +73,13 @@ fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPai
     // Paired by now: questions and finished turns need the permission (Android 13+).
     dev.neoworks.neo.notify.RequestNotificationPermission()
     val groups = remember(state.sessions) { groupSessions(state.sessions) }
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(30_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    var showAll by rememberSaveable { mutableStateOf(false) }
     // refresh() has no completion signal: the indicator stays a moment, the list updates when the reply comes.
     var refreshing by remember { mutableStateOf(false) }
     LaunchedEffect(refreshing) {
@@ -61,41 +88,35 @@ fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPai
             refreshing = false
         }
     }
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("neo") },
-                actions = {
-                    IconButton(onClick = onPair) { Icon(Icons.Filled.QrCodeScanner, "Pair with a desktop") }
-                },
-            )
-        },
-    ) { padding ->
-        Column(Modifier.padding(padding)) {
-            ConnectionBanner(state.connection, onPair)
-            PullToRefreshBox(
-                isRefreshing = refreshing,
-                onRefresh = {
-                    refreshing = true
-                    viewModel.refresh()
-                },
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            ) {
-                LazyColumn(
-                    Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (state.sessions.isEmpty()) {
-                        item(key = "empty") { EmptyState(state.connection, state.loading) }
-                    }
-                    if (groups.needsAnswer.isNotEmpty()) {
-                        item(key = "header:ask") { SectionHeader("Needs your answer", highlight = true) }
-                        items(groups.needsAnswer, key = { it.info.id }) { SessionCard(it, onOpen) }
-                    }
-                    if (groups.others.isNotEmpty()) {
-                        if (groups.needsAnswer.isNotEmpty()) item(key = "header:rest") { SectionHeader("Sessions") }
-                        items(groups.others, key = { it.info.id }) { SessionCard(it, onOpen) }
+
+    Column(Modifier.fillMaxSize().background(NeoTheme.colors.canvas).windowInsetsPadding(WindowInsets.safeDrawing)) {
+        Header(state.connection, onPair)
+        PullToRefreshBox(
+            isRefreshing = refreshing,
+            onRefresh = {
+                refreshing = true
+                viewModel.refresh()
+            },
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+                if (state.connection !is BusState.Connected) {
+                    item(key = "banner") { ConnectionCard(state.connection, onPair) }
+                }
+                if (state.sessions.isEmpty()) {
+                    item(key = "empty") { EmptyState(state.connection, state.loading) }
+                }
+                section("ask", "Needs you", groups.needsAnswer, now, onOpen)
+                section("work", "Working", groups.working, now, onOpen)
+                val recent = if (showAll) groups.recent else groups.recent.take(RECENT)
+                section("recent", "Recent", recent, now, onOpen)
+                if (!showAll && groups.recent.size > RECENT) {
+                    item(key = "more") {
+                        Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
+                            Button(onClick = { showAll = true }, variant = ButtonVariant.Ghost, size = ButtonSize.Small) {
+                                Text("Show ${groups.recent.size - RECENT} more")
+                            }
+                        }
                     }
                 }
             }
@@ -104,119 +125,197 @@ fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPai
 }
 
 @Composable
-private fun SectionHeader(text: String, highlight: Boolean = false) {
-    Text(
-        text,
-        Modifier.padding(start = 4.dp, top = 4.dp),
-        style = MaterialTheme.typography.labelLarge,
-        fontWeight = FontWeight.SemiBold,
-        color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-    )
+private fun Header(connection: BusState, onPair: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Sessions", style = NeoTypography.Heading)
+            ConnectionLine(connection)
+        }
+        IconButton(PhosphorIcons.Regular.QrCode, "Pair with a desktop", onPair)
+    }
+}
+
+/** A dot and a word for the connection, under the title. */
+@Composable
+private fun ConnectionLine(connection: BusState) {
+    val colors = NeoTheme.colors
+    val (color, text) = when (connection) {
+        is BusState.Connected -> colors.success to "Connected to your desktop"
+        is BusState.Connecting -> colors.warning to "Connecting…"
+        is BusState.Disconnected -> colors.faint to "Not connected"
+        is BusState.Failed -> colors.danger to "Can't connect"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(7.dp).clip(CircleShape).background(color))
+        Text(text, style = NeoTypography.Caption, color = colors.muted)
+    }
+}
+
+/** Unless connected: what is wrong and the way out. */
+@Composable
+private fun ConnectionCard(connection: BusState, onPair: () -> Unit) {
+    val failed = connection is BusState.Failed
+    val colors = NeoTheme.colors
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 16.dp)
+            .clip(RoundedCornerShape(NeoRadius.Card))
+            .background(if (failed) colors.dangerSoft else colors.surface)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (connection is BusState.Connecting) {
+            LoadingSpinner(size = 18.dp, color = colors.muted)
+        } else {
+            Icon(PhosphorIcons.Regular.WifiSlash, null, size = 20.dp, tint = if (failed) colors.danger else colors.muted)
+        }
+        Text(
+            when (connection) {
+                is BusState.Failed -> connection.reason
+                is BusState.Connecting -> "Reaching your desktop…"
+                else -> "Not connected to your desktop."
+            },
+            Modifier.weight(1f),
+            style = NeoTypography.BodySmall,
+        )
+        if (connection !is BusState.Connecting) {
+            Button(onClick = onPair, size = ButtonSize.Small, variant = if (failed) ButtonVariant.Primary else ButtonVariant.Surface) {
+                Text(if (failed) "Pair again" else "Pair")
+            }
+        }
+    }
 }
 
 @Composable
 private fun EmptyState(connection: BusState, loading: Boolean) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-        when {
-            connection is BusState.Connected && loading -> CircularProgressIndicator()
-            connection is BusState.Connected -> Text(
-                "No sessions yet. Start one on your desktop.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 64.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (connection is BusState.Connected && loading) {
+            LoadingSpinner(color = NeoTheme.colors.muted)
+        } else {
+            Icon(PhosphorIcons.Regular.Robot, null, size = 32.dp, tint = NeoTheme.colors.faint)
+            Text(
+                if (connection is BusState.Connected) "No sessions yet. Start one on your desktop." else "Sessions show up once connected.",
+                style = NeoTypography.BodySmall,
+                color = NeoTheme.colors.muted,
             )
-            else -> Text("Sessions appear when connected.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
-/** Says what the connection is doing, with a way to pair again, unless it is up. */
-@Composable
-private fun ConnectionBanner(connection: BusState, onPair: () -> Unit) {
-    val failed = connection is BusState.Failed
-    val text = when (connection) {
-        is BusState.Connected -> return
-        is BusState.Connecting -> "Connecting to your desktop…"
-        is BusState.Disconnected -> "Not connected to your desktop."
-        is BusState.Failed -> connection.reason
+/** A titled group of rows on one card, rows split by hairlines. */
+private fun LazyListScope.section(key: String, title: String, rows: List<SessionRow>, now: Long, onOpen: (String) -> Unit) {
+    if (rows.isEmpty()) return
+    item(key = "h:$key") {
+        Text(
+            title.uppercase(),
+            Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
+            style = NeoTypography.Label,
+            color = NeoTheme.colors.muted,
+        )
     }
-    Surface(
-        Modifier.fillMaxWidth(),
-        color = if (failed) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = if (failed) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-    ) {
-        Row(
-            Modifier.padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (connection is BusState.Connecting) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-            Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-            TextButton(onClick = onPair) { Text(if (failed) "Pair again" else "Pair") }
+    itemsIndexed(rows, key = { _, row -> row.info.id }) { index, row ->
+        val shape = when {
+            rows.size == 1 -> RoundedCornerShape(NeoRadius.Card)
+            index == 0 -> RoundedCornerShape(topStart = NeoRadius.Card, topEnd = NeoRadius.Card)
+            index == rows.lastIndex -> RoundedCornerShape(bottomStart = NeoRadius.Card, bottomEnd = NeoRadius.Card)
+            else -> RoundedCornerShape(0.dp)
+        }
+        Column(Modifier.fillMaxWidth().clip(shape).background(NeoTheme.colors.surface)) {
+            SessionRowView(row, now, onOpen)
+            if (index < rows.lastIndex) {
+                Box(Modifier.padding(start = 52.dp).fillMaxWidth().height(1.dp).background(NeoTheme.colors.line))
+            }
         }
     }
 }
 
 @Composable
-private fun SessionCard(row: SessionRow, onOpen: (String) -> Unit) {
+private fun SessionRowView(row: SessionRow, now: Long, onOpen: (String) -> Unit) {
     val session = row.info
-    val asking = session.asking ?: 0
+    val colors = NeoTheme.colors
     val unseen = session.unseen == true
-    Card(
-        onClick = { onOpen(session.id) },
-        modifier = Modifier.fillMaxWidth().padding(start = (row.depth.coerceAtMost(3) * 20).dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (asking > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-        border = if (asking > 0) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+    Row(
+        Modifier.fillMaxWidth().clickable { onOpen(session.id) }.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (unseen) {
-                    Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-                }
+        Box(Modifier.padding(top = 2.dp).size(24.dp), contentAlignment = Alignment.Center) {
+            when {
+                row.asking > 0 -> Box(
+                    Modifier.size(22.dp).clip(CircleShape).background(colors.warningSoft),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(PhosphorIcons.Bold.Question, "Needs your answer", size = 13.dp, tint = colors.warning) }
+                row.working -> LoadingSpinner(size = 18.dp, thickness = 2f, color = colors.accent, label = "Working")
+                unseen -> Box(Modifier.size(9.dp).clip(CircleShape).background(colors.accent))
+                else -> Box(Modifier.size(7.dp).clip(CircleShape).background(colors.line))
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    session.title ?: session.id,
+                    session.title ?: "Untitled session",
                     Modifier.weight(1f),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = if (unseen || asking > 0) FontWeight.Bold else FontWeight.Medium,
+                    style = NeoTypography.Body.copy(
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        fontWeight = if (unseen || row.asking > 0) FontWeight.SemiBold else FontWeight.Medium,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (session.running) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(ago(session.lastActivity, now), style = NeoTypography.Caption, color = colors.faint)
             }
-            val where = listOfNotNull(
-                if (session.parent != null) "subagent" else null,
-                shortPath(session.cwd),
-                session.harness,
-            ).joinToString(" · ")
-            Text(
-                where,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
             session.preview?.takeIf { it.isNotBlank() }?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    it,
+                    style = NeoTypography.BodySmall.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                    color = colors.muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
-            val added = session.added ?: 0
-            val removed = session.removed ?: 0
-            if (asking > 0 || added > 0 || removed > 0) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (asking > 0) {
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary) {
-                            Text(
-                                if (asking == 1) "Needs your answer" else "$asking need your answer",
-                                Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                        }
-                    }
-                    if (added > 0) Text("+$added", style = MaterialTheme.typography.labelMedium, color = Neo.colors.success)
-                    if (removed > 0) Text("−$removed", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.error)
+            Row(
+                Modifier.padding(top = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (row.asking > 0) {
+                    StatusBadge(tone = StatusTone.Amber) { Text(if (row.asking == 1) "1 question" else "${row.asking} questions") }
                 }
+                Text(
+                    listOfNotNull(projectName(session.cwd), session.harness).joinToString(" · "),
+                    Modifier.weight(1f, fill = false),
+                    style = NeoTypography.Caption,
+                    color = colors.faint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (row.subagents.isNotEmpty()) {
+                    val running = row.runningSubagents
+                    StatusBadge(tone = if (running > 0) StatusTone.Blue else StatusTone.Neutral) {
+                        Text(if (running > 0) "$running of ${row.subagents.size} agents" else "${row.subagents.size} agents")
+                    }
+                }
+                DiffStat(session.added ?: 0, session.removed ?: 0)
             }
         }
+    }
+}
+
+@Composable
+private fun DiffStat(added: Int, removed: Int) {
+    if (added == 0 && removed == 0) return
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (added > 0) Text("+$added", style = NeoTypography.Caption, color = NeoTheme.colors.success)
+        if (removed > 0) Text("−$removed", style = NeoTypography.Caption, color = NeoTheme.colors.danger)
     }
 }

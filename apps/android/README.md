@@ -22,7 +22,9 @@ cd apps/android
 ./gradlew :app:installDebug           # with a phone on adb
 ```
 
-`local.properties` points at the SDK (`sdk.dir=…`, platform 37).
+`local.properties` points at the SDK (`sdk.dir=…`, platform 36).
+
+The look is the neoworks design system, `neoworks.dev/packages/ui-compose`, included as a build from a `neoworks.dev` checkout next to this repository (`../../../neoworks.dev`). An included build shares one Android Gradle plugin, so this app keeps ui-compose's AGP, Kotlin and Compose versions (and Gradle 8.14).
 
 ## How it works
 
@@ -31,3 +33,4 @@ cd apps/android
 - `view/SessionView`: a session's view, the `view.snapshot` with every `view.patch` and `view.page` applied.
 - `sessions/`, `session/`: ViewModels and screens for the session list and one session.
 - `pairing/`: the pairing link and where it is kept.
+- `assets/`: images. The view names them as the desktop knows them; a desktop path is copied into the asset store (`asset.put {path}`) and loaded from `/assets`. Pictures attached on the phone go the other way.
