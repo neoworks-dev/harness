@@ -1,4 +1,5 @@
-// The session list: session.list once connected, then session.changed / session.removed live.
+// The session list. The sessions themselves live in the app's SessionStore (kept current from the
+// bus whatever screen is open); this adds the connection around them for the screen.
 package dev.neoworks.neo.sessions
 
 import android.app.Application
@@ -6,67 +7,54 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.bus.BusState
-import dev.neoworks.neo.protocol.Incoming
-import dev.neoworks.neo.protocol.Outgoing
+import dev.neoworks.neo.bus.Reconnect
 import dev.neoworks.neo.protocol.SessionInfo
-import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class SessionsState(
     val connection: BusState = BusState.Disconnected,
     /** Newest activity first. Subagent sessions (parent set) included; the UI may nest them. */
     val sessions: List<SessionInfo> = emptyList(),
+    /** True until the first list arrives (or the connection fails for good). */
     val loading: Boolean = true,
+    /** While Connecting after a drop: why, and when the next attempt is due. */
+    val reconnect: Reconnect? = null,
+    /** The last session.list that failed, for a retry hint; null otherwise. */
+    val error: String? = null,
 )
 
 class SessionsViewModel(app: Application) : AndroidViewModel(app) {
-    private val bus = (app as NeoApp).bus
-    private val byId = LinkedHashMap<String, SessionInfo>()
-    private val _state = MutableStateFlow(SessionsState())
-    val state: StateFlow<SessionsState> = _state.asStateFlow()
+    private val neo = app as NeoApp
+    private val bus = neo.bus
 
-    init {
-        viewModelScope.launch {
-            bus.state.collect { connection ->
-                _state.update { it.copy(connection = connection) }
-                if (connection is BusState.Connected) refresh()
-            }
-        }
-        viewModelScope.launch {
-            bus.incoming.collect { frame ->
-                when (frame) {
-                    is Incoming.SessionChanged -> put(frame.session)
-                    is Incoming.SessionRemoved -> {
-                        byId.remove(frame.id)
-                        publish()
-                    }
-                    else -> Unit
-                }
-            }
-        }
-    }
+    val state: StateFlow<SessionsState> = combine(
+        bus.state,
+        bus.reconnect,
+        neo.sessionStore.sessions,
+        neo.sessionStore.loaded,
+        neo.sessionSync.error,
+    ) { connection, reconnect, sessions, loaded, error ->
+        SessionsState(
+            connection = connection,
+            sessions = sessions,
+            loading = !loaded && connection !is BusState.Failed && connection !is BusState.Disconnected,
+            reconnect = reconnect,
+            error = error,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, SessionsState())
 
+    /** Asks the daemon for the list again (pull to refresh); also tries to connect now if it isn't. */
     fun refresh() {
         viewModelScope.launch {
-            val reply = runCatching { bus.request { Outgoing.sessionList(it) } }.getOrNull()
-            if (reply is Incoming.SessionList) {
-                byId.clear()
-                reply.sessions.forEach { byId[it.id] = it }
+            when (bus.state.value) {
+                is BusState.Connected -> neo.sessionSync.refresh()
+                is BusState.Failed -> bus.retryNow()
+                else -> bus.reconnectNow()
             }
-            _state.update { it.copy(loading = false) }
-            publish()
         }
-    }
-
-    private fun put(session: SessionInfo) {
-        byId[session.id] = session
-        publish()
-    }
-
-    private fun publish() {
-        _state.update { it.copy(sessions = byId.values.sortedByDescending { s -> s.lastActivity }) }
     }
 }

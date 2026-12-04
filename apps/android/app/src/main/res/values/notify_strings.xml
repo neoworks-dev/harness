@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_connection">Connection</string>
+    <string name="channel_connection_description">Shows while the app keeps its link to your desktop.</string>
+    <string name="channel_questions">Questions</string>
+    <string name="channel_questions_description">A session needs your answer.</string>
+    <string name="channel_finished">Finished</string>
+    <string name="channel_finished_description">A session finished its turn.</string>
+
+    <string name="connection_connected">Connected to %1$s</string>
+    <string name="connection_connecting">Connecting to %1$s…</string>
+    <string name="connection_reconnecting">Reconnecting…</string>
+    <string name="connection_failed">Not connected: %1$s</string>
+    <string name="connection_disconnect">Disconnect</string>
+
+    <string name="note_needs_answer">%1$s needs your answer</string>
+    <string name="note_open">Tap to answer</string>
+    <string name="note_finished_empty">Finished</string>
+</resources>

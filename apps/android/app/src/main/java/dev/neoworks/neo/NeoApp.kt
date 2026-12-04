@@ -1,20 +1,93 @@
 package dev.neoworks.neo
 
 import android.app.Application
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import dev.neoworks.neo.bus.BusClient
+import dev.neoworks.neo.bus.BusState
+import dev.neoworks.neo.bus.NetworkWatcher
+import dev.neoworks.neo.notify.Notifications
+import dev.neoworks.neo.notify.SessionNotifier
+import dev.neoworks.neo.pairing.Pairing
 import dev.neoworks.neo.pairing.PairingStore
+import dev.neoworks.neo.service.ConnectionService
+import dev.neoworks.neo.sessions.SessionStore
+import dev.neoworks.neo.sessions.SessionSync
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
-/** The app's single instances: one bus connection, shared by the screens and (later) the service. */
+/**
+ * The app's single instances: one bus connection and the session list it feeds, shared by the
+ * screens, the notifications and the connection service.
+ */
 class NeoApp : Application() {
     lateinit var bus: BusClient
         private set
     lateinit var pairings: PairingStore
         private set
+    lateinit var sessionStore: SessionStore
+        private set
+    lateinit var sessionSync: SessionSync
+        private set
+    /** Notifications for the sessions; the UI sets [SessionNotifier.foregroundSession]. */
+    lateinit var notifier: SessionNotifier
+        private set
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var network: NetworkWatcher
+    private var serviceUp = false
 
     override fun onCreate() {
         super.onCreate()
         bus = BusClient()
         pairings = PairingStore(this)
+        sessionStore = SessionStore()
+        sessionSync = SessionSync(bus, sessionStore, scope)
+        Notifications.createChannels(this)
+        notifier = SessionNotifier(this, sessionStore, scope)
+        network = NetworkWatcher(this, bus).also { it.start() }
+
+        // The service runs while the bus is trying to be connected, and not when it is off or refused.
+        scope.launch { bus.state.collect { syncService(it) } }
+
+        // Coming back to the app after Disconnect (or a start that found nothing to connect to) reconnects.
+        ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) {
+                notifier.visible = true
+                if (bus.state.value is BusState.Disconnected) pairings.load()?.let { bus.connect(it) }
+                // The system may have refused to start the service from the background earlier.
+                syncService(bus.state.value)
+            }
+
+            override fun onStop(owner: LifecycleOwner) {
+                notifier.visible = false
+            }
+        })
         pairings.load()?.let { bus.connect(it) }
+    }
+
+    private fun syncService(state: BusState) {
+        val wanted = state is BusState.Connecting || state is BusState.Connected
+        if (wanted && !serviceUp) serviceUp = ConnectionService.start(this)
+        if (!wanted && serviceUp) {
+            serviceUp = false
+            ConnectionService.stop(this)
+        }
+    }
+
+    /** Pairs with a (maybe other) daemon: the old connection and its sessions go first. */
+    fun pair(pairing: Pairing) {
+        unpair()
+        pairings.save(pairing)
+        bus.connect(pairing)
+    }
+
+    /** Forgets the pairing and closes the connection (which stops the service and clears the list). */
+    fun unpair() {
+        bus.disconnect()
+        pairings.clear()
     }
 }
