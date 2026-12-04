@@ -1,0 +1,302 @@
+// The sidebar: swiped in from the left edge (or the menu button). On top the way to everything
+// (new chat, inbox, all chats), then the project picker, then Pinned, Active and the picked
+// project's chats. A long press pins or unpins a chat.
+package dev.neoworks.neo.home
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.bold.Question
+import com.adamglin.phosphoricons.fill.PushPin
+import com.adamglin.phosphoricons.regular.CaretDown
+import com.adamglin.phosphoricons.regular.CaretUp
+import com.adamglin.phosphoricons.regular.ChatsCircle
+import com.adamglin.phosphoricons.regular.Folder
+import com.adamglin.phosphoricons.regular.NotePencil
+import com.adamglin.phosphoricons.regular.QrCode
+import com.adamglin.phosphoricons.regular.Tray
+import dev.neoworks.neo.bus.BusState
+import dev.neoworks.neo.sessions.Project
+import dev.neoworks.neo.sessions.SessionRow
+import dev.neoworks.neo.sessions.SidebarLists
+import dev.neoworks.neo.sessions.ago
+import dev.neoworks.neo.sessions.projectName
+import dev.neoworks.ui.Icon
+import dev.neoworks.ui.IconButton
+import dev.neoworks.ui.LoadingSpinner
+import dev.neoworks.ui.NeoTheme
+import dev.neoworks.ui.Text
+import dev.neoworks.ui.tokens.NeoTypography
+import kotlinx.coroutines.delay
+
+/** Where the drawer can send the user. */
+interface DrawerActions {
+    fun openChat(id: String)
+    fun openInbox()
+    fun openOverview()
+    fun newChat()
+    fun pair()
+    fun pickProject(cwd: String?)
+    fun togglePin(id: String)
+}
+
+@Composable
+fun Drawer(
+    lists: SidebarLists,
+    connection: BusState,
+    project: String?,
+    pinned: Set<String>,
+    current: String?,
+    actions: DrawerActions,
+) {
+    val colors = NeoTheme.colors
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(30_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    var picking by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxHeight().width(320.dp).background(colors.canvas).statusBarsPadding()) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("neo", Modifier.weight(1f), style = NeoTypography.Title.copy(fontWeight = FontWeight.Medium))
+            ConnectionDot(connection)
+            IconButton(PhosphorIcons.Regular.QrCode, "Pair with a desktop", actions::pair)
+        }
+        LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 24.dp)) {
+            item(key = "new") { NavRow(PhosphorIcons.Regular.NotePencil, "New chat", onClick = actions::newChat) }
+            item(key = "inbox") {
+                NavRow(PhosphorIcons.Regular.Tray, "Inbox", badge = lists.asking.takeIf { it > 0 }, onClick = actions::openInbox)
+            }
+            item(key = "all") { NavRow(PhosphorIcons.Regular.ChatsCircle, "All chats", onClick = actions::openOverview) }
+
+            item(key = "project") {
+                ProjectPicker(project, lists.projects, picking, onToggle = { picking = !picking }) {
+                    actions.pickProject(it)
+                    picking = false
+                }
+            }
+            rows("pinned", "Pinned", lists.pinned, pinned, current, now, showProject = true, actions)
+            rows("active", "Active", lists.active, pinned, current, now, showProject = true, actions)
+            rows("chats", if (project == null) "Chats" else projectName(project), lists.chats, pinned, current, now, showProject = project == null, actions)
+            if (lists.pinned.isEmpty() && lists.chats.isNotEmpty()) {
+                item(key = "hint") {
+                    Text(
+                        "Long-press a chat to pin it.",
+                        Modifier.padding(start = 12.dp, top = 12.dp),
+                        style = NeoTypography.Caption,
+                        color = colors.faint,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConnectionDot(connection: BusState) {
+    val colors = NeoTheme.colors
+    val color = when (connection) {
+        is BusState.Connected -> colors.success
+        is BusState.Connecting -> colors.warning
+        is BusState.Disconnected -> colors.faint
+        is BusState.Failed -> colors.danger
+    }
+    Box(Modifier.padding(end = 4.dp).size(8.dp).clip(CircleShape).background(color))
+}
+
+@Composable
+private fun NavRow(icon: ImageVector, label: String, badge: Int? = null, onClick: () -> Unit) {
+    val colors = NeoTheme.colors
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, null, size = 20.dp, tint = colors.muted)
+        Text(label, Modifier.weight(1f), style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.Medium))
+        if (badge != null) {
+            Box(
+                Modifier.clip(CircleShape).background(colors.warning).padding(horizontal = 8.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text("$badge", style = NeoTypography.Caption.copy(fontWeight = FontWeight.SemiBold), color = colors.surface) }
+        }
+    }
+}
+
+/** The picked project (or all), opening into the list of projects. */
+@Composable
+private fun ProjectPicker(project: String?, projects: List<Project>, open: Boolean, onToggle: () -> Unit, onPick: (String?) -> Unit) {
+    val colors = NeoTheme.colors
+    Column(
+        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp).clip(RoundedCornerShape(14.dp)).background(colors.surface),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().combinedClickable(onClick = onToggle).padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(PhosphorIcons.Regular.Folder, null, size = 20.dp, tint = colors.accent)
+            Column(Modifier.weight(1f)) {
+                Text("Project", style = NeoTypography.Caption, color = colors.faint)
+                Text(
+                    project?.let(::projectName) ?: "All projects",
+                    style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(if (open) PhosphorIcons.Regular.CaretUp else PhosphorIcons.Regular.CaretDown, null, size = 14.dp, tint = colors.faint)
+        }
+        AnimatedVisibility(open) {
+            Column(Modifier.padding(bottom = 6.dp)) {
+                ProjectOption("All projects", null, project == null, busy = 0) { onPick(null) }
+                projects.forEach { p ->
+                    ProjectOption(p.name, "${p.chats}", project?.trimEnd('/') == p.cwd, p.busy) { onPick(p.cwd) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProjectOption(name: String, count: String?, selected: Boolean, busy: Int, onClick: () -> Unit) {
+    val colors = NeoTheme.colors
+    Row(
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick).padding(start = 44.dp, end = 14.dp, top = 9.dp, bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            name,
+            Modifier.weight(1f),
+            style = NeoTypography.BodySmall.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+            color = if (selected) colors.accent else colors.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (busy > 0) Box(Modifier.size(6.dp).clip(CircleShape).background(colors.accent))
+        if (count != null) Text(count, style = NeoTypography.Caption, color = colors.faint)
+    }
+}
+
+private fun LazyListScope.rows(
+    key: String,
+    title: String,
+    rows: List<SessionRow>,
+    pinned: Set<String>,
+    current: String?,
+    now: Long,
+    showProject: Boolean,
+    actions: DrawerActions,
+) {
+    if (rows.isEmpty()) return
+    item(key = "h:$key") {
+        Text(
+            title.uppercase(),
+            Modifier.padding(start = 12.dp, top = 18.dp, bottom = 6.dp),
+            style = NeoTypography.Label.copy(fontSize = 11.sp),
+            color = NeoTheme.colors.faint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+    items(rows, key = { "$key:${it.info.id}" }) { row ->
+        ChatRow(row, row.info.id in pinned, row.info.id == current, now, showProject, actions)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatRow(row: SessionRow, pinned: Boolean, selected: Boolean, now: Long, showProject: Boolean, actions: DrawerActions) {
+    val colors = NeoTheme.colors
+    val haptics = LocalHapticFeedback.current
+    val session = row.info
+    val unseen = session.unseen == true
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) colors.surface else colors.canvas)
+            .combinedClickable(
+                onClick = { actions.openChat(session.id) },
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    actions.togglePin(session.id)
+                },
+            )
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+            when {
+                row.asking > 0 -> Box(
+                    Modifier.size(16.dp).clip(CircleShape).background(colors.warningSoft),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(PhosphorIcons.Bold.Question, "Needs your answer", size = 10.dp, tint = colors.warning) }
+                row.working -> LoadingSpinner(size = 14.dp, thickness = 1.8f, color = colors.accent, label = "Working")
+                unseen -> Box(Modifier.size(8.dp).clip(CircleShape).background(colors.accent))
+                pinned -> Icon(PhosphorIcons.Fill.PushPin, "Pinned", size = 12.dp, tint = colors.faint)
+                else -> Box(Modifier.size(6.dp).clip(CircleShape).background(colors.line))
+            }
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                session.title ?: "Untitled session",
+                style = NeoTypography.BodySmall.copy(
+                    fontSize = 14.sp,
+                    fontWeight = if (unseen || row.asking > 0 || selected) FontWeight.SemiBold else FontWeight.Normal,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (showProject) {
+                Text(projectName(session.cwd), style = NeoTypography.Caption.copy(fontSize = 12.sp), color = colors.faint, maxLines = 1)
+            }
+        }
+        Spacer(Modifier.width(2.dp))
+        Text(ago(session.lastActivity, now), style = NeoTypography.Caption.copy(fontSize = 12.sp), color = colors.faint)
+    }
+}

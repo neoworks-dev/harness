@@ -63,7 +63,7 @@ import com.adamglin.phosphoricons.bold.ArrowDown
 import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.bold.Question
 import com.adamglin.phosphoricons.bold.X
-import com.adamglin.phosphoricons.regular.ArrowLeft
+import com.adamglin.phosphoricons.regular.List
 import com.adamglin.phosphoricons.regular.Brain
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.CaretRight
@@ -94,7 +94,7 @@ import kotlinx.coroutines.launch
 /** One session as a chat: the newest at the bottom, the composer under it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionScreen(viewModel: SessionViewModel, onBack: () -> Unit) {
+fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // No notifications for the session the user is looking at.
     dev.neoworks.neo.notify.ForegroundSession(state.id)
@@ -126,7 +126,7 @@ fun SessionScreen(viewModel: SessionViewModel, onBack: () -> Unit) {
                 running = running,
                 offline = state.connection !is BusState.Connected,
                 panels = panels.isNotEmpty(),
-                onBack = onBack,
+                onMenu = onMenu,
                 onPanels = { showPanels = true },
             )
             Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -174,7 +174,7 @@ private fun TopBar(
     running: Boolean,
     offline: Boolean,
     panels: Boolean,
-    onBack: () -> Unit,
+    onMenu: () -> Unit,
     onPanels: () -> Unit,
 ) {
     val colors = NeoTheme.colors
@@ -184,7 +184,7 @@ private fun TopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            IconButton(PhosphorIcons.Regular.ArrowLeft, "Back", onBack)
+            IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
             Column(Modifier.weight(1f)) {
                 Text(
                     title,
@@ -273,10 +273,10 @@ private fun Chat(state: SessionState, viewModel: SessionViewModel, imageUrl: sus
 }
 
 /** What an item needs to draw: its ref for the buttons' actions, the note the user typed, the images. */
-private class ItemEnv(val env: RenderEnv, val note: MutableState<String>)
+internal class ItemEnv(val env: RenderEnv, val note: MutableState<String>)
 
 @Composable
-private fun rememberItemEnv(ref: String, viewModel: SessionViewModel, imageUrl: suspend (String) -> String?): ItemEnv =
+internal fun rememberItemEnv(ref: String, viewModel: SessionViewModel, imageUrl: suspend (String) -> String?): ItemEnv =
     remember(ref, viewModel, imageUrl) {
         val note = mutableStateOf("")
         val env = RenderEnv(
@@ -476,7 +476,7 @@ private fun StepLine(item: ViewItem, viewModel: SessionViewModel, imageUrl: susp
 
 /** A permission request or a choice: always open, set apart, with room for a note. */
 @Composable
-private fun AskItem(item: ViewItem, note: MutableState<String>) {
+internal fun AskItem(item: ViewItem, note: MutableState<String>) {
     val colors = NeoTheme.colors
     val shape = RoundedCornerShape(NeoRadius.Card)
     Column(

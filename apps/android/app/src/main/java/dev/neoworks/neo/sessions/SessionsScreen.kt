@@ -44,6 +44,7 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.bold.Question
+import com.adamglin.phosphoricons.regular.List
 import com.adamglin.phosphoricons.regular.QrCode
 import com.adamglin.phosphoricons.regular.Robot
 import com.adamglin.phosphoricons.regular.WifiSlash
@@ -68,7 +69,7 @@ private const val RECENT = 12
 /** The sessions: what needs an answer, what is working, then the rest by activity. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPair: () -> Unit) {
+fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPair: () -> Unit, onMenu: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Paired by now: questions and finished turns need the permission (Android 13+).
     dev.neoworks.neo.notify.RequestNotificationPermission()
@@ -90,7 +91,7 @@ fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPai
     }
 
     Column(Modifier.fillMaxSize().background(NeoTheme.colors.canvas).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        Header(state.connection, onPair)
+        Header(state.connection, onPair, onMenu)
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {
@@ -125,11 +126,13 @@ fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPai
 }
 
 @Composable
-private fun Header(connection: BusState, onPair: () -> Unit) {
+private fun Header(connection: BusState, onPair: () -> Unit, onMenu: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Sessions", style = NeoTypography.Heading)
             ConnectionLine(connection)

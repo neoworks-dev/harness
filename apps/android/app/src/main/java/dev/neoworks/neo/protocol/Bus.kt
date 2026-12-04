@@ -79,6 +79,19 @@ data class ErrorInfo(val code: String, val message: String)
 @Serializable
 data class Asset(val handle: String, val path: String, val name: String? = null, val mime: String? = null, val size: Long? = null)
 
+/** An agent a session can run on: neo's own, or a guest (Claude Code, Codex…). */
+@Serializable
+data class HarnessInfo(
+    val name: String,
+    val title: String,
+    val own: Boolean = false,
+    val installed: Boolean = true,
+    val signedIn: Boolean? = null,
+)
+
+@Serializable
+private data class HarnessesPayload(val harnesses: List<HarnessInfo> = emptyList())
+
 @Serializable
 private data class SessionListPayload(val sessions: List<SessionInfo> = emptyList())
 
@@ -101,6 +114,10 @@ sealed interface Incoming {
     data class ThemeChanged(val theme: Theme) : Incoming
     /** Reply to asset.put / asset.get. */
     data class AssetInfo(val id: String, val asset: Asset) : Incoming
+    /** Reply to session.create. */
+    data class SessionCreated(val id: String, val session: SessionInfo) : Incoming
+    /** Reply to harnesses.list. */
+    data class Harnesses(val id: String, val harnesses: List<HarnessInfo>) : Incoming
     /** Any other topic, or a known one whose payload didn't decode. */
     data class Other(val topic: String, val id: String?, val payload: JsonElement?) : Incoming
 
@@ -113,6 +130,8 @@ sealed interface Incoming {
             is Snapshot -> id
             is Page -> id
             is AssetInfo -> id
+            is SessionCreated -> id
+            is Harnesses -> id
             is Other -> id
             else -> null
         }
@@ -142,6 +161,8 @@ sealed interface Incoming {
                 "view.page_result" -> Page(id ?: return null, decode(ViewPage.serializer()))
                 "theme" -> ThemeChanged(decode(Theme.serializer()))
                 "asset.info" -> AssetInfo(id ?: return null, decode(Asset.serializer()))
+                "session.info" -> SessionCreated(id ?: return null, decode(SessionInfo.serializer()))
+                "harnesses.list_result" -> Harnesses(id ?: return null, decode(HarnessesPayload.serializer()).harnesses)
                 else -> null
             }
         }
@@ -220,6 +241,17 @@ object Outgoing {
 
     fun sessionCancel(id: String, session: String): JsonObject = frame("session.cancel", id) {
         put("session", session)
+    }
+
+    /** A new session working in [cwd]; replied to with session.info. */
+    fun sessionCreate(id: String, cwd: String): JsonObject = frame("session.create", id) {
+        put("cwd", cwd)
+    }
+
+    /** The agents a session can run on; replied to with harnesses.list_result. */
+    fun harnessesList(id: String): JsonObject = buildJsonObject {
+        put("topic", "harnesses.list")
+        put("id", id)
     }
 
     private fun frame(

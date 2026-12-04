@@ -17,6 +17,7 @@ import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.bus.BusClient
 import dev.neoworks.neo.bus.BusException
 import dev.neoworks.neo.bus.BusState
+import dev.neoworks.neo.bus.ViewLeases
 import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.Outgoing
 import dev.neoworks.neo.protocol.SessionInfo
@@ -57,6 +58,8 @@ class SessionViewModel(
     private val bus: BusClient,
     private val id: String,
     private val store: SessionStore? = null,
+    /** Shared with every other holder of a view of this session (ViewLeases). */
+    private val leases: ViewLeases? = null,
 ) : ViewModel() {
     private val _state = MutableStateFlow(SessionState(id, info = store?.get(id), connection = bus.state.value))
     val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -65,6 +68,7 @@ class SessionViewModel(
     private var inFlight = 0
 
     init {
+        leases?.take(id)
         // Collectors first: they must be listening before the first subscribe's snapshot comes.
         viewModelScope.launch {
             bus.incoming.collect { frame -> _state.update { reduce(it, frame) } }
@@ -178,7 +182,7 @@ class SessionViewModel(
     }
 
     override fun onCleared() {
-        bus.send(Outgoing.viewUnsubscribe(bus.nextId(), id))
+        if (leases?.release(id) != false) bus.send(Outgoing.viewUnsubscribe(bus.nextId(), id))
     }
 
     companion object {
@@ -188,7 +192,7 @@ class SessionViewModel(
         private const val SUBSCRIBE_RETRY_MS = 2_000L
 
         fun factory(app: NeoApp, id: String): ViewModelProvider.Factory = viewModelFactory {
-            initializer { SessionViewModel(app.bus, id, app.sessionStore) }
+            initializer { SessionViewModel(app.bus, id, app.sessionStore, app.viewLeases) }
         }
 
         /**

@@ -6,6 +6,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import dev.neoworks.neo.assets.Assets
 import dev.neoworks.neo.bus.BusClient
+import dev.neoworks.neo.bus.ViewLeases
 import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.bus.NetworkWatcher
 import dev.neoworks.neo.notify.Notifications
@@ -13,6 +14,7 @@ import dev.neoworks.neo.notify.SessionNotifier
 import dev.neoworks.neo.pairing.Pairing
 import dev.neoworks.neo.pairing.PairingStore
 import dev.neoworks.neo.service.ConnectionService
+import dev.neoworks.neo.sessions.Places
 import dev.neoworks.neo.sessions.SessionStore
 import dev.neoworks.neo.sessions.SessionSync
 import kotlinx.coroutines.CoroutineScope
@@ -39,6 +41,11 @@ class NeoApp : Application() {
     /** Images from the desktop, pictures to it. */
     lateinit var assets: Assets
         private set
+    /** Who follows which session's view, so one closing doesn't unsubscribe the others. */
+    val viewLeases = ViewLeases()
+    /** Pinned chats, the last one open, the project picked: kept on the phone. */
+    lateinit var places: Places
+        private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private lateinit var network: NetworkWatcher
@@ -49,6 +56,7 @@ class NeoApp : Application() {
         bus = BusClient()
         pairings = PairingStore(this)
         assets = Assets(bus, pairings)
+        places = Places(this)
         sessionStore = SessionStore()
         sessionSync = SessionSync(bus, sessionStore, scope)
         Notifications.createChannels(this)

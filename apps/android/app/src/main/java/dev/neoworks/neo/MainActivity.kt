@@ -1,7 +1,6 @@
 package dev.neoworks.neo
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,16 +11,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import dev.neoworks.neo.pairing.PairingScreen
+import dev.neoworks.neo.home.HomeScreen
 import dev.neoworks.neo.pairing.Pairing
-import dev.neoworks.neo.session.SessionScreen
-import dev.neoworks.neo.session.SessionViewModel
-import dev.neoworks.neo.sessions.SessionsScreen
+import dev.neoworks.neo.pairing.PairingScreen
 import dev.neoworks.neo.ui.AppTheme
 
 /**
@@ -32,8 +28,8 @@ const val EXTRA_SESSION = "dev.neoworks.neo.SESSION"
 
 /** Where an intent sends the navigation; handled once, then cleared. */
 internal sealed interface NavCommand {
-    /** Back to the session list (after pairing). */
-    class Sessions : NavCommand
+    /** Home after pairing. */
+    class Home : NavCommand
 
     class Session(val id: String) : NavCommand
 }
@@ -67,35 +63,31 @@ class MainActivity : ComponentActivity() {
             val pairing = intent.dataString?.let { Pairing.parse(it) }
             if (pairing != null) {
                 app.pair(pairing)
-                command = NavCommand.Sessions()
+                command = NavCommand.Home()
             }
         }
         intent.getStringExtra(EXTRA_SESSION)?.let { command = NavCommand.Session(it) }
     }
 }
 
-private fun NavHostController.openSessions() {
-    if (currentDestination?.route == "sessions") return
-    if (!popBackStack("sessions", inclusive = false)) {
-        navigate("sessions") { popUpTo(graph.id) { inclusive = true } }
-    }
+private fun NavHostController.goHome() {
+    if (currentDestination?.route == "home") return
+    navigate("home") { popUpTo(graph.id) { inclusive = true } }
 }
 
-/** Routes: pairing (no pairing yet, or re-pair), sessions, session/{id}. */
+/** Routes: pairing (no pairing yet, or pairing again) and home (the sidebar and the chats). */
 @Composable
 private fun NeoNavigation(app: NeoApp, command: NavCommand?, onHandled: () -> Unit) {
     val nav = rememberNavController()
-    val start = remember { if (app.pairings.load() == null) "pairing" else "sessions" }
+    val start = remember { if (app.pairings.load() == null) "pairing" else "home" }
+    var open by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(command) {
         when (command) {
-            is NavCommand.Sessions -> nav.openSessions()
+            is NavCommand.Home -> nav.goHome()
             is NavCommand.Session -> if (app.pairings.load() != null) {
-                val open = nav.currentBackStackEntry?.arguments?.getString("id")
-                if (open != command.id) {
-                    nav.openSessions()
-                    nav.navigate("session/${Uri.encode(command.id)}") { launchSingleTop = true }
-                }
+                nav.goHome()
+                open = command.id
             }
             null -> return@LaunchedEffect
         }
@@ -107,22 +99,16 @@ private fun NeoNavigation(app: NeoApp, command: NavCommand?, onHandled: () -> Un
             PairingScreen(
                 onPaired = { pairing ->
                     app.pair(pairing)
-                    nav.navigate("sessions") { popUpTo(nav.graph.id) { inclusive = true } }
+                    nav.goHome()
                 },
             )
         }
-        composable("sessions") {
-            SessionsScreen(
-                viewModel = viewModel(),
-                onOpen = { id -> nav.navigate("session/${Uri.encode(id)}") },
+        composable("home") {
+            HomeScreen(
+                app,
+                open = open,
+                onOpened = { open = null },
                 onPair = { nav.navigate("pairing") { launchSingleTop = true } },
-            )
-        }
-        composable("session/{id}") { entry ->
-            val id = entry.arguments?.getString("id") ?: return@composable
-            SessionScreen(
-                viewModel = viewModel(key = id, factory = SessionViewModel.factory(app, id)),
-                onBack = { nav.popBackStack() },
             )
         }
     }
