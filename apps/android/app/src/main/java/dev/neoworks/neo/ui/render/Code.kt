@@ -1,0 +1,236 @@
+// Code and diffs, syntax highlighted (Highlight.kt). A command wraps so all of it reads; other
+// code scrolls sideways. A diff shows its first lines in the chat and opens full screen: every
+// line, with line numbers, wrapped or not.
+package dev.neoworks.neo.ui.render
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.bold.X
+import com.adamglin.phosphoricons.regular.ArrowsOut
+import com.adamglin.phosphoricons.regular.Copy
+import com.adamglin.phosphoricons.regular.TextAlignLeft
+import dev.neoworks.neo.protocol.DiffLine
+import dev.neoworks.neo.sessions.shortPath
+import dev.neoworks.ui.ButtonSize
+import dev.neoworks.ui.ButtonVariant
+import dev.neoworks.ui.IconButton
+import dev.neoworks.ui.NeoTheme
+import dev.neoworks.ui.Text
+import dev.neoworks.ui.tokens.NeoTypography
+
+private const val CODE_LINES = 400
+/** Lines of a diff shown in the chat; the viewer has all of them. */
+private const val PREVIEW_LINES = 14
+
+@Composable
+private fun monoStyle() = NeoTypography.Caption.copy(
+    fontFamily = NeoTheme.fontFamilies.mono,
+    fontSize = 12.5.sp,
+    lineHeight = 18.sp,
+    color = NeoTheme.colors.text,
+)
+
+/** Code on a sunk box with its language and a copy button. A shell command wraps; code scrolls sideways. */
+@Composable
+fun CodeBox(code: String, language: String?, modifier: Modifier = Modifier) {
+    val colors = NeoTheme.colors
+    val copy = rememberCopier()
+    val syntax = syntaxColors()
+    val lang = langOf(language)
+    val shown = remember(code) { tailLines(code, CODE_LINES) }
+    val text = remember(shown.first, lang, syntax) { highlight(shown.first, lang, syntax) }
+    val wrap = lang == Lang.Shell
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.sunken)) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(language.orEmpty(), Modifier.weight(1f), style = NeoTypography.Caption, color = colors.faint)
+            IconButton(PhosphorIcons.Regular.Copy, "Copy", { copy(code) }, size = ButtonSize.Small, iconSize = 14.dp)
+        }
+        if (shown.second > 0) {
+            Text("… ${shown.second} earlier lines", Modifier.padding(horizontal = 12.dp), style = NeoTypography.Caption, color = colors.faint)
+        }
+        val body = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp)
+        if (wrap) {
+            BasicText(text, body, style = monoStyle())
+        } else {
+            BasicText(text, Modifier.horizontalScroll(rememberScrollState()).then(body), style = monoStyle(), softWrap = false)
+        }
+    }
+}
+
+/** A diff line drawn: its number, mark and highlighted text. */
+private class Shown(val line: DiffLine, val text: AnnotatedString)
+
+@Composable
+private fun rememberShown(path: String?, lines: List<DiffLine>): List<Shown> {
+    val syntax = syntaxColors()
+    return remember(path, lines, syntax) {
+        val lang = langOf(path)
+        lines.map { Shown(it, if (it.kind == "hunk") AnnotatedString(it.text) else highlight(it.text, lang, syntax)) }
+    }
+}
+
+/** A diff: the file over its first lines, added ones on a green wash, removed on a red one; opens full screen. */
+@Composable
+fun DiffBox(path: String?, lines: List<DiffLine>, modifier: Modifier = Modifier) {
+    val colors = NeoTheme.colors
+    var full by rememberSaveable { mutableStateOf(false) }
+    val shown = rememberShown(path, lines)
+    val shape = RoundedCornerShape(12.dp)
+    Column(modifier.fillMaxWidth().clip(shape).background(colors.surface).border(1.dp, colors.line, shape)) {
+        DiffHeader(path, lines, Modifier.clickable { full = true }) {
+            IconButton(PhosphorIcons.Regular.ArrowsOut, "Open full screen", { full = true }, size = ButtonSize.Small, iconSize = 14.dp)
+        }
+        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+        val digits = digitsOf(lines)
+        Column(Modifier.horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
+            shown.take(PREVIEW_LINES).forEach { DiffRow(it, digits, wrap = false) }
+        }
+        if (lines.size > PREVIEW_LINES) {
+            Text(
+                "Show all ${lines.size} lines",
+                Modifier.fillMaxWidth().clickable { full = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+                style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium),
+                color = colors.accent,
+            )
+        }
+    }
+    if (full) DiffViewer(path, lines, shown) { full = false }
+}
+
+@Composable
+private fun DiffHeader(path: String?, lines: List<DiffLine>, modifier: Modifier = Modifier, actions: @Composable () -> Unit) {
+    val colors = NeoTheme.colors
+    val added = remember(lines) { lines.count { it.kind == "add" } }
+    val removed = remember(lines) { lines.count { it.kind == "remove" } }
+    Row(
+        modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                path?.substringAfterLast('/') ?: "Changes",
+                style = NeoTypography.BodySmall.copy(fontFamily = NeoTheme.fontFamilies.mono, fontWeight = FontWeight.Medium),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val dir = path?.substringBeforeLast('/', "")
+            if (!dir.isNullOrEmpty()) {
+                Text(shortPath(dir), style = NeoTypography.Caption, color = colors.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (added > 0) Text("+$added", style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium), color = colors.success)
+        if (removed > 0) Text("−$removed", style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium), color = colors.danger)
+        actions()
+    }
+}
+
+private fun digitsOf(lines: List<DiffLine>): Int =
+    (lines.maxOfOrNull { maxOf(it.new ?: 0, it.old ?: 0) } ?: 0).toString().length.coerceAtLeast(2)
+
+@Composable
+private fun DiffRow(shown: Shown, digits: Int, wrap: Boolean, modifier: Modifier = Modifier) {
+    val colors = NeoTheme.colors
+    val line = shown.line
+    val style = monoStyle()
+    if (line.kind == "hunk") {
+        BasicText(
+            line.text,
+            modifier.fillMaxWidth().background(colors.infoSoft.copy(alpha = 0.5f)).padding(horizontal = 12.dp, vertical = 3.dp),
+            style = style.copy(color = colors.muted),
+            softWrap = wrap,
+        )
+        return
+    }
+    val (mark, wash, markColor) = when (line.kind) {
+        "add" -> Triple("+", colors.success.copy(alpha = 0.14f), colors.success)
+        "remove" -> Triple("−", colors.danger.copy(alpha = 0.14f), colors.danger)
+        else -> Triple(" ", Color.Transparent, colors.faint)
+    }
+    Row(modifier.fillMaxWidth().background(wash)) {
+        BasicText(
+            (if (line.kind == "remove") line.old else line.new ?: line.old)?.toString().orEmpty(),
+            Modifier.width((digits * 8 + 14).dp).padding(start = 6.dp, end = 4.dp),
+            style = style.copy(color = colors.faint, textAlign = TextAlign.End),
+            softWrap = false,
+        )
+        BasicText(mark, Modifier.width(14.dp), style = style.copy(color = markColor))
+        BasicText(shown.text, if (wrap) Modifier.weight(1f).padding(end = 12.dp) else Modifier.padding(end = 12.dp), style = style, softWrap = wrap)
+    }
+}
+
+/** A diff full screen: every line, numbered, scrolling both ways or wrapped. */
+@Composable
+private fun DiffViewer(path: String?, lines: List<DiffLine>, shown: List<Shown>, onClose: () -> Unit) {
+    val colors = NeoTheme.colors
+    var wrap by rememberSaveable { mutableStateOf(false) }
+    val digits = digitsOf(lines)
+    Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Column(Modifier.fillMaxSize().background(colors.canvas).systemBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(PhosphorIcons.Bold.X, "Close", onClose)
+                DiffHeader(path, lines, Modifier.weight(1f)) {
+                    IconButton(
+                        PhosphorIcons.Regular.TextAlignLeft,
+                        if (wrap) "Don't wrap lines" else "Wrap lines",
+                        { wrap = !wrap },
+                        variant = if (wrap) ButtonVariant.Surface else ButtonVariant.Ghost,
+                    )
+                }
+            }
+            Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+            val list = Modifier.fillMaxSize()
+            if (wrap) {
+                LazyColumn(list) { itemsIndexed(shown) { _, it -> DiffRow(it, digits, wrap = true) } }
+            } else {
+                // One sideways scroll for all lines: the widest line sets the width.
+                val widest = remember(lines) { lines.maxOfOrNull { it.text.length } ?: 0 }
+                Box(list.horizontalScroll(rememberScrollState())) {
+                    LazyColumn(Modifier.widthIn(min = ((widest + digits + 4) * 7.6f + 40).dp).width(((widest + digits + 4) * 7.6f + 40).dp)) {
+                        itemsIndexed(shown) { _, it -> DiffRow(it, digits, wrap = false) }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -2617,6 +2617,19 @@ pub enum SessionState {
     Running,
 }
 
+/// What the agents ask before they act. ask: edits are previewed, commands ask. review: each edit is written, then kept or reverted. edits: edits are written and reviewed after the turn, the rest asks. auto: nothing asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Approvals {
+    #[serde(rename = "ask")]
+    Ask,
+    #[serde(rename = "review")]
+    Review,
+    #[serde(rename = "edits")]
+    Edits,
+    #[serde(rename = "auto")]
+    Auto,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionInfo {
     #[serde(rename = "id")]
@@ -2669,6 +2682,9 @@ pub struct SessionInfo {
     /// The harness the session's next turn runs on: pi, claude, codex… (/harness).
     #[serde(rename = "harness", default, skip_serializing_if = "Option::is_none")]
     pub harness: Option<String>,
+    /// What the agents ask before they act (/approvals).
+    #[serde(rename = "approvals", default, skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<Approvals>,
     /// What the session's agents (its own and guests) used, from their usage events. Absent before the first one.
     #[serde(rename = "usage", default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<SessionUsage>,

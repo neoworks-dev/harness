@@ -51,6 +51,8 @@ data class SessionInfo(
     /** The session that delegated a task into this one. */
     val parent: String? = null,
     val harness: String? = null,
+    /** What the agents ask before they act: ask | review | edits | auto (/approvals). */
+    val approvals: String? = null,
     val usage: SessionUsage? = null,
 ) {
     val running: Boolean get() = state == "running"
@@ -117,6 +119,9 @@ private data class SettingsPayload(val harnesses: List<HarnessSettings> = emptyL
 private data class SpeechTextPayload(val text: String = "")
 
 @Serializable
+private data class UnqueuedPayload(val inputs: List<WaitingInput> = emptyList())
+
+@Serializable
 private data class EventRecord(val session: String, val ts: Long = 0, val event: JsonObject)
 
 /**
@@ -174,6 +179,8 @@ sealed interface Incoming {
     data class Settings(val id: String, val harnesses: List<HarnessSettings>) : Incoming
     /** Reply to speech.transcribe. */
     data class SpeechText(val id: String, val text: String) : Incoming
+    /** Reply to session.unqueue: the user's queued inputs, taken back out, oldest first. */
+    data class Unqueued(val id: String, val inputs: List<WaitingInput>) : Incoming
     /** A harness's slash commands, from session.events. */
     data class Commands(val session: String, val harness: String, val commands: List<SlashCommand>) : Incoming
     /** A subagent started (session.events); [ts] Unix ms. */
@@ -196,6 +203,7 @@ sealed interface Incoming {
             is Harnesses -> id
             is Settings -> id
             is SpeechText -> id
+            is Unqueued -> id
             is Other -> id
             else -> null
         }
@@ -229,6 +237,7 @@ sealed interface Incoming {
                 "harnesses.list_result" -> Harnesses(id ?: return null, decode(HarnessesPayload.serializer()).harnesses)
                 "session.settings_result" -> Settings(id ?: return null, decode(SettingsPayload.serializer()).harnesses)
                 "speech.text" -> SpeechText(id ?: return null, decode(SpeechTextPayload.serializer()).text)
+                "session.unqueued" -> Unqueued(id ?: return null, decode(UnqueuedPayload.serializer()).inputs)
                 "session.events" -> {
                     val record = decode(EventRecord.serializer())
                     val event = record.event
@@ -331,6 +340,12 @@ object Outgoing {
         put("data", base64)
         if (name != null) put("name", name)
         if (mime != null) put("mime", mime)
+    }
+
+    /** Takes the user's inputs queued behind the running turn back out; replied to with session.unqueued. */
+    fun sessionUnqueue(id: String, session: String): JsonObject = frame("session.unqueue", id) {
+        put("session", session)
+        put("app", CLIENT_NAME)
     }
 
     fun sessionCancel(id: String, session: String): JsonObject = frame("session.cancel", id) {

@@ -73,6 +73,16 @@ import com.adamglin.phosphoricons.fill.Stop
 import com.adamglin.phosphoricons.regular.ImageSquare
 import com.adamglin.phosphoricons.regular.Lightning
 import com.adamglin.phosphoricons.regular.Queue
+import com.adamglin.phosphoricons.regular.ShieldCheck
+import com.adamglin.phosphoricons.regular.Eye
+import com.adamglin.phosphoricons.regular.PencilSimple
+import com.adamglin.phosphoricons.regular.FastForward
+import com.adamglin.phosphoricons.regular.CaretUp
+import com.adamglin.phosphoricons.bold.Check
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.ui.graphics.vector.ImageVector
 import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.protocol.WaitingInput
 import dev.neoworks.ui.ButtonSize
@@ -104,6 +114,11 @@ fun Composer(
     commands: List<SlashCommand> = emptyList(),
     /** Writes out a recording (base64, format); null when it failed. */
     transcribe: suspend (String, String) -> String? = { _, _ -> null },
+    /** The approvals mode (ask, review, edits, auto); null hides the picker. */
+    approvals: String? = null,
+    onApprovals: (String) -> Unit = {},
+    /** Takes the user's queued messages back out of the queue, oldest first. */
+    unqueue: (suspend () -> List<String>)? = null,
 ) {
     val colors = NeoTheme.colors
     val context = LocalContext.current
@@ -180,7 +195,6 @@ fun Composer(
         modifier.fillMaxWidth().background(colors.canvas).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (waiting.isNotEmpty()) Waiting(waiting)
         if (suggestions.isNotEmpty()) SlashMenu(suggestions) { field.setTextAndPlaceCursorAtEnd("/${it.name} ") }
         Column(
             Modifier
@@ -189,6 +203,20 @@ fun Composer(
                 .background(colors.surface)
                 .border(1.dp, colors.line, RoundedCornerShape(24.dp)),
         ) {
+            if (waiting.isNotEmpty()) {
+                // Edit takes the user's queued messages back into the field, after what is typed.
+                val edit: (() -> Unit)? = unqueue?.takeIf { waiting.any { it.agent == null } }?.let { take ->
+                    {
+                        scope.launch {
+                            val texts = take().filter { it.isNotBlank() }
+                            if (texts.isEmpty()) return@launch
+                            val typed = field.text.toString().trim()
+                            field.setTextAndPlaceCursorAtEnd((listOf(typed).filter { it.isNotEmpty() } + texts).joinToString("\n\n"))
+                        }
+                    }
+                }
+                Waiting(waiting, edit)
+            }
             if (attachments.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 12.dp),
@@ -255,6 +283,7 @@ fun Composer(
                         size = ButtonSize.Small,
                     )
                 }
+                if (approvals != null) ApprovalsPicker(approvals, onApprovals)
                 AnimatedVisibility(running) { ModeToggle(steer) { steer = it } }
                 Spacer(Modifier.weight(1f))
                 when {
@@ -304,8 +333,69 @@ private fun Segment(label: String, icon: androidx.compose.ui.graphics.vector.Ima
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val tint = if (selected) colors.text else colors.muted
-        Icon(icon, null, size = 14.dp, tint = tint)
-        Text(label, style = NeoTypography.Caption, color = tint)
+        // Only the picked one is named: the row keeps room for the rest of the bar.
+        Icon(icon, if (selected) null else label, size = 14.dp, tint = tint)
+        if (selected) Text(label, style = NeoTypography.Caption, color = tint)
+    }
+}
+
+private class Approval(val value: String, val label: String, val description: String, val icon: ImageVector)
+
+private val APPROVALS = listOf(
+    Approval("ask", "Ask", "Edits are previewed first; commands ask", PhosphorIcons.Regular.ShieldCheck),
+    Approval("review", "Review", "Each edit is written, then kept or reverted", PhosphorIcons.Regular.Eye),
+    Approval("edits", "Edits", "Edits go ahead, reviewed after the turn; commands ask", PhosphorIcons.Regular.PencilSimple),
+    Approval("auto", "Auto", "Nothing asks", PhosphorIcons.Regular.FastForward),
+)
+
+/** What the agents ask before they act, as a chip that opens the four modes. */
+@Composable
+private fun ApprovalsPicker(current: String, onPick: (String) -> Unit) {
+    val colors = NeoTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val mode = APPROVALS.firstOrNull { it.value == current } ?: APPROVALS.first()
+    Box {
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .background(if (mode.value == "auto") colors.warningSoft else colors.sunken)
+                .clickable { open = true }
+                .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            val tint = if (mode.value == "auto") colors.warning else colors.text
+            Icon(mode.icon, null, size = 14.dp, tint = tint)
+            Text(mode.label, style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium), color = tint)
+            Icon(PhosphorIcons.Regular.CaretUp, null, size = 10.dp, tint = colors.faint)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, colors.line),
+        ) {
+            APPROVALS.forEach { option ->
+                Row(
+                    Modifier
+                        .widthIn(min = 240.dp, max = 300.dp)
+                        .clickable {
+                            open = false
+                            if (option.value != current) onPick(option.value)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Icon(option.icon, null, size = 16.dp, tint = if (option.value == current) colors.accent else colors.muted)
+                    Column(Modifier.weight(1f)) {
+                        Text(option.label, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.Medium))
+                        Text(option.description, style = NeoTypography.Caption, color = colors.muted)
+                    }
+                    if (option.value == current) Icon(PhosphorIcons.Bold.Check, "Current", size = 14.dp, tint = colors.accent)
+                }
+            }
+        }
     }
 }
 
@@ -363,23 +453,47 @@ private fun SlashMenu(commands: List<SlashCommand>, onPick: (SlashCommand) -> Un
     }
 }
 
-/** Messages queued behind the running turn, oldest first. */
+/** Messages queued behind the running turn, oldest first, at the top of the composer; [onEdit] takes them back. */
 @Composable
-private fun Waiting(waiting: List<WaitingInput>) {
+private fun Waiting(waiting: List<WaitingInput>, onEdit: (() -> Unit)?) {
     val colors = NeoTheme.colors
-    Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        waiting.forEach { input ->
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Icon(PhosphorIcons.Regular.Queue, "Queued", size = 14.dp, tint = colors.faint)
+    Column(Modifier.fillMaxWidth().background(colors.sunken.copy(alpha = 0.5f))) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(PhosphorIcons.Regular.Queue, null, size = 13.dp, tint = colors.faint)
+            Text(
+                if (waiting.size == 1) "Queued for after this turn" else "${waiting.size} queued for after this turn",
+                Modifier.weight(1f).padding(start = 6.dp),
+                style = NeoTypography.Caption,
+                color = colors.faint,
+            )
+            if (onEdit != null) {
+                Row(
+                    Modifier.clip(CircleShape).clickable(onClick = onEdit).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(PhosphorIcons.Regular.PencilSimple, null, size = 13.dp, tint = colors.accent)
+                    Text("Edit", style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium), color = colors.accent)
+                }
+            }
+        }
+        Column(
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            waiting.forEach { input ->
                 Text(
-                    input.text.ifBlank { "Pictures" },
-                    Modifier.weight(1f),
-                    style = NeoTypography.Caption,
+                    (input.agent?.let { "$it: " } ?: "") + input.text.ifBlank { "Pictures" },
+                    style = NeoTypography.BodySmall,
                     color = colors.muted,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
+        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
     }
 }

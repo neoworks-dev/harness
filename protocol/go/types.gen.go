@@ -2180,6 +2180,16 @@ const (
 	SessionStateRunning SessionState = "running"
 )
 
+// Approvals: What the agents ask before they act. ask: edits are previewed, commands ask. review: each edit is written, then kept or reverted. edits: edits are written and reviewed after the turn, the rest asks. auto: nothing asks.
+type Approvals string
+
+const (
+	ApprovalsAsk    Approvals = "ask"
+	ApprovalsReview Approvals = "review"
+	ApprovalsEdits  Approvals = "edits"
+	ApprovalsAuto   Approvals = "auto"
+)
+
 type SessionInfo struct {
 	ID string `json:"id"`
 	// Set at creation, else the first line of the first message.
@@ -2214,6 +2224,8 @@ type SessionInfo struct {
 	Parent *string `json:"parent,omitempty"`
 	// The harness the session's next turn runs on: pi, claude, codex… (/harness).
 	Harness *string `json:"harness,omitempty"`
+	// What the agents ask before they act (/approvals).
+	Approvals *Approvals `json:"approvals,omitempty"`
 	// What the session's agents (its own and guests) used, from their usage events. Absent before the first one.
 	Usage *SessionUsage `json:"usage,omitempty"`
 }

@@ -186,6 +186,13 @@ class SessionViewModel(
 
     fun cancel() = act { Outgoing.sessionCancel(it, id) }
 
+    /** The user's queued messages, taken back out of the queue to edit, oldest first. */
+    suspend fun unqueue(): List<String> {
+        val (reply, error) = ask { Outgoing.sessionUnqueue(it, id) }
+        error?.let(::fail)
+        return (reply as? Incoming.Unqueued)?.inputs.orEmpty().map { it.text }
+    }
+
     /** Stops a running subagent of this session (neo.cancel_agent, by its subagent_started id). */
     fun stopSubagent(subagentId: String) = act {
         Outgoing.uiAction(it, id, "", "neo.cancel_agent", buildJsonObject { put("id", subagentId) })

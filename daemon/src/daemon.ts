@@ -335,6 +335,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       const info: Partial<SessionInfo> = {
         ...summaries.get(sessionId),
         harness: harnessOf(sessionId),
+        approvals: settings.approvals(sessionId),
       };
       const asking = asker.asking(sessionId);
       if (asking > 0) info.asking = asking;

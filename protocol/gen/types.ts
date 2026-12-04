@@ -952,6 +952,9 @@ export interface SessionInput {
 
 export type SessionState = "idle" | "running";
 
+/** What the agents ask before they act. ask: edits are previewed, commands ask. review: each edit is written, then kept or reverted. edits: edits are written and reviewed after the turn, the rest asks. auto: nothing asks. */
+export type Approvals = "ask" | "review" | "edits" | "auto";
+
 export interface SessionInfo {
   id: string;
   /** Set at creation, else the first line of the first message. */
@@ -986,6 +989,8 @@ export interface SessionInfo {
   parent?: string;
   /** The harness the session's next turn runs on: pi, claude, codex… (/harness). */
   harness?: string;
+  /** What the agents ask before they act (/approvals). */
+  approvals?: Approvals;
   /** What the session's agents (its own and guests) used, from their usage events. Absent before the first one. */
   usage?: SessionUsage;
 }
