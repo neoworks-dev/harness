@@ -5,6 +5,9 @@
     <!-- Scanning the pairing QR code. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <!-- Voice input in the composer; asked at runtime. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Reconnecting when the network changes. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- The connection service: keeps the link to the desktop while the app is in the background. -->
