@@ -13,8 +13,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Bold
+import com.adamglin.phosphoricons.bold.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -224,7 +225,7 @@ fun ButtonView(button: ButtonComponent, modifier: Modifier = Modifier) {
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
         ) { Text(label) }
         button.current == true -> FilledTonalButton(onClick, modifier) {
-            Icon(Icons.Filled.Check, null, Modifier.size(18.dp))
+            Icon(PhosphorIcons.Bold.Check, null, Modifier.size(18.dp))
             Text(label, Modifier.padding(start = 6.dp))
         }
         asksUser -> FilledTonalButton(onClick, modifier) { Text(label) }

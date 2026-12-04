@@ -11,6 +11,7 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
@@ -29,8 +30,11 @@ fun AppTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable ()
         MaterialTheme(
             colorScheme = materialScheme(colors, darkTheme),
             typography = materialTypography(fonts.sans),
-            content = content,
-        )
+        ) {
+            // Material's text takes LocalContentColor, black unless a Surface sets it; the screens
+            // draw on the design system's own backgrounds, so the root sets it to the text color.
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides colors.text, content = content)
+        }
     }
 }
 

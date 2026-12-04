@@ -26,13 +26,15 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.RadioButtonChecked
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.fill.CheckCircle
+import com.adamglin.phosphoricons.fill.RadioButton
+import com.adamglin.phosphoricons.fill.WarningCircle
+import com.adamglin.phosphoricons.regular.CaretDown
+import com.adamglin.phosphoricons.regular.CaretUp
+import com.adamglin.phosphoricons.regular.Circle
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -411,7 +413,7 @@ private fun AccordionRow(item: UiNode) {
                 Modifier.weight(1f),
                 style = MaterialTheme.typography.titleSmall,
             )
-            Icon(if (open) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, if (open) "Collapse" else "Expand")
+            Icon(if (open) PhosphorIcons.Regular.CaretUp else PhosphorIcons.Regular.CaretDown, if (open) "Collapse" else "Expand")
         }
         if (open) {
             Box(Modifier.padding(bottom = 10.dp)) { UiColumn(remember(item) { item.nodes("children") }) }
@@ -427,10 +429,10 @@ private fun StepsView(node: UiNode, modifier: Modifier) {
         steps.forEach { step ->
             val status = step.str("status")
             val (icon, color) = when (status) {
-                "done" -> Icons.Filled.CheckCircle to toneColor("success")
-                "current" -> Icons.Filled.RadioButtonChecked to toneColor("accent")
-                "failed" -> Icons.Filled.Error to toneColor("danger")
-                else -> Icons.Filled.RadioButtonUnchecked to toneColor("muted")
+                "done" -> PhosphorIcons.Fill.CheckCircle to toneColor("success")
+                "current" -> PhosphorIcons.Fill.RadioButton to toneColor("accent")
+                "failed" -> PhosphorIcons.Fill.WarningCircle to toneColor("danger")
+                else -> PhosphorIcons.Regular.Circle to toneColor("muted")
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Icon(icon, status, Modifier.size(20.dp), color ?: LocalContentColor.current)

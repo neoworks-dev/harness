@@ -20,7 +20,10 @@ cd apps/android
 ./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:testDebugUnitTest
 ./gradlew :app:installDebug           # with a phone on adb
+./gradlew :app:installRelease         # minified (~4 MB instead of ~90), signed with the debug key
 ```
+
+Over Tailscale, without a cable: once on USB `adb tcpip 5555` (until the phone reboots), then `adb connect <phone's tailscale IP>:5555` from anywhere. Use `installRelease` there: the debug APK carries every Phosphor icon unshrunk.
 
 `local.properties` points at the SDK (`sdk.dir=…`, platform 36).
 

@@ -9,8 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.QrCodeScanner
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.QrCode
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -55,7 +56,7 @@ fun PairingScreen(onPaired: (Pairing) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(Icons.Filled.QrCodeScanner, null, Modifier.size(64.dp), MaterialTheme.colorScheme.primary)
+            Icon(PhosphorIcons.Regular.QrCode, null, Modifier.size(64.dp), MaterialTheme.colorScheme.primary)
             Text("Pair with your desktop", style = MaterialTheme.typography.headlineSmall)
             Text(
                 "Run `bun run pair` on the desktop and scan the code it shows.",

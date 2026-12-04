@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckBox
-import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.fill.CheckSquare
+import com.adamglin.phosphoricons.regular.Square
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
@@ -98,7 +100,7 @@ private fun ListView(list: ListBlock, style: TextStyle) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 when {
                     entry.checked != null -> Icon(
-                        if (entry.checked == true) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
+                        if (entry.checked == true) PhosphorIcons.Fill.CheckSquare else PhosphorIcons.Regular.Square,
                         if (entry.checked == true) "Done" else "Open",
                         Modifier.size(20.dp),
                         MaterialTheme.colorScheme.primary,

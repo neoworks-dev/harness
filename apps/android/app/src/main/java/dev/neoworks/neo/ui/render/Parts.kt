@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.Description
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.regular.Copy
+import com.adamglin.phosphoricons.regular.FileText
+import com.adamglin.phosphoricons.regular.ImageBroken
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,7 +35,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material.icons.outlined.BrokenImage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -93,7 +94,7 @@ fun CodeBox(code: String, language: String?, modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 IconButton(onClick = { copy(code) }, Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.ContentCopy, "Copy", Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(PhosphorIcons.Regular.Copy, "Copy", Modifier.size(16.dp), MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             if (shown.second > 0) {
@@ -317,7 +318,7 @@ private fun ImagePlaceholder(name: String?) {
             CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
         } else {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Outlined.BrokenImage, null, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(PhosphorIcons.Regular.ImageBroken, null, Modifier.size(18.dp), MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(
                     name,
                     style = MaterialTheme.typography.labelMedium,
@@ -344,7 +345,7 @@ private fun ZoomedImage(url: String, alt: String?, onClose: () -> Unit) {
 @Composable
 fun FileRow(path: String, name: String?, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(Icons.Outlined.Description, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(PhosphorIcons.Regular.FileText, null, Modifier.size(20.dp), MaterialTheme.colorScheme.onSurfaceVariant)
         Column {
             Text(name ?: path.substringAfterLast('/'), style = MaterialTheme.typography.bodyMedium)
             if (name != null || path.contains('/')) {
