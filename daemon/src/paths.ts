@@ -27,6 +27,11 @@ export function resolvePaths(env: Record<string, string | undefined> = process.e
   };
 }
 
+/** The remote listener's token (remote.ts), kept across restarts so paired devices stay paired. */
+export function remoteTokenPath(paths: Pick<DaemonPaths, "dataDir">): string {
+  return join(paths.dataDir, "remote.json");
+}
+
 /** Where neo keeps its configuration: $XDG_CONFIG_HOME/neo. */
 export function neoConfigDir(env: Record<string, string | undefined> = process.env): string {
   return join(env.XDG_CONFIG_HOME || join(env.HOME || homedir(), ".config"), "neo");

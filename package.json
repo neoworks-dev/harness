@@ -21,7 +21,8 @@
     "lint:fix": "oxlint --type-aware --fix",
     "format": "prettier --check .",
     "format:fix": "prettier --write .",
-    "daemon": "bun run daemon/src/main.ts"
+    "daemon": "bun run daemon/src/main.ts",
+    "pair": "bun run daemon/src/pair.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.4.3",

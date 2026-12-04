@@ -1,0 +1,124 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { isTailscaleAddress, remoteFromEnv, remoteToken, tailscaleAddress } from "../src/remote.ts";
+import { startTestDaemon, type TestDaemon } from "../src/testing.ts";
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+const TOKEN = "a".repeat(64);
+
+/** A daemon whose remote listener is on loopback, so the test needs no tailnet. */
+async function daemon(): Promise<TestDaemon & { remote: string }> {
+  const d = await startTestDaemon({ remote: { hostname: "127.0.0.1", port: 0, token: TOKEN } });
+  cleanups.push(() => d.stop());
+  const remote = d.info.remote;
+  if (!remote) throw new Error("no remote listener");
+  return { ...d, remote };
+}
+
+const HeaderSocket = WebSocket as unknown as new (
+  url: string,
+  options?: { headers: Record<string, string> },
+) => WebSocket;
+
+function dial(url: string, headers?: Record<string, string>): Promise<"open" | "refused"> {
+  const ws = new HeaderSocket(url, headers ? { headers } : undefined);
+  return new Promise((resolve) => {
+    ws.onopen = () => {
+      ws.close();
+      resolve("open");
+    };
+    ws.onerror = () => resolve("refused");
+  });
+}
+
+test("Tailscale's range is 100.64.0.0/10", () => {
+  expect(isTailscaleAddress("100.116.82.4")).toBe(true);
+  expect(isTailscaleAddress("100.64.0.1")).toBe(true);
+  expect(isTailscaleAddress("100.127.255.255")).toBe(true);
+  expect(isTailscaleAddress("100.128.0.1")).toBe(false);
+  expect(isTailscaleAddress("100.63.0.1")).toBe(false);
+  expect(isTailscaleAddress("192.168.1.2")).toBe(false);
+  expect(isTailscaleAddress("100.116.82")).toBe(false);
+});
+
+test("the Tailscale address is found among the interfaces", () => {
+  const iface = (
+    address: string,
+    family: "IPv4" | "IPv6" = "IPv4",
+  ): { address: string; family: "IPv4" | "IPv6"; internal: boolean } => ({
+    address,
+    family,
+    internal: false,
+  });
+  expect(
+    tailscaleAddress({
+      wlan0: [iface("192.168.31.118")],
+      tailscale0: [iface("fd7a::1", "IPv6"), iface("100.116.82.4")],
+    }),
+  ).toBe("100.116.82.4");
+  expect(tailscaleAddress({ wlan0: [iface("192.168.31.118")] })).toBeUndefined();
+});
+
+test("the token is made once and kept, readable only by the user", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "neo-remote-")), "data", "remote.json");
+  const first = remoteToken(path);
+  expect(first).toHaveLength(64);
+  expect(remoteToken(path)).toBe(first);
+  expect(statSync(path).mode & 0o777).toBe(0o600);
+  expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({ token: first });
+});
+
+test("NEO_REMOTE is off by default and says why it can't listen", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "neo-remote-")), "remote.json");
+  expect(remoteFromEnv({}, path)).toBeUndefined();
+  expect(remoteFromEnv({ NEO_REMOTE: "off" }, path)).toBeUndefined();
+  expect(remoteFromEnv({ NEO_REMOTE: "lan" }, path)).toHaveProperty("error");
+  expect(remoteFromEnv({ NEO_REMOTE: "tailscale" }, path, () => undefined)).toHaveProperty("error");
+  const on = remoteFromEnv({ NEO_REMOTE: "tailscale" }, path, () => "100.116.82.4");
+  expect(on).toMatchObject({ hostname: "100.116.82.4", port: 7710 });
+});
+
+test("the remote /bus takes the token and nothing else", async () => {
+  const d = await daemon();
+  expect(await dial(`${d.remote}/bus?token=${TOKEN}`)).toBe("open");
+  expect(await dial(`${d.remote}/bus`, { authorization: `Bearer ${TOKEN}` })).toBe("open");
+  expect(await dial(`${d.remote}/bus?token=${"b".repeat(64)}`)).toBe("refused");
+  // The local listener's token is not the remote one.
+  expect(await dial(`${d.remote}/bus?token=${d.info.token}`)).toBe("refused");
+});
+
+test("the remote listener refuses browser pages, even loopback ones", async () => {
+  const d = await daemon();
+  expect(await dial(`${d.remote}/bus?token=${TOKEN}`, { origin: "http://127.0.0.1:3000" })).toBe(
+    "refused",
+  );
+});
+
+test("the remote listener serves assets to read, not to upload, and no /mcp", async () => {
+  const d = await daemon();
+  const http = d.remote.replace("ws", "http");
+  const local = await fetch(`${d.info.url}/assets?name=a.txt&mime=text/plain`, {
+    method: "POST",
+    body: "hello",
+    headers: { authorization: `Bearer ${d.info.token}` },
+  });
+  const { handle } = (await local.json()) as { handle: string };
+  const id = handle.slice("asset://".length);
+  const read = await fetch(`${http}/assets/${id}?token=${TOKEN}`);
+  expect(read.status).toBe(200);
+  expect(await read.text()).toBe("hello");
+  const upload = await fetch(`${http}/assets?name=b.txt`, {
+    method: "POST",
+    body: "x",
+    headers: { authorization: `Bearer ${TOKEN}` },
+  });
+  expect(upload.status).toBe(404);
+  const mcp = await fetch(`${http}/mcp`, { headers: { authorization: `Bearer ${TOKEN}` } });
+  expect(mcp.status).toBe(404);
+});

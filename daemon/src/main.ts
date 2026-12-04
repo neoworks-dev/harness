@@ -1,6 +1,7 @@
 // Daemon entry point: `bun run daemon` (or `bun run daemon/src/main.ts`).
 //
 // Env: NEO_SOCKET, NEO_DATA_DIR (see paths.ts), NEO_PORT (TCP, default: any free port);
+// NEO_REMOTE=tailscale also listens for other devices, NEO_REMOTE_PORT (see remote.ts);
 // NEO_AGENT=neo|echo (default neo); NEO_SERVICES=none skips the background services (lsp);
 // NEO_TITLES=off keeps a model from writing session titles (/title still does, see titles.ts);
 // guests (Claude Code, Codex) are configured in guests/config.ts (NEO_GUESTS=none: none);
@@ -13,7 +14,8 @@ import { createEchoAgent } from "./echo-agent.ts";
 import { loadGuestConfigs } from "./guests/config.ts";
 import { createLogger, type Logger } from "./log.ts";
 import { createNeo, neoFileTools } from "./neo.ts";
-import { authPaths, neoConfigDir, resolvePaths } from "./paths.ts";
+import { authPaths, neoConfigDir, remoteTokenPath, resolvePaths } from "./paths.ts";
+import { remoteFromEnv } from "./remote.ts";
 import { servicesFor, startServices } from "./services.ts";
 import { loadTheme } from "./theme.ts";
 
@@ -26,11 +28,15 @@ function createAgent(name: string, log: Logger): Agent {
 async function main(): Promise<void> {
   const log = createLogger();
   const paths = resolvePaths();
+  // Tailscale may not be up yet at login: the daemon starts without the remote listener then.
+  const remote = remoteFromEnv(process.env, remoteTokenPath(paths));
+  if (remote && "error" in remote) log.warn(`no remote listener: ${remote.error}`);
   const daemon = await createDaemon({
     paths,
     agent: createAgent(process.env.NEO_AGENT ?? "neo", log),
     log,
     port: Number(process.env.NEO_PORT ?? 0),
+    ...(remote && !("error" in remote) ? { remote } : {}),
     defaultCwd: homedir(),
     theme: loadTheme(process.env, log),
     guests: loadGuestConfigs(),
@@ -41,6 +47,7 @@ async function main(): Promise<void> {
     mcp: { configFile: join(neoConfigDir(), "config.json") },
   });
   log.info(`listening on ${paths.socket} and ${daemon.info.url}, data in ${paths.dataDir}`);
+  if (daemon.info.remote) log.info(`remote devices: ${daemon.info.remote} (pair: bun run pair)`);
   const wanted = (): string[][] => {
     const commands: string[][] = [];
     if (process.env.NEO_SERVICES !== "none") {

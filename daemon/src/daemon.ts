@@ -50,6 +50,7 @@ import { type ConnectUpstream, connectMcp } from "./gateway/upstream.ts";
 import { Hub, PROTOCOL_VERSION } from "./hub.ts";
 import type { Logger } from "./log.ts";
 import type { DaemonPaths } from "./paths.ts";
+import type { RemoteListen } from "./remote.ts";
 import { type BusServer, type DaemonInfoFile, startServer } from "./server.ts";
 import { SessionManager } from "./sessions.ts";
 import { createTranscriber } from "./speech.ts";
@@ -65,6 +66,8 @@ export interface DaemonOptions {
   log: Logger;
   /** TCP port on 127.0.0.1; 0 picks a free one. */
   port: number;
+  /** Also listen for other devices (remote.ts); none when absent. */
+  remote?: RemoteListen;
   defaultCwd: string;
   /** The user's own tools folder; default NEO_TOOLS_DIR, else ~/.config/neo/tools. */
   toolsDir?: string;
@@ -574,6 +577,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     server = await startServer(hub, {
       paths,
       port: options.port,
+      ...(options.remote ? { remote: options.remote } : {}),
       protocol: PROTOCOL_VERSION,
       mcp: mcpHandler(
         gateway,

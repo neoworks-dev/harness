@@ -57,6 +57,8 @@ export async function startTestDaemon(
     mcp?: DaemonOptions["mcp"];
     /** Where plugins are installed (DaemonOptions.plugins). */
     plugins?: string;
+    /** A remote listener (DaemonOptions.remote). */
+    remote?: DaemonOptions["remote"];
   } = {},
 ): Promise<TestDaemon> {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), `${PREFIX}${process.pid}-`));
@@ -77,6 +79,7 @@ export async function startTestDaemon(
     settingsTimeoutMs: options.settingsTimeoutMs,
     mcp: options.mcp,
     plugins: options.plugins,
+    ...(options.remote ? { remote: options.remote } : {}),
     fileTools: neoFileTools,
   });
   return { ...daemon, env, dir };

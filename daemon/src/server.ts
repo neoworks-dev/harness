@@ -11,6 +11,7 @@ import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import type { AssetStore } from "./assets.ts";
 import type { ClientHandle, Hub } from "./hub.ts";
 import type { DaemonPaths } from "./paths.ts";
+import type { RemoteListen } from "./remote.ts";
 
 interface SocketData {
   handle?: ClientHandle;
@@ -23,6 +24,8 @@ export interface DaemonInfoFile {
   /** Base URL of the TCP listener: `${url}/bus?token=…` (WebSocket) and `${url}/mcp`. */
   url: string;
   token: string;
+  /** The remote listener's base URL (ws://…), when there is one; its token is in remote.json. */
+  remote?: string;
 }
 
 export interface ServerOptions {
@@ -34,6 +37,8 @@ export interface ServerOptions {
   mcp?: (req: Request) => Promise<Response>;
   /** Serves /assets on the TCP listener: GET /assets/<id>, POST /assets (raw bytes). */
   assets?: AssetStore;
+  /** A third listener for other devices (remote.ts): /bus and GET /assets, its own token. */
+  remote?: RemoteListen;
 }
 
 export interface BusServer {
@@ -158,6 +163,36 @@ async function serveAssets(req: Request, url: URL, assets: AssetStore): Promise<
   });
 }
 
+/**
+ * The listener other devices reach (remote.ts): the bus and reading assets, nothing else. No
+ * browser page may use it (any Origin is refused): only native clients like the phone app.
+ */
+function startRemote(
+  hub: Hub,
+  remote: RemoteListen,
+  assets: AssetStore | undefined,
+): Server<SocketData> {
+  return Bun.serve<SocketData>({
+    hostname: remote.hostname,
+    port: remote.port,
+    idleTimeout: 0,
+    async fetch(req, srv) {
+      if (req.headers.get("origin") !== null) {
+        return new Response("origin not allowed", { status: 403 });
+      }
+      const url = new URL(req.url);
+      const given = bearer(req) ?? url.searchParams.get("token");
+      if (!sameToken(given, remote.token)) return new Response("unauthorized", { status: 401 });
+      if (url.pathname === "/bus") return upgrade(req, srv);
+      if (url.pathname.startsWith("/assets/") && assets && req.method === "GET") {
+        return serveAssets(req, url, assets);
+      }
+      return new Response("not found", { status: 404 });
+    },
+    websocket: websocketHandler(hub),
+  });
+}
+
 export async function startServer(hub: Hub, options: ServerOptions): Promise<BusServer> {
   const { socket, info: infoPath } = options.paths;
   mkdirSync(dirname(socket), { recursive: true, mode: 0o700 });
@@ -209,6 +244,8 @@ export async function startServer(hub: Hub, options: ServerOptions): Promise<Bus
     websocket: websocketHandler(hub),
   });
 
+  const remote = options.remote && startRemote(hub, options.remote, options.assets);
+
   const info: DaemonInfoFile = {
     pid: process.pid,
     protocol: options.protocol,
@@ -216,12 +253,13 @@ export async function startServer(hub: Hub, options: ServerOptions): Promise<Bus
     url: `http://127.0.0.1:${tcp.port}`,
     token,
   };
+  if (remote) info.remote = `ws://${options.remote?.hostname}:${remote.port}`;
   writeFileSync(infoPath, `${JSON.stringify(info, null, 2)}\n`, { mode: 0o600 });
 
   return {
     info,
     async stop() {
-      await Promise.all([unix.stop(true), tcp.stop(true)]);
+      await Promise.all([unix.stop(true), tcp.stop(true), remote?.stop(true)]);
       for (const path of [socket, infoPath]) if (existsSync(path)) unlinkSync(path);
     },
   };
