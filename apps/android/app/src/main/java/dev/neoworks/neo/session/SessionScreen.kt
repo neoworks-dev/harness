@@ -73,6 +73,7 @@ import com.adamglin.phosphoricons.regular.SquaresFour
 import com.adamglin.phosphoricons.regular.Terminal
 import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.bus.BusState
+import dev.neoworks.neo.protocol.SessionUsage
 import dev.neoworks.neo.protocol.ViewItem
 import dev.neoworks.neo.sessions.projectName
 import dev.neoworks.neo.ui.render.LocalRenderEnv
@@ -127,6 +128,7 @@ fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit, onOpenAgent: 
             TopBar(
                 title = info?.title ?: "Session",
                 subtitle = listOfNotNull(info?.cwd?.let(::projectName), info?.harness).joinToString(" · "),
+                usage = info?.usage,
                 running = running,
                 offline = state.connection !is BusState.Connected,
                 panels = panels.isNotEmpty(),
@@ -198,6 +200,7 @@ fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit, onOpenAgent: 
 private fun TopBar(
     title: String,
     subtitle: String,
+    usage: SessionUsage?,
     running: Boolean,
     offline: Boolean,
     panels: Boolean,
@@ -222,8 +225,19 @@ private fun TopBar(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (subtitle.isNotEmpty()) {
-                    Text(subtitle, style = NeoTypography.Caption, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // Where and on what, then what it used; the usage keeps its room, the rest shortens.
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (subtitle.isNotEmpty()) {
+                        Text(
+                            subtitle,
+                            Modifier.weight(1f, fill = false),
+                            style = NeoTypography.Caption,
+                            color = colors.muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    UsageChip(usage)
                 }
             }
             when {
