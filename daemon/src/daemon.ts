@@ -67,7 +67,7 @@ export interface DaemonOptions {
   /** TCP port on 127.0.0.1; 0 picks a free one. */
   port: number;
   /** Also listen for other devices (remote.ts); none when absent. */
-  remote?: RemoteListen;
+  remote?: RemoteListen | undefined;
   defaultCwd: string;
   /** The user's own tools folder; default NEO_TOOLS_DIR, else ~/.config/neo/tools. */
   toolsDir?: string;

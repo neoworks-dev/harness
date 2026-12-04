@@ -1,11 +1,13 @@
 // Daemon entry point: `bun run daemon` (or `bun run daemon/src/main.ts`).
 //
 // Env: NEO_SOCKET, NEO_DATA_DIR (see paths.ts), NEO_PORT (TCP, default: any free port);
-// NEO_REMOTE=tailscale also listens for other devices, NEO_REMOTE_PORT (see remote.ts);
+// NEO_REMOTE=tailscale also listens for other devices, NEO_REMOTE_PORT; both override
+// config.json's "remote" (see remote.ts);
 // NEO_AGENT=neo|echo (default neo); NEO_SERVICES=none skips the background services (lsp);
 // NEO_TITLES=off keeps a model from writing session titles (/title still does, see titles.ts);
 // guests (Claude Code, Codex) are configured in guests/config.ts (NEO_GUESTS=none: none);
 // neo's model and keys: config.json and the accounts (see neo.ts, credentials.ts).
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Agent } from "@neoworks-dev/neo-protocol/agent";
@@ -25,18 +27,31 @@ function createAgent(name: string, log: Logger): Agent {
   return createNeo(log);
 }
 
+/** config.json's object for the daemon's own settings; neo.ts reads (and checks) it for neo. */
+function configJson(log: Logger): unknown {
+  try {
+    return JSON.parse(readFileSync(join(neoConfigDir(), "config.json"), "utf8"));
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) {
+      log.warn(`config.json: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    return undefined;
+  }
+}
+
 async function main(): Promise<void> {
   const log = createLogger();
   const paths = resolvePaths();
   // Tailscale may not be up yet at login: the daemon starts without the remote listener then.
-  const remote = remoteFromEnv(process.env, remoteTokenPath(paths));
+  const remote = remoteFromEnv(process.env, remoteTokenPath(paths), undefined, configJson(log));
   if (remote && "error" in remote) log.warn(`no remote listener: ${remote.error}`);
+  const listen = remote && !("error" in remote) ? remote : undefined;
   const daemon = await createDaemon({
     paths,
     agent: createAgent(process.env.NEO_AGENT ?? "neo", log),
     log,
     port: Number(process.env.NEO_PORT ?? 0),
-    ...(remote && !("error" in remote) ? { remote } : {}),
+    remote: listen,
     defaultCwd: homedir(),
     theme: loadTheme(process.env, log),
     guests: loadGuestConfigs(),

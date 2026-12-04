@@ -84,6 +84,27 @@ test("NEO_REMOTE is off by default and says why it can't listen", () => {
   expect(on).toMatchObject({ hostname: "100.116.82.4", port: 7710 });
 });
 
+test("config.json's remote turns it on, and the environment overrides it", () => {
+  const path = join(mkdtempSync(join(tmpdir(), "neo-remote-")), "remote.json");
+  const tailnet = (): string => "100.116.82.4";
+  expect(remoteFromEnv({}, path, tailnet, { remote: "tailscale" })).toMatchObject({ port: 7710 });
+  expect(
+    remoteFromEnv({}, path, tailnet, { remote: { listen: "tailscale", port: 9000 } }),
+  ).toMatchObject({
+    port: 9000,
+  });
+  expect(
+    remoteFromEnv({ NEO_REMOTE: "off" }, path, tailnet, { remote: "tailscale" }),
+  ).toBeUndefined();
+  expect(
+    remoteFromEnv({ NEO_REMOTE_PORT: "9100" }, path, tailnet, { remote: "tailscale" }),
+  ).toMatchObject({
+    port: 9100,
+  });
+  expect(remoteFromEnv({}, path, tailnet, { remote: "off" })).toBeUndefined();
+  expect(remoteFromEnv({}, path, tailnet, { proxy: {} })).toBeUndefined();
+});
+
 test("the remote /bus takes the token and nothing else", async () => {
   const d = await daemon();
   expect(await dial(`${d.remote}/bus?token=${TOKEN}`)).toBe("open");

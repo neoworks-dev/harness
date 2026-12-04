@@ -64,22 +64,44 @@ export function pairingUri(url: string, token: string): string {
   return `neo://pair?url=${encodeURIComponent(url)}&token=${token}`;
 }
 
-/** From the environment: where to listen remotely, or undefined when off or not on a tailnet. */
+/**
+ * config.json's `remote`: `"tailscale"`, `"off"`, or `{ "listen": "tailscale", "port": 7710 }`.
+ * The daemon is started by whichever client finds it down, so its environment is not a place
+ * a setting stays; config.json is. NEO_REMOTE / NEO_REMOTE_PORT override it.
+ */
+export function remoteSetting(config: unknown): { mode?: string; port?: string } {
+  if (typeof config !== "object" || config === null || !("remote" in config)) return {};
+  const remote = config.remote;
+  if (typeof remote === "string") return { mode: remote };
+  if (typeof remote === "object" && remote !== null) {
+    const setting: { mode?: string; port?: string } = {};
+    if ("listen" in remote && typeof remote.listen === "string") setting.mode = remote.listen;
+    if ("port" in remote && typeof remote.port === "number") setting.port = String(remote.port);
+    return setting;
+  }
+  return { mode: String(remote) };
+}
+
+/**
+ * Where to listen remotely (the environment over config.json's `remote`), or undefined when off.
+ * An error says why it can't: an unknown mode, no Tailscale address, a bad port.
+ */
 export function remoteFromEnv(
   env: Record<string, string | undefined>,
   tokenPath: string,
   address: () => string | undefined = tailscaleAddress,
+  config?: unknown,
 ): RemoteListen | { error: string } | undefined {
-  const mode = env.NEO_REMOTE;
+  const setting = remoteSetting(config);
+  const mode = env.NEO_REMOTE || setting.mode;
   if (mode === undefined || mode === "" || mode === "off") return undefined;
-  if (mode !== "tailscale")
-    return { error: `unknown NEO_REMOTE ${mode} (expected tailscale or off)` };
+  if (mode !== "tailscale") return { error: `unknown remote ${mode} (expected tailscale or off)` };
   const hostname = address();
-  if (!hostname)
-    return { error: "NEO_REMOTE=tailscale, but this machine has no Tailscale address" };
-  const port = Number(env.NEO_REMOTE_PORT ?? DEFAULT_REMOTE_PORT);
+  if (!hostname) return { error: "remote is tailscale, but this machine has no Tailscale address" };
+  const given = env.NEO_REMOTE_PORT || setting.port;
+  const port = Number(given ?? DEFAULT_REMOTE_PORT);
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-    return { error: `bad NEO_REMOTE_PORT ${env.NEO_REMOTE_PORT}` };
+    return { error: `bad remote port ${given}` };
   }
   return { hostname, port, token: remoteToken(tokenPath) };
 }
