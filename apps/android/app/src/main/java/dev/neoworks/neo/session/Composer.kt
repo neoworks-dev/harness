@@ -35,7 +35,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.content.MediaType
+import androidx.compose.foundation.content.consume
+import androidx.compose.foundation.content.contentReceiver
+import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -83,6 +91,7 @@ private class Attachment(val local: Uri) {
     var failed by mutableStateOf(false)
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun Composer(
     session: String,
@@ -101,7 +110,8 @@ fun Composer(
     val haptics = LocalHapticFeedback.current
     val assets = remember { (context.applicationContext as NeoApp).assets }
     val scope = rememberCoroutineScope()
-    var text by rememberSaveable(session) { mutableStateOf("") }
+    val field = rememberSaveable(session, saver = TextFieldState.Saver) { TextFieldState() }
+    val text = field.text.toString()
     var steer by rememberSaveable(session) { mutableStateOf(false) }
     val attachments = remember(session) { mutableStateListOf<Attachment>() }
     val suggestions = remember(text, commands) { slashSuggestions(text, commands).take(6) }
@@ -123,7 +133,10 @@ fun Composer(
         scope.launch {
             val heard = transcribe(audio, "ogg")
             transcribing = false
-            if (!heard.isNullOrBlank()) text = if (text.isBlank()) heard.trim() else text.trimEnd() + " " + heard.trim()
+            if (!heard.isNullOrBlank()) {
+                val now = field.text.toString()
+                field.setTextAndPlaceCursorAtEnd(if (now.isBlank()) heard.trim() else now.trimEnd() + " " + heard.trim())
+            }
         }
     }
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -137,7 +150,8 @@ fun Composer(
         }
     }
 
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { uris ->
+    // Picked or pasted (the clipboard, a keyboard's image): read at once, while the grant holds.
+    fun attach(uris: List<Uri>) {
         for (uri in uris) {
             val attachment = Attachment(uri)
             attachments += attachment
@@ -150,13 +164,14 @@ fun Composer(
             }
         }
     }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { attach(it) }
 
     val uploading = attachments.any { it.path == null && !it.failed }
     val ready = (text.isNotBlank() || attachments.any { it.path != null }) && !uploading
     fun send() {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onSend(text.trim(), running && steer, attachments.mapNotNull { it.path })
-        text = ""
+        field.clearText()
         attachments.clear()
         steer = false
     }
@@ -166,7 +181,7 @@ fun Composer(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (waiting.isNotEmpty()) Waiting(waiting)
-        if (suggestions.isNotEmpty()) SlashMenu(suggestions) { text = "/${it.name} " }
+        if (suggestions.isNotEmpty()) SlashMenu(suggestions) { field.setTextAndPlaceCursorAtEnd("/${it.name} ") }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -183,14 +198,23 @@ fun Composer(
                 }
             }
             BasicTextField(
-                value = text,
-                onValueChange = { text = it },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 24.dp).padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 4.dp),
+                state = field,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 24.dp)
+                    .contentReceiver { content ->
+                        if (!content.hasMediaType(MediaType.Image)) return@contentReceiver content
+                        val uris = mutableListOf<Uri>()
+                        val rest = content.consume { item -> item.uri?.let { uris += it } != null }
+                        attach(uris)
+                        rest
+                    }
+                    .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 4.dp),
                 textStyle = NeoTypography.Body.copy(fontFamily = NeoTheme.fontFamilies.sans, color = colors.text),
                 cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                maxLines = 8,
-                decorationBox = { field ->
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
+                decorator = { inner ->
                     Box {
                         if (text.isEmpty()) {
                             Text(
@@ -205,7 +229,7 @@ fun Composer(
                                 color = colors.faint,
                             )
                         }
-                        field()
+                        inner()
                     }
                 },
             )
