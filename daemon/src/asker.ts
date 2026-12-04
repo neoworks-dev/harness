@@ -2,7 +2,7 @@
 // to run a tool, the agent wants to start a guest) and choices (a model, a conversation to
 // resume). The question goes into the session log; the answer (action neo.permit or
 // neo.choose, with an optional note for the agent) settles it and is logged too.
-import type { SessionEvent } from "@neoworks-dev/neo-protocol/types";
+import type { ReviewAnswer, SessionEvent } from "@neoworks-dev/neo-protocol/types";
 import { BadRequestError } from "./focus.ts";
 
 export type PermissionRequest = Extract<SessionEvent, { type: "permission_request" }>;
@@ -19,6 +19,8 @@ interface Pending {
   stay?: Stay;
   /** A permission request's timeout, picking its option when nobody answered. */
   timer?: ReturnType<typeof setTimeout>;
+  /** A choice with edits: its answer may carry a review. */
+  review?: boolean;
 }
 
 /**
@@ -32,6 +34,10 @@ export type Stay = (option: string, id: string, value?: string) => Omit<Choice, 
 export interface Answer {
   option?: string;
   note?: string;
+  /** A review of the agent's edits, with the answer to a choice that has edits. */
+  review?: ReviewAnswer;
+  /** The app whose pane answered. */
+  by?: string;
 }
 
 export class Asker {
@@ -100,6 +106,7 @@ export class Asker {
         },
       };
       if (stay !== undefined && question.type === "choice") pending.stay = stay;
+      if (question.type === "choice" && question.edits !== undefined) pending.review = true;
       // A request with a timeout answers itself when nobody did: its option, its note.
       if (question.type === "permission_request" && question.timeout !== undefined) {
         const { at, option, note } = question.timeout;
@@ -127,6 +134,7 @@ export class Asker {
     note?: string,
     stay = false,
     value?: string,
+    review?: ReviewAnswer,
   ): void {
     const pending = this.pending.get(id);
     if (
@@ -142,7 +150,10 @@ export class Asker {
       this.update(id, pending.stay(option, id, value));
       return;
     }
-    this.settle(id, option, by, note);
+    if (review !== undefined && !pending.review) {
+      throw new BadRequestError(`${id} isn't a review of edits`);
+    }
+    this.settle(id, option, by, note, review);
   }
 
   /**
@@ -201,7 +212,13 @@ export class Asker {
     this.mirrored.delete(session);
   }
 
-  private settle(id: string, option: string | undefined, by?: string, note?: string): void {
+  private settle(
+    id: string,
+    option: string | undefined,
+    by?: string,
+    note?: string,
+    review?: ReviewAnswer,
+  ): void {
     const pending = this.pending.get(id);
     if (!pending) return;
     this.pending.delete(id);
@@ -210,11 +227,14 @@ export class Asker {
       pending.kind === "choice" ? { type: "choice_made", id } : { type: "permission_resolved", id };
     if (option !== undefined) event.option = option;
     if (note !== undefined) event.note = note;
+    if (review !== undefined && event.type === "choice_made") event.review = review;
     if (by !== undefined) event.by = by;
     for (const target of [pending.session, ...pending.mirrors]) this.append(target, event);
     const answer: Answer = {};
     if (option !== undefined) answer.option = option;
     if (note !== undefined) answer.note = note;
+    if (review !== undefined) answer.review = review;
+    if (by !== undefined) answer.by = by;
     pending.resolve(answer);
   }
 }

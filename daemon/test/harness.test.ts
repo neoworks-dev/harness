@@ -748,6 +748,7 @@ describe("approvals apply to the session's ACP harness", () => {
       options: [
         { id: "keep", name: "Keep" },
         { id: "revert", name: "Revert all" },
+        { id: "changes", name: "Request changes" },
       ],
     });
     await daemon.sessions.idle(session);

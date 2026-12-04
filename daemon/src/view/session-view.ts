@@ -7,6 +7,7 @@ import type {
   Component,
   ItemState,
   ListItem,
+  ReviewAnswer,
   SessionEvent,
   SessionEventRecord,
   Span,
@@ -483,7 +484,8 @@ export class SessionView {
       case "choice_made": {
         const choice = this.choices.get(event.id);
         if (!choice) return [];
-        return [{ op: "set", item: this.choiceItem(choice, event.option ?? null, event.note) }];
+        const item = this.choiceItem(choice, event.option ?? null, event.note, event.review);
+        return [{ op: "set", item }];
       }
       case "plan":
         if (!this.shows(event.agent)) return [];
@@ -848,7 +850,12 @@ export class SessionView {
   }
 
   /** A choice: one button per option (with its description, if any) until one is picked. */
-  private choiceItem(choice: Choice, answer?: string | null, note?: string): ViewItem {
+  private choiceItem(
+    choice: Choice,
+    answer?: string | null,
+    note?: string,
+    review?: ReviewAnswer,
+  ): ViewItem {
     const ref = `q-${choice.id}`;
     if (answer === undefined) {
       const rows: Component[] = choice.options.map((option, i) => {
@@ -871,18 +878,24 @@ export class SessionView {
           children: [button, text(plain(option.description), { tone: "muted" })],
         };
       });
-      const component: Component = { type: "stack", gap: "s", children: rows };
+      // A review of edits shows them above its options, a diff per file.
+      const edits = this.contentComponents(choice.edits);
+      const component: Component = { type: "stack", gap: "s", children: [...edits, ...rows] };
       return { ref, kind: "tool", label: choice.title, state: "pending", component };
     }
     const option = choice.options.find((o) => o.id === answer);
+    let said = option ? option.name : "Not answered.";
+    if (review?.revert?.length) said += ` · reverted ${review.revert.length}`;
+    if (review?.comments?.length) {
+      const n = review.comments.length;
+      said += ` · ${n} ${n === 1 ? "comment" : "comments"}`;
+    }
     return {
       ref,
       kind: "tool",
       label: choice.title,
       state: option ? "done" : "failed",
-      component: text(plain(withNote(option ? option.name : "Not answered.", note)), {
-        tone: "muted",
-      }),
+      component: text(plain(withNote(said, note)), { tone: "muted" }),
     };
   }
 

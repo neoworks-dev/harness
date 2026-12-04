@@ -2665,6 +2665,8 @@ type Choice struct {
 	ForAgent *bool `json:"forAgent,omitempty"`
 	// A pick can leave it open (/settings): an answer with stay (neo.choose {id, option, stay: true}) acts on the option, and the choice comes again with the same id and its options as they are now. Absent: every pick ends it.
 	Stays *bool `json:"stays,omitempty"`
+	// A review of the agent's edits: one diff per file, from before the turn to now. A client may show them as a pull request and answer with a review (neo.choose {id, option, review}).
+	Edits []DiffContent `json:"edits,omitempty"`
 }
 
 func (Choice) isSessionEvent() {}
@@ -2678,12 +2680,28 @@ func (v Choice) MarshalJSON() ([]byte, error) {
 	}{"choice", plain(v)})
 }
 
+// ReviewComment: A comment on a reviewed file, at a line of its new content when it has one.
+type ReviewComment struct {
+	Path string `json:"path"`
+	Line *int64 `json:"line,omitempty"`
+	Body string `json:"body"`
+}
+
+// ReviewAnswer: What a review of the agent's edits (a choice with edits) adds to the picked option: files to put back and comments for the agent.
+type ReviewAnswer struct {
+	// Files to put back as they were before the turn.
+	Revert   []string        `json:"revert,omitempty"`
+	Comments []ReviewComment `json:"comments,omitempty"`
+}
+
 // ChoiceMade: The answer to a choice: the picked option, or none when it was dropped (the daemon restarted, or a newer choice replaced it).
 type ChoiceMade struct {
 	ID     string  `json:"id"`
 	Option *string `json:"option,omitempty"`
 	// What the user added to the answer for the agent.
 	Note *string `json:"note,omitempty"`
+	// The review that came with the answer to a choice with edits.
+	Review *ReviewAnswer `json:"review,omitempty"`
 	// App whose pane answered.
 	By *string `json:"by,omitempty"`
 }

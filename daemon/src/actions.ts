@@ -3,7 +3,7 @@
 // app's template). neoui.input and neoui.press belong to a neoui doc (docs/neoui.md).
 // Otherwise the agent gets it as input, so it can act on it or explain.
 import type { AssistantMessage, CallTool } from "@neoworks/neoui";
-import type { Component, UiAction } from "@neoworks-dev/neo-protocol/types";
+import type { Component, ReviewAnswer, UiAction } from "@neoworks-dev/neo-protocol/types";
 import { BadRequestError } from "./focus.ts";
 import type { Gateway } from "./gateway/gateway.ts";
 import type { ConnectorRegistry } from "./gateway/registry.ts";
@@ -119,6 +119,36 @@ function neoUiInput(sent: AssistantMessage): { text: string; shown: string } {
   return { text: lines.join("\n"), shown };
 }
 
+/** A review's answer from neo.choose args: {revert?: string[], comments?: [{path, line?, body}]}. */
+function reviewAnswer(action: string, value: unknown): ReviewAnswer {
+  const bad = (): never => {
+    throw new BadRequestError(
+      `${action}: review must be {revert?: string[], comments?: [{path, line?, body}]}`,
+    );
+  };
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return bad();
+  const { revert, comments, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length > 0) return bad();
+  const review: ReviewAnswer = {};
+  if (revert !== undefined) {
+    if (!Array.isArray(revert) || !revert.every((p) => typeof p === "string")) return bad();
+    review.revert = revert as string[];
+  }
+  if (comments !== undefined) {
+    if (!Array.isArray(comments)) return bad();
+    review.comments = comments.map((c: unknown) => {
+      if (typeof c !== "object" || c === null) return bad();
+      const { path, line, body } = c as Record<string, unknown>;
+      if (typeof path !== "string" || typeof body !== "string") return bad();
+      if (line !== undefined && (typeof line !== "number" || !Number.isInteger(line) || line < 1)) {
+        return bad();
+      }
+      return line === undefined ? { path, body } : { path, line, body };
+    });
+  }
+  return review;
+}
+
 function findLabel(component: Component, action: string): string | undefined {
   if (component.type === "button") return component.action === action ? component.label : undefined;
   if ("children" in component) {
@@ -156,7 +186,8 @@ export class ActionRunner {
       // An empty note is no note.
       const trimmed = note?.trim();
       const added = trimmed === "" ? undefined : trimmed;
-      this.parts.asker.answer(session, kind, id, option, from, added, stay === true, value);
+      const review = fields.review === undefined ? undefined : reviewAnswer(action, fields.review);
+      this.parts.asker.answer(session, kind, id, option, from, added, stay === true, value, review);
       return;
     }
     if (action === "neo.close") {

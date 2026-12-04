@@ -570,6 +570,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     asker,
     approvals: (session) => settings.approvals(session),
     fileChanged: (path, session) => hub.fileChanged({ path, app: "agent", session }),
+    prompt: (session, app, text) => sessions.input(session, app, text),
     log,
   });
   // UI that ran long is told to the agent with its next prompt.

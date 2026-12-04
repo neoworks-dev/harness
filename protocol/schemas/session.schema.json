@@ -1223,9 +1223,41 @@
         "stays": {
           "description": "A pick can leave it open (/settings): an answer with stay (neo.choose {id, option, stay: true}) acts on the option, and the choice comes again with the same id and its options as they are now. Absent: every pick ends it.",
           "type": "boolean"
+        },
+        "edits": {
+          "description": "A review of the agent's edits: one diff per file, from before the turn to now. A client may show them as a pull request and answer with a review (neo.choose {id, option, review}).",
+          "type": "array",
+          "items": { "$ref": "#/$defs/DiffContent" }
         }
       },
       "required": ["type", "id", "title", "options"],
+      "additionalProperties": false
+    },
+    "ReviewComment": {
+      "description": "A comment on a reviewed file, at a line of its new content when it has one.",
+      "type": "object",
+      "properties": {
+        "path": { "type": "string" },
+        "line": { "type": "integer", "minimum": 1 },
+        "body": { "type": "string" }
+      },
+      "required": ["path", "body"],
+      "additionalProperties": false
+    },
+    "ReviewAnswer": {
+      "description": "What a review of the agent's edits (a choice with edits) adds to the picked option: files to put back and comments for the agent.",
+      "type": "object",
+      "properties": {
+        "revert": {
+          "description": "Files to put back as they were before the turn.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "comments": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ReviewComment" }
+        }
+      },
       "additionalProperties": false
     },
     "ChoiceMade": {
@@ -1244,6 +1276,10 @@
         "note": {
           "type": "string",
           "description": "What the user added to the answer for the agent."
+        },
+        "review": {
+          "$ref": "#/$defs/ReviewAnswer",
+          "description": "The review that came with the answer to a choice with edits."
         },
         "by": {
           "type": "string",

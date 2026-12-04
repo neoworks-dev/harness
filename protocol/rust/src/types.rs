@@ -3113,6 +3113,30 @@ pub struct Choice {
     /// A pick can leave it open (/settings): an answer with stay (neo.choose {id, option, stay: true}) acts on the option, and the choice comes again with the same id and its options as they are now. Absent: every pick ends it.
     #[serde(rename = "stays", default, skip_serializing_if = "Option::is_none")]
     pub stays: Option<bool>,
+    /// A review of the agent's edits: one diff per file, from before the turn to now. A client may show them as a pull request and answer with a review (neo.choose {id, option, review}).
+    #[serde(rename = "edits", default, skip_serializing_if = "Option::is_none")]
+    pub edits: Option<Vec<DiffContent>>,
+}
+
+/// A comment on a reviewed file, at a line of its new content when it has one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewComment {
+    #[serde(rename = "path")]
+    pub path: String,
+    #[serde(rename = "line", default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<i64>,
+    #[serde(rename = "body")]
+    pub body: String,
+}
+
+/// What a review of the agent's edits (a choice with edits) adds to the picked option: files to put back and comments for the agent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewAnswer {
+    /// Files to put back as they were before the turn.
+    #[serde(rename = "revert", default, skip_serializing_if = "Option::is_none")]
+    pub revert: Option<Vec<String>>,
+    #[serde(rename = "comments", default, skip_serializing_if = "Option::is_none")]
+    pub comments: Option<Vec<ReviewComment>>,
 }
 
 /// The answer to a choice: the picked option, or none when it was dropped (the daemon restarted, or a newer choice replaced it).
@@ -3126,6 +3150,9 @@ pub struct ChoiceMade {
     /// What the user added to the answer for the agent.
     #[serde(rename = "note", default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The review that came with the answer to a choice with edits.
+    #[serde(rename = "review", default, skip_serializing_if = "Option::is_none")]
+    pub review: Option<ReviewAnswer>,
     /// App whose pane answered.
     #[serde(rename = "by", default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,

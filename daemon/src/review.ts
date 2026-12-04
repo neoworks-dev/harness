@@ -13,10 +13,13 @@ import type {
   SessionEventRecord,
   ToolCallContent,
 } from "@neoworks-dev/neo-protocol/types";
-import type { Asker } from "./asker.ts";
+import type { Answer, Asker } from "./asker.ts";
 import type { Logger } from "./log.ts";
 import type { Approvals } from "./settings.ts";
 import type { SessionStore } from "./store.ts";
+
+/** The option of a turn's review that asks the agent for changes. */
+export const CHANGES = "changes";
 
 /** Above this many files the card only offers Keep and Revert all. */
 const MAX_FILE_OPTIONS = 10;
@@ -59,6 +62,8 @@ export interface ReviewOptions {
   approvals: (session: string) => Approvals;
   /** A file was put back (or deleted): tell the editors. */
   fileChanged: (path: string, session: string) => void;
+  /** Sends the agent a message from `app`, as if typed there: changes a review requested. */
+  prompt: (session: string, app: string, text: string) => void;
   log: Logger;
 }
 
@@ -218,14 +223,37 @@ export class Review {
           options.push({ id: `revert:${path}`, name: `Revert ${shown[i] ?? path}` });
         });
       }
-      const picked = await this.options.asker.ask(session, {
+      options.push({ id: CHANGES, name: "Request changes" });
+      // The whole turn's change per file, for a client that reviews it like a pull request.
+      const edits: DiffContent[] = [...files].map(([path, edit]) => {
+        const diff: DiffContent = { type: "diff", path, newText: edit.after };
+        if (edit.before !== undefined) diff.oldText = edit.before;
+        return diff;
+      });
+      const title = `Edited ${paths.length} ${noun}: ${list}`;
+      const answer = await this.options.asker.askWithNote(session, {
         type: "choice",
-        title: `Edited ${paths.length} ${noun}: ${list}`,
+        title,
         options,
         // Why a change goes back is worth the agent hearing.
         forAgent: true,
+        edits,
       });
-      if (picked === undefined || picked === "keep") return;
+      const picked = answer.option;
+      if (picked === undefined) return;
+      if (answer.review !== undefined || picked === CHANGES) {
+        await this.reviewed(session, files, paths, answer);
+        return;
+      }
+      if (answer.note !== undefined) {
+        const name = options.find((o) => o.id === picked)?.name ?? picked;
+        this.options.store.append(session, {
+          type: "user_note",
+          note: answer.note,
+          about: `${title} → ${name}`,
+        });
+      }
+      if (picked === "keep") return;
       if (picked === "revert") {
         await this.revert(session, files, paths);
         return;
@@ -233,6 +261,41 @@ export class Review {
       const path = picked.slice("revert:".length);
       await this.revert(session, files, [path]);
       files.delete(path);
+    }
+  }
+
+  /**
+   * A review's answer: the files it puts back go back, and its comments and note reach the
+   * agent. Approved (keep), with its next prompt; changes requested, as a message of their own
+   * that starts a turn.
+   */
+  private async reviewed(
+    session: string,
+    files: Map<string, FileEdit>,
+    paths: string[],
+    answer: Answer,
+  ): Promise<void> {
+    const { option, note, review } = answer;
+    const revert =
+      option === "revert" ? paths : (review?.revert ?? []).filter((path) => files.has(path));
+    if (revert.length > 0) await this.revert(session, files, revert);
+    const requested = option === CHANGES;
+    const lines: string[] = [];
+    for (const comment of review?.comments ?? []) {
+      let where = this.display(session, comment.path);
+      if (comment.line !== undefined) where += `:${comment.line}`;
+      lines.push(`- ${where}: ${comment.body.trim()}`);
+    }
+    if (note !== undefined) lines.push(note);
+    if (requested) {
+      const head = "I reviewed your edits and request changes.";
+      this.options.prompt(session, answer.by ?? "review", [head, ...lines].join("\n"));
+    } else if (lines.length > 0) {
+      this.options.store.append(session, {
+        type: "user_note",
+        note: lines.join("\n"),
+        about: "Review of your edits",
+      });
     }
   }
 

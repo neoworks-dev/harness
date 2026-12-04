@@ -1250,6 +1250,22 @@ export interface Choice {
   forAgent?: boolean;
   /** A pick can leave it open (/settings): an answer with stay (neo.choose {id, option, stay: true}) acts on the option, and the choice comes again with the same id and its options as they are now. Absent: every pick ends it. */
   stays?: boolean;
+  /** A review of the agent's edits: one diff per file, from before the turn to now. A client may show them as a pull request and answer with a review (neo.choose {id, option, review}). */
+  edits?: DiffContent[];
+}
+
+/** A comment on a reviewed file, at a line of its new content when it has one. */
+export interface ReviewComment {
+  path: string;
+  line?: number;
+  body: string;
+}
+
+/** What a review of the agent's edits (a choice with edits) adds to the picked option: files to put back and comments for the agent. */
+export interface ReviewAnswer {
+  /** Files to put back as they were before the turn. */
+  revert?: string[];
+  comments?: ReviewComment[];
 }
 
 /** The answer to a choice: the picked option, or none when it was dropped (the daemon restarted, or a newer choice replaced it). */
@@ -1259,6 +1275,8 @@ export interface ChoiceMade {
   option?: string;
   /** What the user added to the answer for the agent. */
   note?: string;
+  /** The review that came with the answer to a choice with edits. */
+  review?: ReviewAnswer;
   /** App whose pane answered. */
   by?: string;
 }

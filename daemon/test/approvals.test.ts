@@ -387,7 +387,7 @@ describe("a question with a timeout", () => {
     const request = log[0];
     if (request?.type !== "permission_request") throw new Error("no request");
     asker.answer("s", "permission", request.id, "allow", "t");
-    expect(await pending).toEqual({ option: "allow" });
+    expect(await pending).toEqual({ option: "allow", by: "t" });
     await Bun.sleep(40);
     expect(log.filter((e) => e.type === "permission_resolved")).toHaveLength(1);
   });
@@ -864,6 +864,7 @@ describe("review after the turn", () => {
         { id: `revert:${a}`, name: "Revert a.ts" },
         { id: `revert:${b}`, name: "Revert b.ts" },
         { id: `revert:${c}`, name: "Revert notes.md" },
+        { id: "changes", name: "Request changes" },
       ],
     });
     await pick(daemon, session, "keep");
@@ -931,7 +932,7 @@ describe("review after the turn", () => {
     await until(() => card(daemon, session).id !== first.id, "the second card");
     expect(card(daemon, session)).toMatchObject({
       title: "Edited 1 file: a.ts",
-      options: [{ id: "keep" }, { id: "revert" }],
+      options: [{ id: "keep" }, { id: "revert" }, { id: "changes" }],
     });
     expect(events(daemon, session).findLast((e) => e.type === "edits_reverted")).toEqual({
       type: "edits_reverted",
@@ -1005,5 +1006,119 @@ describe("review after the turn", () => {
       paths: [],
       skipped: ["/tmp/a.txt"],
     });
+  });
+
+  async function answer(
+    daemon: TestDaemon,
+    session: string,
+    args: Record<string, unknown>,
+  ): Promise<void> {
+    const { id } = card(daemon, session);
+    await daemon.actions.run(
+      { session, ref: "x", action: "neo.choose", args: { id, ...args } },
+      "phone",
+    );
+  }
+
+  test("the card carries each file's whole change, a created file without its before", async () => {
+    const { daemon, session, agent } = await setup();
+    const { a, c } = await files(daemon);
+    daemon.settings.setApprovals(session, "edits");
+    await editTurn(daemon, session, agent, [
+      { path: a, before: "a1\n", after: "a2\n" },
+      { path: a, before: "a2\n", after: "a3\n" },
+      { path: c, after: "new\n" },
+    ]);
+    expect(card(daemon, session).edits).toEqual([
+      { type: "diff", path: a, oldText: "a1\n", newText: "a3\n" },
+      { type: "diff", path: c, newText: "new\n" },
+    ]);
+  });
+
+  test("approved with a review: the files it names go back, its comments reach the next prompt", async () => {
+    const { daemon, session, agent } = await setup();
+    const { a, b } = await files(daemon);
+    daemon.settings.setApprovals(session, "edits");
+    await writeFile(a, "a2\n");
+    await writeFile(b, "b2\n");
+    await editTurn(daemon, session, agent, [
+      { path: a, before: "a1\n", after: "a2\n" },
+      { path: b, before: "b1\n", after: "b2\n" },
+    ]);
+    const review = { revert: [b], comments: [{ path: a, line: 1, body: "nice" }] };
+    await answer(daemon, session, { option: "keep", review });
+    await until(() => events(daemon, session).some((e) => e.type === "edits_reverted"), "revert");
+    expect(await readFile(a, "utf8")).toBe("a2\n");
+    expect(await readFile(b, "utf8")).toBe("b1\n");
+    expect(events(daemon, session).findLast((e) => e.type === "choice_made")).toMatchObject({
+      option: "keep",
+      review,
+    });
+    // The card is answered once; no second one about a.ts.
+    expect(events(daemon, session).filter((e) => e.type === "choice")).toHaveLength(1);
+    daemon.sessions.input(session, "cli", "next");
+    await agent.started(2);
+    expect(agent.prompts[1]?.pendingEvents).toEqual([
+      { type: "edits_reverted", paths: ["b.ts"] },
+      { type: "user_note", note: "- a.ts:1: nice", about: "Review of your edits" },
+    ]);
+    agent.release();
+    await daemon.sessions.idle(session);
+  });
+
+  test("changes requested: the comments and note go to the agent as a message that starts a turn", async () => {
+    const { daemon, session, agent } = await setup();
+    const { a } = await files(daemon);
+    daemon.settings.setApprovals(session, "edits");
+    await writeFile(a, "a2\n");
+    await editTurn(daemon, session, agent, [{ path: a, before: "a1\n", after: "a2\n" }]);
+    await answer(daemon, session, {
+      option: "changes",
+      note: "and add a test",
+      review: {
+        comments: [
+          { path: a, line: 1, body: "rename this" },
+          { path: a, body: "too long" },
+        ],
+      },
+    });
+    await agent.started(2);
+    expect(agent.prompts[1]?.text).toBe(
+      "I reviewed your edits and request changes.\n- a.ts:1: rename this\n- a.ts: too long\nand add a test",
+    );
+    expect(agent.prompts[1]?.app).toBe("phone");
+    expect(await readFile(a, "utf8")).toBe("a2\n");
+    agent.release();
+    await daemon.sessions.idle(session);
+    const answered = daemon.views
+      .get(session)
+      .snapshot()
+      .items.find((item) => item.ref === `q-${card(daemon, session).id}`);
+    expect(JSON.stringify(answered)).toContain("Request changes · 2 comments");
+  });
+
+  test("a review goes only with a choice that has edits, and must be well formed", async () => {
+    const { daemon, session, agent } = await setup();
+    const { a } = await files(daemon);
+    daemon.settings.setApprovals(session, "edits");
+    await writeFile(a, "a2\n");
+    await editTurn(daemon, session, agent, [{ path: a, before: "a1\n", after: "a2\n" }]);
+    expect(
+      answer(daemon, session, { option: "keep", review: { comments: [{ path: a }] } }),
+    ).rejects.toThrow("review must be");
+    expect(
+      answer(daemon, session, { option: "keep", review: { revert: [a], extra: 1 } }),
+    ).rejects.toThrow("review must be");
+    // Neither answered the card.
+    expect(events(daemon, session).some((e) => e.type === "choice_made")).toBe(false);
+    const log: SessionEvent[] = [];
+    const asker = new Asker((_, event) => log.push(event));
+    void asker.ask("s", { type: "choice", title: "Model?", options: [{ id: "x", name: "X" }] });
+    const choice = log[0];
+    if (choice?.type !== "choice") throw new Error("no choice");
+    expect(() =>
+      asker.answer("s", "choice", choice.id, "x", "t", undefined, false, undefined, {}),
+    ).toThrow("isn't a review of edits");
+    asker.dropAll();
   });
 });
