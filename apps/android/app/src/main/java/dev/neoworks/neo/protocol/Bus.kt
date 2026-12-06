@@ -179,6 +179,13 @@ data class LiveFrame(
     val controlled: Boolean = false,
 )
 
+/** A text that matched a search (session.search): where it is and the words around the [match]. */
+@Serializable
+data class SearchHit(val session: String, val seq: Long, val kind: String, val ts: Long, val snippet: String)
+
+@Serializable
+private data class SearchResultPayload(val hits: List<SearchHit> = emptyList())
+
 @Serializable
 private data class LiveEndPayload(val app: String, val stream: String, val session: String? = null)
 
@@ -218,6 +225,8 @@ sealed interface Incoming {
     data class SubagentStarted(val session: String, val ts: Long, val subagent: Subagent) : Incoming
     /** The subagent started under [id] finished, failed or was stopped. */
     data class SubagentEnded(val session: String, val ts: Long, val id: String, val stopReason: String?, val error: String?) : Incoming
+    /** Reply to session.search: the best match first. */
+    data class SearchResult(val id: String, val hits: List<SearchHit>) : Incoming
     /** What an app shows live while the agent drives it (Kit's tab), for a session followed. */
     data class LiveFrameIn(val frame: LiveFrame) : Incoming
     /** A live stream stopped. */
@@ -241,6 +250,7 @@ sealed interface Incoming {
             is Unqueued -> id
             is GithubResult -> id
             is DiffResult -> id
+            is SearchResult -> id
             is Other -> id
             else -> null
         }
@@ -278,6 +288,7 @@ sealed interface Incoming {
                 "view.diff_result" -> decode(DiffResultPayload.serializer()).let {
                     DiffResult(id ?: return null, it.session, it.ref, it.path, it.lines)
                 }
+                "session.search_result" -> SearchResult(id ?: return null, decode(SearchResultPayload.serializer()).hits)
                 "live.frame" -> LiveFrameIn(decode(LiveFrame.serializer()))
                 "live.end" -> decode(LiveEndPayload.serializer()).let { LiveEnded(it.app, it.stream, it.session) }
                 "github.result" -> GithubResult(id ?: return null, (payload as? JsonObject)?.get("value") ?: JsonNull)
@@ -415,6 +426,12 @@ object Outgoing {
     }
 
     /** A recording to write out (format: ogg, wav, mp3, flac); replied to with speech.text. */
+    /** Finds [query]'s words in every session's conversation; replied to with session.search_result. */
+    fun sessionSearch(id: String, query: String, limit: Int = 60): JsonObject = frame("session.search", id) {
+        put("query", query)
+        put("limit", limit)
+    }
+
     /** Takes over what a live stream shows ([take]), or hands it back. Acked. */
     fun liveControl(id: String, app: String, stream: String, take: Boolean): JsonObject = frame("live.control", id) {
         put("app", app)

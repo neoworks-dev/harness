@@ -65,6 +65,18 @@ import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoRadius
 import dev.neoworks.ui.tokens.NeoTypography
 import kotlinx.coroutines.delay
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.withStyle
+import com.adamglin.phosphoricons.bold.X
+import com.adamglin.phosphoricons.regular.MagnifyingGlass
 
 /** Sessions shown in Recent before "Show all". */
 private const val RECENT = 12
@@ -93,8 +105,16 @@ fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPai
         }
     }
 
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    val results by viewModel.results.collectAsStateWithLifecycle()
+
     Column(Modifier.fillMaxSize().background(NeoTheme.colors.canvas).windowInsetsPadding(WindowInsets.safeDrawing)) {
         Header(state.connection, onPair, onMenu)
+        SearchField(query, viewModel::search)
+        if (query.isNotBlank()) {
+            SearchResultsList(query, results, onOpen, Modifier.weight(1f).fillMaxWidth())
+            return@Column
+        }
         PullToRefreshBox(
             isRefreshing = refreshing,
             onRefresh = {
@@ -125,6 +145,100 @@ fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPai
                     }
                 }
             }
+        }
+    }
+}
+
+/** Search every chat's conversation; while it holds text, its results replace the list. */
+@Composable
+private fun SearchField(query: String, onQuery: (String) -> Unit) {
+    val colors = NeoTheme.colors
+    val style = NeoTypography.BodySmall.copy(color = colors.text)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(NeoRadius.Control))
+            .background(colors.sunken)
+            .padding(start = 12.dp, end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(PhosphorIcons.Regular.MagnifyingGlass, null, size = 16.dp, tint = colors.faint)
+        BasicTextField(
+            value = query,
+            onValueChange = onQuery,
+            modifier = Modifier.weight(1f),
+            textStyle = style,
+            singleLine = true,
+            cursorBrush = SolidColor(colors.accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            decorationBox = { field ->
+                Box {
+                    if (query.isEmpty()) Text("Search all chats", style = style.copy(color = colors.faint))
+                    field()
+                }
+            },
+        )
+        if (query.isNotEmpty()) IconButton(PhosphorIcons.Bold.X, "Clear the search", { onQuery("") }, size = ButtonSize.Small, iconSize = 14.dp)
+    }
+}
+
+@Composable
+private fun SearchResultsList(query: String, results: SearchResults?, onOpen: (String) -> Unit, modifier: Modifier) {
+    val colors = NeoTheme.colors
+    val current = results?.takeIf { it.query == query }
+    val groups = current?.groups
+    when {
+        current == null -> Box(modifier, contentAlignment = Alignment.TopCenter) {
+            LoadingSpinner(Modifier.padding(top = 32.dp), size = 18.dp, color = colors.muted)
+        }
+        groups == null -> Box(modifier.padding(24.dp), contentAlignment = Alignment.TopCenter) {
+            Text("Couldn't search: the desktop isn't reachable.", style = NeoTypography.BodySmall, color = colors.muted)
+        }
+        groups.isEmpty() -> Box(modifier.padding(24.dp), contentAlignment = Alignment.TopCenter) {
+            Text("Nothing found.", style = NeoTypography.BodySmall, color = colors.muted)
+        }
+        else -> LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            items(groups, key = { it.session }) { group -> SearchGroupView(group, onOpen) }
+        }
+    }
+}
+
+@Composable
+private fun SearchGroupView(group: SearchGroup, onOpen: (String) -> Unit) {
+    val colors = NeoTheme.colors
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(NeoRadius.Card))
+            .clickable { onOpen(group.session) }
+            .padding(vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            group.info?.title?.takeIf { it.isNotBlank() } ?: "New chat",
+            style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        group.info?.let {
+            Text(projectName(it.cwd), style = NeoTypography.Caption, color = colors.faint, maxLines = 1)
+        }
+        group.hits.forEach { hit ->
+            val who = when (hit.kind) {
+                "user" -> "You"
+                "tool" -> "Ran"
+                else -> "Agent"
+            }
+            val text = buildAnnotatedString {
+                withStyle(SpanStyle(color = colors.faint)) { append("$who  ") }
+                for ((run, matched) in snippetRuns(hit.snippet.replace('\n', ' '))) {
+                    if (matched) withStyle(SpanStyle(color = colors.text, fontWeight = FontWeight.SemiBold)) { append(run) } else append(run)
+                }
+            }
+            BasicText(text, style = NeoTypography.Caption.copy(color = colors.muted), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

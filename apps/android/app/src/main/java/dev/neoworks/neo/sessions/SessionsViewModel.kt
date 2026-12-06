@@ -9,9 +9,15 @@ import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.bus.Reconnect
 import dev.neoworks.neo.protocol.SessionInfo
+import dev.neoworks.neo.protocol.Incoming
+import dev.neoworks.neo.protocol.Outgoing
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -27,6 +33,7 @@ data class SessionsState(
     val error: String? = null,
 )
 
+@OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SessionsViewModel(app: Application) : AndroidViewModel(app) {
     private val neo = app as NeoApp
     private val bus = neo.bus
@@ -57,4 +64,30 @@ class SessionsViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
     }
+
+    // ---- Search ------------------------------------------------------------------------------
+
+    private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query.asStateFlow()
+
+    /** The hits for [query], grouped by chat; null while there is no query (the list shows). */
+    val results: StateFlow<SearchResults?> = _query
+        .debounce(SEARCH_DELAY_MS)
+        .mapLatest { text ->
+            if (text.isBlank()) return@mapLatest null
+            val reply = runCatching { bus.request { Outgoing.sessionSearch(it, text.trim()) } }.getOrNull()
+            val hits = (reply as? Incoming.SearchResult)?.hits
+            SearchResults(text, hits?.let { groupHits(it, neo.sessionStore.sessions.value) }, failed = hits == null)
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    fun search(text: String) {
+        _query.value = text
+    }
 }
+
+/** What a search found: [groups] null when the daemon couldn't be asked. */
+data class SearchResults(val query: String, val groups: List<SearchGroup>?, val failed: Boolean)
+
+/** How long typing in the search waits before asking. */
+private const val SEARCH_DELAY_MS = 300L
