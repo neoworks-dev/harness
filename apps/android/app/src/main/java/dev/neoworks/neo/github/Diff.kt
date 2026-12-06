@@ -10,6 +10,10 @@ data class DiffFile(val path: String, val oldPath: String?, val lines: List<Diff
     val added: Int get() = lines.count { it.kind == "add" }
     val removed: Int get() = lines.count { it.kind == "remove" }
     val renamed: Boolean get() = oldPath != null && oldPath != path
+
+    /** Nothing but removed lines: the file is gone (or emptied), and its head version has no text to show. */
+    val deleted: Boolean
+        get() = lines.any { it.kind == "remove" } && lines.none { it.kind == "add" || it.kind == "context" }
 }
 
 private val HUNK = Regex("""^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@""")
@@ -83,6 +87,9 @@ private fun String.pathOrNull(prefix: String): String? {
     val name = substringBefore('\t').trim()
     return if (name == "/dev/null") null else name.removePrefix(prefix)
 }
+
+/** A file's text as its lines, without the empty one a closing newline would make. */
+fun fileLines(text: String): List<String> = if (text.isEmpty()) emptyList() else text.removeSuffix("\n").lines()
 
 // ---- Selecting lines to comment on ---------------------------------------------------------
 

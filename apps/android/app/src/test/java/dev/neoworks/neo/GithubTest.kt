@@ -24,6 +24,8 @@ import dev.neoworks.neo.github.setFieldArgs
 import dev.neoworks.neo.github.splitDiff
 import dev.neoworks.neo.github.targetOf
 import dev.neoworks.neo.protocol.CodeBlock
+import dev.neoworks.neo.protocol.DiffLine
+import dev.neoworks.neo.ui.render.expandToFile
 import dev.neoworks.neo.protocol.HeadingBlock
 import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.ListBlock
@@ -247,6 +249,69 @@ class GithubTest {
     fun aRemovedLineStartingWithDashesIsStillRemoved() {
         val files = splitDiff("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,1 @@\n--- a comment\n keep\n")
         assertEquals(listOf("hunk", "remove", "context"), files[0].lines.map { it.kind })
+    }
+
+    // ---- The whole file -----------------------------------------------------------------------
+
+    /** The new version of src/a.kt of [diff]: 45 lines, the hunks at 10-14 and 41-42. */
+    private val newFile = (1..45).map { "line $it" }
+
+    @Test
+    fun hunksSpreadOverTheWholeNewFile() {
+        val a = splitDiff(diff)[0]
+        val whole = expandToFile(a.lines, newFile)
+        // Every line of the new file once, plus the three removed lines: no hunk headers.
+        assertEquals(45 + 3, whole.size)
+        assertTrue(whole.none { it.kind == "hunk" })
+        assertEquals((1..45).toList(), whole.filter { it.kind != "remove" }.map { it.new })
+        // The lines before the first hunk are context, numbered alike on both sides.
+        assertEquals(5 to 5, whole[4].old to whole[4].new)
+        // The hunk's lines are where they were: the removed ones right after line 10, then the added.
+        val at = whole.indexOfFirst { it.kind == "remove" }
+        assertEquals(10, whole[at - 1].new)
+        assertEquals(listOf("remove", "remove", "add", "add", "add", "context"), whole.drop(at).take(6).map { it.kind })
+        // Between the hunks the old numbers fall one behind the new: 13 old is 14 new after the first hunk.
+        val between = whole.first { it.new == 20 }
+        assertEquals("context", between.kind)
+        assertEquals(19, between.old)
+        // And after the second hunk's last line the rest follows, with the second hunk's offset (-1 still).
+        val last = whole.last()
+        assertEquals(45, last.new)
+        assertEquals(44, last.old)
+    }
+
+    @Test
+    fun aHunkWithoutContextAndAFileWithoutHunks() {
+        val onlyAdd = listOf(DiffLine("add", "new", null, 2))
+        val out = expandToFile(onlyAdd, listOf("a", "new", "c"))
+        assertEquals(listOf("context", "add", "context"), out.map { it.kind })
+        // After an added line the old side is one behind.
+        assertEquals(2 to 3, out[2].old to out[2].new)
+        // A removed line first of all: it sits before the new line in its place.
+        val onlyRemove = listOf(DiffLine("remove", "b", 2, null))
+        val gone = expandToFile(onlyRemove, listOf("a", "c"))
+        assertEquals(listOf("context", "remove", "context"), gone.map { it.kind })
+        assertEquals(3 to 2, gone[2].old to gone[2].new)
+        // No hunks: the file as context.
+        assertEquals(listOf("context", "context"), expandToFile(emptyList(), listOf("x", "y")).map { it.kind })
+    }
+
+    @Test
+    fun aDeletedFileIsOnlyRemovedLines() {
+        val files = splitDiff("diff --git a/x b/x\ndeleted file mode 100644\n--- a/x\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-a\n-b\n")
+        assertTrue(files[0].deleted)
+        assertFalse(splitDiff(diff)[0].deleted)
+    }
+
+    @Test
+    fun aLineOfTheExpandedFileCanBeCommentedOn() {
+        val a = splitDiff(diff)[0]
+        val whole = a.copy(lines = expandToFile(a.lines, newFile))
+        val index = whole.lines.indexOfFirst { it.kind == "context" && it.new == 20 }
+        assertEquals(LineTarget("src/a.kt", 20, 20, old = false), targetOf(whole, index..index))
+        // A comment on line 20 goes under it, though it was outside the hunks.
+        val placed = placeComments(whole, listOf(ReviewComment(path = "src/a.kt", line = 20, body = "here")))
+        assertEquals(listOf("here"), placed.byLine[index]!!.map { it.body })
     }
 
     // ---- Tapping lines ------------------------------------------------------------------------

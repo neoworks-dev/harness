@@ -9,6 +9,7 @@ import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import dev.neoworks.neo.protocol.DiffLine
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 
@@ -22,6 +23,11 @@ class RenderEnv(
     val note: () -> String = { "" },
     /** An image's src as a URL the app can load (assets/Assets.kt), null when it can't be had. */
     val imageUrl: suspend (String) -> String? = { null },
+    /**
+     * The whole file of this item's diff at a path, as context lines (the daemon's view.diff);
+     * null where the screen can't ask, and then a diff offers no whole-file view.
+     */
+    val wholeDiff: (suspend (path: String) -> List<DiffLine>?)? = null,
 )
 
 val LocalRenderEnv = compositionLocalOf { RenderEnv("", { _, _ -> }) }

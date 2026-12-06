@@ -117,6 +117,14 @@ data class SlashCommand(val name: String, val description: String? = null, val h
 private data class SettingsPayload(val harnesses: List<HarnessSettings> = emptyList())
 
 @Serializable
+private data class DiffResultPayload(
+    val session: String = "",
+    val ref: String = "",
+    val path: String = "",
+    val lines: List<DiffLine> = emptyList(),
+)
+
+@Serializable
 private data class SpeechTextPayload(val text: String = "")
 
 @Serializable
@@ -182,6 +190,8 @@ sealed interface Incoming {
     data class SpeechText(val id: String, val text: String) : Incoming
     /** Reply to session.unqueue: the user's queued inputs, taken back out, oldest first. */
     data class Unqueued(val id: String, val inputs: List<WaitingInput>) : Incoming
+    /** Reply to view.diff: the whole file of a diff, as one hunk of context lines. */
+    data class DiffResult(val id: String, val session: String, val ref: String, val path: String, val lines: List<DiffLine>) : Incoming
     /** Reply to github.call: the command's answer (docs/github.md). */
     data class GithubResult(val id: String, val value: JsonElement) : Incoming
     /** A harness's slash commands, from session.events. */
@@ -208,6 +218,7 @@ sealed interface Incoming {
             is SpeechText -> id
             is Unqueued -> id
             is GithubResult -> id
+            is DiffResult -> id
             is Other -> id
             else -> null
         }
@@ -242,6 +253,9 @@ sealed interface Incoming {
                 "session.settings_result" -> Settings(id ?: return null, decode(SettingsPayload.serializer()).harnesses)
                 "speech.text" -> SpeechText(id ?: return null, decode(SpeechTextPayload.serializer()).text)
                 "session.unqueued" -> Unqueued(id ?: return null, decode(UnqueuedPayload.serializer()).inputs)
+                "view.diff_result" -> decode(DiffResultPayload.serializer()).let {
+                    DiffResult(id ?: return null, it.session, it.ref, it.path, it.lines)
+                }
                 "github.result" -> GithubResult(id ?: return null, (payload as? JsonObject)?.get("value") ?: JsonNull)
                 "session.events" -> {
                     val record = decode(EventRecord.serializer())
@@ -306,6 +320,15 @@ object Outgoing {
             if (agent != null) put("agent", agent)
             put("before", before)
             put("count", count)
+        }
+
+    /** The whole file of the diff at [path] in the item [ref]; replied to with view.diff_result. */
+    fun viewDiff(id: String, session: String, ref: String, path: String, agent: String? = null): JsonObject =
+        frame("view.diff", id) {
+            put("session", session)
+            if (agent != null) put("agent", agent)
+            put("ref", ref)
+            put("path", path)
         }
 
     /** A button press: `ref` is the item the button is in. */

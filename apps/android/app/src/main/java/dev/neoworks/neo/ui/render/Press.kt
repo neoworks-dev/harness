@@ -107,6 +107,45 @@ fun parseUnifiedDiff(diff: String): List<DiffLine> = diff.trimEnd('\n').lines().
     }
 }
 
+/**
+ * A diff's hunks spread over the whole new file: [file] is the new version's lines. What lies
+ * between and around the hunks becomes context lines numbered on both sides; the hunks' own added,
+ * removed and context lines stay where they are, and the `@@` headers go (it is one piece now).
+ * Hunk lines need their numbers: `new` on added and context lines, `old` on removed ones.
+ */
+fun expandToFile(hunks: List<DiffLine>, file: List<String>): List<DiffLine> {
+    val out = ArrayList<DiffLine>(file.size + hunks.size)
+    var next = 1 // the next line of the new file to put out
+    var delta = 0 // old number minus new number, for the lines outside the hunks
+    fun fillTo(newLine: Int) {
+        while (next < newLine && next <= file.size) {
+            out += DiffLine("context", file[next - 1], next + delta, next)
+            next++
+        }
+    }
+    for (line in hunks) {
+        when (line.kind) {
+            "hunk" -> Unit
+            "remove" -> {
+                val old = line.old ?: continue
+                // The removed line sits before the new line that now has its place.
+                fillTo(old - delta)
+                out += line
+                delta++
+            }
+            else -> {
+                val new = line.new ?: continue
+                fillTo(new)
+                out += line
+                next = new + 1
+                if (line.kind == "add") delta-- else line.old?.let { delta = it - new }
+            }
+        }
+    }
+    fillTo(file.size + 1)
+    return out
+}
+
 /** The last [max] lines of [text], and how many were left out before them. */
 fun tailLines(text: String, max: Int): Pair<String, Int> {
     val lines = text.trimEnd('\n').lines()

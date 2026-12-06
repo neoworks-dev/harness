@@ -55,7 +55,11 @@ import com.adamglin.phosphoricons.regular.ChatCircle
 import com.adamglin.phosphoricons.regular.Circle
 import com.adamglin.phosphoricons.regular.GitPullRequest
 import com.adamglin.phosphoricons.regular.Trash
+import androidx.compose.runtime.rememberCoroutineScope
+import com.adamglin.phosphoricons.regular.FileText
 import dev.neoworks.neo.protocol.DiffComponent
+import dev.neoworks.neo.protocol.DiffLine
+import kotlinx.coroutines.launch
 import dev.neoworks.neo.protocol.ViewItem
 import dev.neoworks.neo.sessions.shortPath
 import dev.neoworks.neo.ui.render.ACTION_CHOOSE
@@ -183,6 +187,29 @@ private fun ReviewScreen(ref: String, diffs: List<DiffComponent>, onClose: () ->
     var collapsed by remember(ref) { mutableStateOf(draft.viewed) }
     var target by remember { mutableStateOf<Target?>(null) }
     var finishing by remember { mutableStateOf(false) }
+    // Files shown whole (the hunks spread over the file), once fetched; the daemon has the file.
+    val fetchWhole = LocalRenderEnv.current.wholeDiff
+    val scope = rememberCoroutineScope()
+    var wholeOn by remember { mutableStateOf(emptySet<String>()) }
+    var wholeFiles by remember { mutableStateOf(emptyMap<String, List<DiffLine>>()) }
+    fun toggleWhole(diff: DiffComponent) {
+        val path = diff.path.orEmpty()
+        if (path in wholeOn) {
+            wholeOn = wholeOn - path
+            return
+        }
+        wholeOn = wholeOn + path
+        if (path in wholeFiles || fetchWhole == null) return
+        scope.launch {
+            // The change with every line of the file around it (view.diff), without the hunk's header.
+            val got = fetchWhole(path)?.filter { it.kind != "hunk" }
+            if (got.isNullOrEmpty()) {
+                wholeOn = wholeOn - path
+            } else {
+                wholeFiles = wholeFiles + (path to got)
+            }
+        }
+    }
 
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(colors.canvas).systemBarsPadding().imePadding()) {
@@ -208,6 +235,8 @@ private fun ReviewScreen(ref: String, diffs: List<DiffComponent>, onClose: () ->
                             open = path !in collapsed,
                             viewed = path in draft.viewed,
                             reverting = path in draft.revert,
+                            whole = if (fetchWhole == null) null else path in wholeOn,
+                            onWhole = { toggleWhole(diff) },
                             onToggle = { collapsed = if (path in collapsed) collapsed - path else collapsed + path },
                             onViewed = {
                                 // Viewing a file folds it away, like on GitHub; un-viewing opens it.
@@ -221,7 +250,7 @@ private fun ReviewScreen(ref: String, diffs: List<DiffComponent>, onClose: () ->
                     if (path !in collapsed) {
                         item(key = "d:$path") {
                             FileLines(
-                                diff = diff,
+                                diff = if (path in wholeOn) wholeFiles[path]?.let { diff.copy(lines = it) } ?: diff else diff,
                                 comments = draft.comments.filter { it.path == path },
                                 target = target?.takeIf { it.path == path }?.index,
                                 onTarget = { index -> target = Target(path, index) },
@@ -264,6 +293,9 @@ private fun FileHeader(
     open: Boolean,
     viewed: Boolean,
     reverting: Boolean,
+    /** Whether the whole file is shown; null when the screen can't fetch it (no button). */
+    whole: Boolean?,
+    onWhole: () -> Unit,
     onToggle: () -> Unit,
     onViewed: () -> Unit,
     onRevert: () -> Unit,
@@ -300,6 +332,16 @@ private fun FileHeader(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            if (whole != null) {
+                IconButton(
+                    PhosphorIcons.Regular.FileText,
+                    if (whole) "Show only the changes" else "Show the whole file",
+                    onWhole,
+                    variant = if (whole) ButtonVariant.Surface else ButtonVariant.Ghost,
+                    size = ButtonSize.Small,
+                    iconSize = 15.dp,
+                )
             }
             IconButton(
                 PhosphorIcons.Regular.ArrowCounterClockwise,

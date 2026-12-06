@@ -49,6 +49,9 @@ import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.bold.X
 import com.adamglin.phosphoricons.regular.ArrowsOut
 import com.adamglin.phosphoricons.regular.Copy
+import com.adamglin.phosphoricons.regular.FileText
+import dev.neoworks.ui.LoadingSpinner
+import androidx.compose.runtime.LaunchedEffect
 import com.adamglin.phosphoricons.regular.TextAlignLeft
 import dev.neoworks.neo.protocol.DiffLine
 import dev.neoworks.neo.sessions.shortPath
@@ -160,7 +163,7 @@ fun DiffBox(path: String?, lines: List<DiffLine>, modifier: Modifier = Modifier)
             )
         }
     }
-    if (full) DiffViewer(path, lines, shown) { full = false }
+    if (full) DiffViewer(path, lines) { full = false }
 }
 
 @Composable
@@ -225,17 +228,55 @@ internal fun DiffRow(shown: Shown, digits: Int, wrap: Boolean, modifier: Modifie
     }
 }
 
-/** A diff full screen: every line, numbered, scrolling both ways or wrapped. */
+/**
+ * A diff full screen: every line, numbered, scrolling both ways or wrapped. Where the screen can
+ * fetch it (RenderEnv.wholeDiff), a button shows the whole file instead of the hunks.
+ */
 @Composable
-private fun DiffViewer(path: String?, lines: List<DiffLine>, shown: List<Shown>, onClose: () -> Unit) {
+private fun DiffViewer(path: String?, hunks: List<DiffLine>, onClose: () -> Unit) {
     val colors = NeoTheme.colors
+    val env = LocalRenderEnv.current
+    val fetch = env.wholeDiff
     var wrap by rememberSaveable { mutableStateOf(false) }
+    var whole by rememberSaveable { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    // The file's lines, fetched when first asked for and kept while the viewer is open.
+    var file by remember { mutableStateOf<List<DiffLine>?>(null) }
+    LaunchedEffect(whole) {
+        if (whole && file == null && fetch != null && path != null) {
+            val got = fetch(path)
+            if (got == null || got.isEmpty()) {
+                failed = true
+                whole = false
+            } else {
+                file = got
+            }
+        }
+    }
+    // The daemon sends the change with every line of the file around it, in one hunk: drawn as it
+    // is, without the hunk's header.
+    val merged = remember(file) { file?.filter { it.kind != "hunk" } }
+    val loading = whole && merged == null
+    val lines = if (whole) merged ?: hunks else hunks
+    val shown = rememberShown(path, lines)
     val digits = digitsOf(lines)
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(colors.canvas).systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(PhosphorIcons.Bold.X, "Close", onClose)
-                DiffHeader(path, lines, Modifier.weight(1f)) {
+                DiffHeader(path, hunks, Modifier.weight(1f)) {
+                    if (loading) LoadingSpinner(size = 18.dp, color = colors.muted)
+                    if (fetch != null && path != null) {
+                        IconButton(
+                            PhosphorIcons.Regular.FileText,
+                            if (whole) "Show only the changes" else "Show the whole file",
+                            {
+                                failed = false
+                                whole = !whole
+                            },
+                            variant = if (whole) ButtonVariant.Surface else ButtonVariant.Ghost,
+                        )
+                    }
                     IconButton(
                         PhosphorIcons.Regular.TextAlignLeft,
                         if (wrap) "Don't wrap lines" else "Wrap lines",
@@ -243,6 +284,14 @@ private fun DiffViewer(path: String?, lines: List<DiffLine>, shown: List<Shown>,
                         variant = if (wrap) ButtonVariant.Surface else ButtonVariant.Ghost,
                     )
                 }
+            }
+            if (failed) {
+                Text(
+                    "The whole file isn't available for this diff.",
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    style = NeoTypography.Caption,
+                    color = colors.muted,
+                )
             }
             Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
             val list = Modifier.fillMaxSize()

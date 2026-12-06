@@ -20,6 +20,13 @@ fun numberArgs(repo: String, number: Long): JsonObject = buildJsonObject {
     put("number", number)
 }
 
+/** A file's text at [ref] (a commit or branch). */
+fun fileAtArgs(repo: String, ref: String, path: String): JsonObject = buildJsonObject {
+    put("repo", repo)
+    put("ref", ref)
+    put("path", path)
+}
+
 fun commentArgs(repo: String, kind: Kind, number: Long, body: String): JsonObject = buildJsonObject {
     put("repo", repo)
     put("kind", kind.wire)

@@ -38,6 +38,7 @@ import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.CaretRight
+import com.adamglin.phosphoricons.regular.FileText
 import dev.neoworks.neo.protocol.DiffLine
 import dev.neoworks.neo.sessions.shortPath
 import dev.neoworks.neo.ui.render.DiffRow
@@ -50,6 +51,7 @@ import dev.neoworks.ui.Button
 import dev.neoworks.ui.ButtonSize
 import dev.neoworks.ui.ButtonVariant
 import dev.neoworks.ui.Icon
+import dev.neoworks.ui.IconButton
 import dev.neoworks.ui.LoadingSpinner
 import dev.neoworks.ui.NeoTheme
 import dev.neoworks.ui.Text
@@ -74,17 +76,17 @@ private sealed interface Entry {
 @Composable
 fun ReviewFiles(viewModel: GithubItemViewModel, state: ItemState, detail: Detail) {
     val colors = NeoTheme.colors
-    val files = state.files
+    val loaded = state.files
     when {
-        files == null && state.filesError != null -> {
+        loaded == null && state.filesError != null -> {
             GhFailure(GithubException("GhFailed", state.filesError), { viewModel.loadFiles(force = true) })
             return
         }
-        files == null -> {
+        loaded == null -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingSpinner(color = colors.muted) }
             return
         }
-        files.isEmpty() -> {
+        loaded.isEmpty() -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("No changes in this pull request.", style = NeoTypography.BodySmall, color = colors.muted)
             }
@@ -97,6 +99,11 @@ fun ReviewFiles(viewModel: GithubItemViewModel, state: ItemState, detail: Detail
     var collapsed by rememberSaveable { mutableStateOf(emptySet<Int>()) }
     var selection by remember { mutableStateOf<Selection?>(null) }
     var draft by rememberSaveable { mutableStateOf("") }
+    // Files shown whole: the hunks spread over the file as it is at the head commit.
+    var wholeOn by rememberSaveable { mutableStateOf(emptySet<Int>()) }
+    val files = remember(loaded, wholeOn, state.whole) {
+        loaded.mapIndexed { i, file -> if (i in wholeOn) state.whole[file.path]?.let { file.copy(lines = it) } ?: file else file }
+    }
 
     val placed = remember(files, detail.reviewComments) { files.map { placeComments(it, detail.reviewComments) } }
     // Highlighting a file is done when its first line is drawn, not for the whole pull request up front.
@@ -153,8 +160,29 @@ fun ReviewFiles(viewModel: GithubItemViewModel, state: ItemState, detail: Detail
         }
         items(entries, key = { it.key }) { entry ->
             when (entry) {
-                is Entry.Header -> FileHeader(files[entry.file], entry.file in collapsed) {
-                    collapsed = if (entry.file in collapsed) collapsed - entry.file else collapsed + entry.file
+                is Entry.Header -> {
+                    val f = entry.file
+                    val path = loaded[f].path
+                    // On while its text is there or on its way; a fetch that failed leaves it off.
+                    val showing = f in wholeOn && (path in state.whole || path in state.wholeLoading)
+                    FileHeader(
+                        file = files[f],
+                        collapsed = f in collapsed,
+                        // Not for a deleted file: the head has nothing of it.
+                        whole = if (loaded[f].deleted) null else showing,
+                        loadingWhole = path in state.wholeLoading,
+                        onWhole = {
+                            // The lines change, so a selection in this file would point at others.
+                            if (selection?.file == f) selection = null
+                            if (showing) {
+                                wholeOn = wholeOn - f
+                            } else {
+                                wholeOn = wholeOn + f
+                                viewModel.loadWhole(loaded[f])
+                            }
+                        },
+                        onToggle = { collapsed = if (f in collapsed) collapsed - f else collapsed + f },
+                    )
                 }
                 is Entry.Line -> {
                     val line = shownOf(entry.file)[entry.index]
@@ -215,7 +243,15 @@ fun ReviewFiles(viewModel: GithubItemViewModel, state: ItemState, detail: Detail
 }
 
 @Composable
-private fun FileHeader(file: DiffFile, collapsed: Boolean, onToggle: () -> Unit) {
+private fun FileHeader(
+    file: DiffFile,
+    collapsed: Boolean,
+    /** Whether the whole file is shown; null for a file that can't be (no button). */
+    whole: Boolean?,
+    loadingWhole: Boolean,
+    onWhole: () -> Unit,
+    onToggle: () -> Unit,
+) {
     val colors = NeoTheme.colors
     Column(Modifier.fillMaxWidth().background(colors.surface)) {
         Row(
@@ -237,6 +273,17 @@ private fun FileHeader(file: DiffFile, collapsed: Boolean, onToggle: () -> Unit)
             }
             Text("+${file.added}", style = NeoTypography.Caption, color = colors.success)
             Text("−${file.removed}", style = NeoTypography.Caption, color = colors.danger)
+            if (loadingWhole) LoadingSpinner(size = 16.dp, color = colors.muted)
+            if (whole != null) {
+                IconButton(
+                    PhosphorIcons.Regular.FileText,
+                    if (whole) "Show only the changes" else "Show the whole file",
+                    onWhole,
+                    variant = if (whole) ButtonVariant.Surface else ButtonVariant.Ghost,
+                    size = ButtonSize.Small,
+                    iconSize = 16.dp,
+                )
+            }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
     }

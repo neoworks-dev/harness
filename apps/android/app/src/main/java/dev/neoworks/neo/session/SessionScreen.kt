@@ -352,6 +352,7 @@ internal fun rememberItemEnv(ref: String, viewModel: SessionViewModel, imageUrl:
             },
             note = { note.value },
             imageUrl = imageUrl,
+            wholeDiff = { path -> viewModel.wholeDiff(ref, path) },
         )
         ItemEnv(env, note)
     }

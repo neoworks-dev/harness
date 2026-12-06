@@ -21,6 +21,7 @@ import dev.neoworks.neo.bus.Reconnect
 import dev.neoworks.neo.bus.ViewLeases
 import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.Outgoing
+import dev.neoworks.neo.protocol.DiffLine
 import dev.neoworks.neo.protocol.HarnessSettings
 import dev.neoworks.neo.protocol.SessionInfo
 import dev.neoworks.neo.protocol.SlashCommand
@@ -144,6 +145,16 @@ class SessionViewModel(
         val (reply, error) = ask { Outgoing.speechTranscribe(it, base64, format) }
         error?.let(::fail)
         return (reply as? Incoming.SpeechText)?.text
+    }
+
+    /**
+     * The whole file of the diff at [path] in the view item [ref], as context lines; null when the
+     * daemon has no such diff (or didn't answer), which shows nothing: the hunks stay.
+     */
+    suspend fun wholeDiff(ref: String, path: String): List<DiffLine>? {
+        val (reply, error) = ask { Outgoing.viewDiff(it, id, ref, path, agent) }
+        if (error != null && !(error is BusException && error.error.code == "not_found")) fail(error)
+        return (reply as? Incoming.DiffResult)?.lines
     }
 
     private suspend fun subscribe() {

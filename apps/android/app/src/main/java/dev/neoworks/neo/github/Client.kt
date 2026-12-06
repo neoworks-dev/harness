@@ -101,6 +101,10 @@ class GithubClient(private val bus: BusClient) {
     suspend fun prDiff(cwd: String, repo: String, number: Long): String =
         decode(String.serializer(), cwd, "pr_diff", numberArgs(repo, number))
 
+    /** A file's text at a commit or branch. */
+    suspend fun fileAt(cwd: String, repo: String, ref: String, path: String): String =
+        decode(String.serializer(), cwd, "file_at", fileAtArgs(repo, ref, path))
+
     suspend fun labels(cwd: String, repo: String): List<Label> =
         decode(ListSerializer(Label.serializer()), cwd, "labels", args(repo))
 

@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import dev.neoworks.neo.NeoApp
+import dev.neoworks.neo.protocol.DiffLine
+import dev.neoworks.neo.ui.render.expandToFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -123,6 +125,9 @@ data class ItemState(
     val files: List<DiffFile>? = null,
     val filesLoading: Boolean = false,
     val filesError: String? = null,
+    /** Files shown whole: their lines with the hunks spread over the file, by path. */
+    val whole: Map<String, List<DiffLine>> = emptyMap(),
+    val wholeLoading: Set<String> = emptySet(),
     val settings: SettingsData? = null,
     val settingsLoading: Boolean = false,
     /** The repository's labels' colours by name (0xRRGGBB), once read. */
@@ -176,6 +181,30 @@ class GithubItemViewModel(
                 _state.update { it.copy(files = files, filesLoading = false) }
             } catch (e: GithubException) {
                 _state.update { it.copy(filesLoading = false, filesError = e.friendly) }
+            }
+        }
+    }
+
+    /**
+     * A file's hunks spread over the whole file as the head commit has it (see expandToFile),
+     * kept under its path in [ItemState.whole]. Read once; a failure leaves the hunks.
+     */
+    fun loadWhole(file: DiffFile) {
+        val now = _state.value
+        val sha = now.detail?.headSha.orEmpty()
+        if (file.path in now.whole || file.path in now.wholeLoading || file.deleted) return
+        if (sha.isEmpty()) {
+            _state.update { it.copy(notice = "This pull request's latest commit isn't known yet.") }
+            return
+        }
+        _state.update { it.copy(wholeLoading = it.wholeLoading + file.path) }
+        viewModelScope.launch {
+            try {
+                val text = client.fileAt(cwd, repo(), sha, file.path)
+                val expanded = withContext(Dispatchers.Default) { expandToFile(file.lines, fileLines(text)) }
+                _state.update { it.copy(whole = it.whole + (file.path to expanded), wholeLoading = it.wholeLoading - file.path) }
+            } catch (e: GithubException) {
+                _state.update { it.copy(wholeLoading = it.wholeLoading - file.path, notice = e.friendly) }
             }
         }
     }
