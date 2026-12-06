@@ -33,6 +33,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowClockwise
+import com.adamglin.phosphoricons.regular.ChatCircle
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import com.adamglin.phosphoricons.regular.MagnifyingGlass
 import dev.neoworks.neo.sessions.ago
 import dev.neoworks.ui.Button
@@ -56,29 +62,28 @@ fun GithubScreen(viewModel: GithubListViewModel, onBack: () -> Unit, onOpen: (Ki
             IconButton(PhosphorIcons.Regular.ArrowClockwise, "Refresh", { viewModel.load() })
         }
         Tabs(state.kind, viewModel::setKind)
+        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+            val people = remember(state.people) { state.people.map { it.login } }
+            GhSuggestField(
+                state.query,
+                viewModel::setQuery,
+                "Search ${if (state.kind == Kind.Issue) "issues" else "pull requests"}",
+                SuggestMode.Search,
+                state.labels,
+                people,
+                singleLine = true,
+                keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Search),
+            )
+        }
+        // GitHub's own filters, as its app has them: each chip is a qualifier in the search, on or off.
         Row(
-            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                val people = remember(state.people) { state.people.map { it.login } }
-                GhSuggestField(
-                    state.query,
-                    viewModel::setQuery,
-                    "Search ${if (state.kind == Kind.Issue) "issues" else "pull requests"}",
-                    SuggestMode.Search,
-                    state.labels,
-                    people,
-                    singleLine = true,
-                    keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Search),
-                )
+            FilterChip(if (state.all) "Open and closed" else "Open", state.all) { viewModel.setAll(!state.all) }
+            filtersFor(state.kind).forEach { (label, qualifier) ->
+                FilterChip(label, hasQualifier(state.query, qualifier)) { viewModel.setQuery(toggleQualifier(state.query, qualifier)) }
             }
-            Button(
-                onClick = { viewModel.setAll(!state.all) },
-                variant = if (state.all) ButtonVariant.Primary else ButtonVariant.Surface,
-                modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text(if (state.all) "All" else "Open") }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
         val items = state.items
@@ -113,6 +118,47 @@ fun GithubScreen(viewModel: GithubListViewModel, onBack: () -> Unit, onOpen: (Ki
                 }
             }
         }
+    }
+}
+
+/** The filter chips over a list: what each says and the qualifier it puts in the search. */
+fun filtersFor(kind: Kind): List<Pair<String, String>> = buildList {
+    add("Created by me" to "author:@me")
+    add("Assigned to me" to "assignee:@me")
+    add("Mentioning me" to "mentions:@me")
+    if (kind == Kind.Pr) add("Review requested" to "review-requested:@me")
+}
+
+/** Whether [query] has [qualifier] as one of its words. */
+fun hasQualifier(query: String, qualifier: String): Boolean = query.split(' ').any { it == qualifier }
+
+/** [query] with [qualifier] added at its end, or taken out when it is there. */
+fun toggleQualifier(query: String, qualifier: String): String {
+    val words = query.split(' ').filter { it.isNotEmpty() }
+    val next = if (qualifier in words) words - qualifier else words + qualifier
+    return next.joinToString(" ")
+}
+
+/** A chip of the filter row: filled when on. */
+@Composable
+private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
+    val colors = NeoTheme.colors
+    Box(
+        Modifier
+            .heightIn(min = 36.dp)
+            .clip(CircleShape)
+            .background(if (on) colors.accent.copy(alpha = 0.16f) else colors.surface)
+            .border(1.dp, if (on) colors.accent else colors.line, CircleShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = NeoTypography.Caption.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium),
+            color = if (on) colors.accent else colors.text,
+            maxLines = 1,
+        )
     }
 }
 
@@ -151,26 +197,30 @@ private fun ItemRow(state: ListState, item: Summary, now: Long, onClick: () -> U
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.padding(top = 1.dp)) { StateMark(item.state, state.kind == Kind.Pr) }
+        // As GitHub's app has it: who and which over the title, when at the end; the labels under it.
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    listOfNotNull("#${item.number}", item.author.takeIf { it.isNotEmpty() }).joinToString(" · "),
+                    Modifier.weight(1f),
+                    style = NeoTypography.Caption,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (item.comments > 0) {
+                    Icon(PhosphorIcons.Regular.ChatCircle, "Comments", size = 13.dp, tint = colors.faint)
+                    Text("${item.comments}", style = NeoTypography.Caption, color = colors.faint)
+                }
+                Text(ago(item.updatedMs, now), style = NeoTypography.Caption, color = colors.faint)
+            }
             Text(
                 item.title,
-                style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.Medium),
+                style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold),
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
             )
             LabelRow(item.labels, state.labelColors)
-            Text(
-                listOfNotNull(
-                    "#${item.number}",
-                    item.author.takeIf { it.isNotEmpty() },
-                    item.comments.takeIf { it > 0 }?.let { if (it == 1) "1 comment" else "$it comments" },
-                    ago(item.updatedMs, now),
-                ).joinToString(" · "),
-                style = NeoTypography.Caption,
-                color = colors.faint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

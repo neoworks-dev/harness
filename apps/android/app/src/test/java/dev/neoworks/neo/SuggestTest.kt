@@ -3,6 +3,8 @@ package dev.neoworks.neo
 import dev.neoworks.neo.github.Label
 import dev.neoworks.neo.github.SuggestMode
 import dev.neoworks.neo.github.applySuggestion
+import dev.neoworks.neo.github.hasQualifier
+import dev.neoworks.neo.github.toggleQualifier
 import dev.neoworks.neo.github.suggest
 import dev.neoworks.neo.github.wordAt
 import org.junit.Assert.assertEquals
@@ -51,6 +53,15 @@ class SuggestTest {
     @Test
     fun aFinishedWordOffersNothing() {
         assertTrue(search("label:bug").isEmpty())
+    }
+
+    @Test
+    fun aFilterChipAddsItsQualifierOrTakesItOut() {
+        assertEquals("bug author:@me", toggleQualifier("bug", "author:@me"))
+        assertEquals("bug", toggleQualifier("bug author:@me", "author:@me"))
+        assertEquals("author:@me", toggleQualifier("", "author:@me"))
+        assertTrue(hasQualifier("x author:@me", "author:@me"))
+        assertTrue(!hasQualifier("author:@meow", "author:@me"))
     }
 
     @Test

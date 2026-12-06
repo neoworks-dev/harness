@@ -51,6 +51,7 @@ import com.adamglin.phosphoricons.regular.CircleNotch
 import com.adamglin.phosphoricons.regular.MinusCircle
 import com.adamglin.phosphoricons.regular.PaperPlaneRight
 import com.adamglin.phosphoricons.regular.SlidersHorizontal
+import com.adamglin.phosphoricons.regular.DotsThreeVertical
 import dev.neoworks.ui.Button
 import dev.neoworks.ui.ButtonSize
 import dev.neoworks.ui.ButtonVariant
@@ -93,6 +94,7 @@ fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
             ) {
                 if (state.busy) LoadingSpinner(size = 18.dp, color = colors.muted)
                 IconButton(PhosphorIcons.Regular.SlidersHorizontal, "Settings", { settings = true }, enabled = detail != null)
+                IconButton(PhosphorIcons.Regular.DotsThreeVertical, "More", { closing = true }, enabled = detail != null && !state.busy)
             }
             if (pr) {
                 Row(Modifier.fillMaxWidth()) {
@@ -103,7 +105,7 @@ fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     detail != null && tab == 1 -> ReviewFiles(viewModel, state, detail)
-                    detail != null -> Conversation(viewModel, state, detail, onClose = { closing = true }, onEdit = { editing = it })
+                    detail != null -> Conversation(viewModel, state, detail, onEdit = { editing = it })
                     state.error != null -> GhFailure(state.error!!, { viewModel.refresh() })
                     else -> LoadingSpinner(Modifier.align(Alignment.Center), color = colors.muted)
                 }
@@ -129,10 +131,22 @@ fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
     }
     if (closing && detail != null) {
         ModalBottomSheet(onDismissRequest = { closing = false }, containerColor = colors.canvas) {
-            CloseSheet(pr, detail.open, onPick = { reason ->
-                closing = false
-                if (detail.open) viewModel.close(reason) else viewModel.reopen()
-            })
+            val open = dev.neoworks.neo.ui.render.rememberUrlOpener()
+            val copy = dev.neoworks.neo.ui.render.rememberCopier()
+            MoreSheet(
+                pr = pr,
+                open = detail.open,
+                onEdit = {
+                    closing = false
+                    editing = Editing(null, detail.body)
+                },
+                onBrowser = detail.url.takeIf { it.isNotEmpty() }?.let { url -> { closing = false; open(url) } },
+                onCopy = detail.url.takeIf { it.isNotEmpty() }?.let { url -> { closing = false; copy(url) } },
+                onPick = { reason ->
+                    closing = false
+                    if (detail.open) viewModel.close(reason) else viewModel.reopen()
+                },
+            )
         }
     }
 }
@@ -142,7 +156,6 @@ private fun Conversation(
     viewModel: GithubItemViewModel,
     state: ItemState,
     detail: Detail,
-    onClose: () -> Unit,
     onEdit: (Editing) -> Unit,
 ) {
     val colors = NeoTheme.colors
@@ -184,24 +197,6 @@ private fun Conversation(
             val edit = if (c.id > 0 && !state.busy) ({ onEdit(Editing(c.id, c.body)) }) else null
             CommentCard(c.author, c.atMs, now, c.body, c.reactions, onEdit = edit)
         }
-        item(key = "actions") {
-            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp)) {
-                Button(
-                    onClick = onClose,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    variant = if (detail.open) ButtonVariant.Danger else ButtonVariant.Surface,
-                    enabled = !state.busy,
-                ) {
-                    Text(
-                        when {
-                            !detail.open -> "Reopen ${if (detail.isPr) "pull request" else "issue"}"
-                            detail.isPr -> "Close pull request"
-                            else -> "Close issue"
-                        },
-                    )
-                }
-            }
-        }
     }
 }
 
@@ -213,6 +208,7 @@ private fun Head(detail: Detail, labelColors: Map<String, Long>, now: Long) {
         Text(detail.title, style = NeoTypography.Title.copy(fontWeight = FontWeight.Medium))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatePill(detail.state, detail.isPr)
+            if (detail.author.isNotEmpty()) Avatar(detail.author, 20)
             Text(
                 listOfNotNull(
                     detail.author.takeIf { it.isNotEmpty() },
@@ -343,6 +339,7 @@ fun CommentCard(
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(author, 24)
                 Text(author, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold))
                 Text(since(atMs, now), style = NeoTypography.Caption, color = colors.faint)
                 if (tag != null) Text(tag, style = NeoTypography.Caption, color = colors.warning)
@@ -431,10 +428,24 @@ private fun Composer(busy: Boolean, people: List<String>, onSend: (String, (Bool
     }
 }
 
-/** Close an issue as done or as not planned, close a pull request, or reopen. */
+/**
+ * The page's ⋯ menu, as GitHub's app has it: edit, open or copy the link, then close (as done or
+ * as not planned, for an issue) or reopen.
+ */
 @Composable
-private fun CloseSheet(pr: Boolean, open: Boolean, onPick: (CloseReason?) -> Unit) {
+private fun MoreSheet(
+    pr: Boolean,
+    open: Boolean,
+    onEdit: () -> Unit,
+    onBrowser: (() -> Unit)?,
+    onCopy: (() -> Unit)?,
+    onPick: (CloseReason?) -> Unit,
+) {
     Column(Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
+        SheetRow("Edit the description", onClick = onEdit)
+        onBrowser?.let { SheetRow("Open on GitHub", onClick = it) }
+        onCopy?.let { SheetRow("Copy link", onClick = it) }
+        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 1.dp, max = 1.dp).background(NeoTheme.colors.line))
         when {
             !open -> SheetRow("Reopen") { onPick(null) }
             pr -> SheetRow("Close pull request") { onPick(null) }
