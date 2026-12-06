@@ -56,7 +56,6 @@ import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.Folder
 import com.adamglin.phosphoricons.regular.List
-import com.adamglin.phosphoricons.regular.Robot
 import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.protocol.HarnessInfo
 import dev.neoworks.neo.protocol.Incoming
@@ -65,6 +64,7 @@ import dev.neoworks.neo.session.Composer
 import dev.neoworks.neo.sessions.projectName
 import dev.neoworks.neo.sessions.sidebar
 import dev.neoworks.ui.Icon
+import dev.neoworks.neo.ui.HarnessIcon
 import dev.neoworks.ui.IconButton
 import dev.neoworks.ui.LoadingSpinner
 import dev.neoworks.ui.NeoTheme
@@ -148,7 +148,7 @@ fun NewChatScreen(onMenu: () -> Unit, onCreated: (String) -> Unit) {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill(PhosphorIcons.Regular.Folder, if (ready) projectName(cwd.trim()) else "Pick a project") { sheet = "project" }
-                    if (harnesses.isNotEmpty()) Pill(PhosphorIcons.Regular.Robot, agentTitle) { sheet = "agent" }
+                    if (harnesses.isNotEmpty()) Pill(null, agentTitle, harness) { sheet = "agent" }
                 }
                 error?.let { Text(it, style = NeoTypography.Caption.copy(textAlign = TextAlign.Center), color = colors.danger) }
             }
@@ -186,7 +186,7 @@ fun NewChatScreen(onMenu: () -> Unit, onCreated: (String) -> Unit) {
                     sheet = null
                 }
                 harnesses.forEach { h ->
-                    Choice(h.title, null, harness == h.name) {
+                    Choice(h.title, null, harness == h.name, h.name) {
                         harness = h.name
                         sheet = null
                     }
@@ -197,7 +197,7 @@ fun NewChatScreen(onMenu: () -> Unit, onCreated: (String) -> Unit) {
 }
 
 @Composable
-private fun Pill(icon: ImageVector, label: String, onClick: () -> Unit) {
+private fun Pill(icon: ImageVector?, label: String, harness: String? = null, onClick: () -> Unit) {
     val colors = NeoTheme.colors
     Row(
         Modifier
@@ -210,7 +210,8 @@ private fun Pill(icon: ImageVector, label: String, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Icon(icon, null, size = 15.dp, tint = colors.muted)
+        icon?.let { Icon(it, null, size = 15.dp, tint = colors.muted) }
+        HarnessIcon(harness, size = 15.dp, tint = colors.muted)
         Text(
             label,
             Modifier.weight(1f, fill = false),
@@ -232,13 +233,14 @@ private fun SheetTitle(title: String) {
 }
 
 @Composable
-private fun Choice(title: String, detail: String?, selected: Boolean, onClick: () -> Unit) {
+private fun Choice(title: String, detail: String?, selected: Boolean, harness: String? = null, onClick: () -> Unit) {
     val colors = NeoTheme.colors
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        HarnessIcon(harness, size = 20.dp, tint = colors.text)
         Column(Modifier.weight(1f)) {
             Text(title, style = NeoTypography.Body.copy(fontWeight = FontWeight.Medium), maxLines = 1, overflow = TextOverflow.Ellipsis)
             detail?.let {

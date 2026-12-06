@@ -53,6 +53,8 @@ import dev.neoworks.ui.Button
 import dev.neoworks.ui.ButtonSize
 import dev.neoworks.ui.ButtonVariant
 import dev.neoworks.ui.Icon
+import dev.neoworks.neo.ui.HarnessIcon
+import dev.neoworks.neo.ui.hasHarnessIcon
 import dev.neoworks.ui.IconButton
 import dev.neoworks.ui.LoadingSpinner
 import dev.neoworks.ui.NeoTheme
@@ -295,8 +297,11 @@ private fun SessionRowView(row: SessionRow, now: Long, onOpen: (String) -> Unit)
                 if (row.asking > 0) {
                     StatusBadge(tone = StatusTone.Amber) { Text(if (row.asking == 1) "1 question" else "${row.asking} questions") }
                 }
+                // The harness as its mark where it has one, by name where it has none.
+                val marked = hasHarnessIcon(session.harness)
+                if (marked) HarnessIcon(session.harness, size = 12.dp, mono = true, tint = colors.faint)
                 Text(
-                    listOfNotNull(projectName(session.cwd), session.harness).joinToString(" · "),
+                    listOfNotNull(projectName(session.cwd), session.harness.takeUnless { marked }).joinToString(" · "),
                     Modifier.weight(1f, fill = false),
                     style = NeoTypography.Caption,
                     color = colors.faint,

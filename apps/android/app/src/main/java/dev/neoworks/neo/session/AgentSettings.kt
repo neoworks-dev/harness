@@ -51,6 +51,7 @@ import dev.neoworks.neo.protocol.ConfigOption
 import dev.neoworks.neo.protocol.ConfigValue
 import dev.neoworks.neo.protocol.HarnessSettings
 import dev.neoworks.ui.Icon
+import dev.neoworks.neo.ui.HarnessIcon
 import dev.neoworks.ui.LoadingSpinner
 import dev.neoworks.ui.NeoTheme
 import dev.neoworks.ui.Text
@@ -123,7 +124,8 @@ private fun AgentCard(harness: HarnessSettings, modifier: Modifier, onClick: () 
             .padding(horizontal = 12.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            HarnessIcon(harness.name, size = 14.dp, tint = colors.text)
             Text(
                 harness.title,
                 Modifier.weight(1f),
