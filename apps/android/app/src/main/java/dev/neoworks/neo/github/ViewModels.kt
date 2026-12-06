@@ -75,6 +75,13 @@ class GithubListViewModel(private val client: GithubClient, val cwd: String) : V
         job?.cancel()
         _state.update { it.copy(loading = true, error = null) }
         job = viewModelScope.launch {
+            // What this tab and filter showed last time, at once; the fresh list replaces it below.
+            withContext(Dispatchers.IO) {
+                val now = _state.value
+                val repo = client.cachedRepo(cwd) ?: return@withContext
+                val kept = client.cachedList(cwd, repo, now.kind, now.all, now.query) ?: return@withContext
+                _state.update { if (it.kind == now.kind && it.all == now.all) it.copy(repo = repo, items = kept) else it }
+            }
             if (wait > 0) delay(wait)
             try {
                 val repo = client.repo(cwd)
@@ -145,7 +152,15 @@ class GithubItemViewModel(
     private var repo: String? = null
 
     init {
-        refresh()
+        viewModelScope.launch {
+            // What the page showed last time, at once; the fresh one replaces it, and a failure to
+            // read it then is a notice over the kept page rather than an error in its place.
+            val kept = withContext(Dispatchers.IO) {
+                client.cachedRepo(cwd)?.let { r -> client.cachedDetail(cwd, r, kind, number) }
+            }
+            if (kept != null) _state.update { it.copy(detail = kept, loading = false) }
+            refresh(quiet = kept != null)
+        }
         // The colours only dress the labels: no complaint if they don't come.
         viewModelScope.launch {
             runCatching { client.labels(cwd, repo()) }.onSuccess { labels ->

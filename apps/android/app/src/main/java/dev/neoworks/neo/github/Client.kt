@@ -55,11 +55,33 @@ fun githubError(message: String): GithubException {
     }
 }
 
-class GithubClient(private val bus: BusClient) {
+class GithubClient(private val bus: BusClient, private val cache: GithubCache = GithubCache(null)) {
     private val repos = ConcurrentHashMap<String, String>()
 
-    /** Runs [command] in [cwd] and returns its answer as the daemon sent it. */
+    /** Runs [command] in [cwd] and returns its answer as the daemon sent it; a read's is kept (GithubCache). */
     suspend fun call(cwd: String, command: String, args: JsonObject = JsonObject(emptyMap())): JsonElement {
+        val value = ask(cwd, command, args)
+        cache.put(cwd, command, args, value)
+        return value
+    }
+
+    /** The last answer kept for this read, or null; decoded like the live one. */
+    private fun <T> kept(serializer: KSerializer<T>, cwd: String, command: String, args: JsonObject): T? {
+        val value = cache.get(cwd, command, args) ?: return null
+        return runCatching { GithubJson.decodeFromJsonElement(serializer, value) }.getOrNull()
+    }
+
+    /** What the page showed last time: the repository of [cwd], a list, an item. Null when none is kept. */
+    fun cachedRepo(cwd: String): String? =
+        repos[cwd] ?: kept(String.serializer(), cwd, "repo", JsonObject(emptyMap()))
+
+    fun cachedList(cwd: String, repo: String, kind: Kind, all: Boolean, query: String): List<Summary>? =
+        kept(ListSerializer(Summary.serializer()), cwd, kind.listCommand, listArgs(repo, all, query))
+
+    fun cachedDetail(cwd: String, repo: String, kind: Kind, number: Long): Detail? =
+        kept(Detail.serializer(), cwd, kind.wire, numberArgs(repo, number))
+
+    private suspend fun ask(cwd: String, command: String, args: JsonObject): JsonElement {
         val reply = try {
             bus.request(GITHUB_TIMEOUT_MS) { id -> Outgoing.githubCall(id, cwd, command, args) }
         } catch (e: BusException) {
@@ -88,9 +110,13 @@ class GithubClient(private val bus: BusClient) {
             build()
         }
 
-    /** `owner/name` of [cwd]'s repository, asked once per folder. */
-    suspend fun repo(cwd: String): String =
-        repos[cwd] ?: decode(String.serializer(), cwd, "repo", JsonObject(emptyMap())).also { repos[cwd] = it }
+    /** `owner/name` of [cwd]'s repository, asked once per folder (and kept across starts: it hardly moves). */
+    suspend fun repo(cwd: String): String {
+        repos[cwd]?.let { return it }
+        val name = cachedRepo(cwd) ?: decode(String.serializer(), cwd, "repo", JsonObject(emptyMap()))
+        repos[cwd] = name
+        return name
+    }
 
     suspend fun list(cwd: String, repo: String, kind: Kind, all: Boolean, query: String): List<Summary> =
         decode(ListSerializer(Summary.serializer()), cwd, kind.listCommand, listArgs(repo, all, query))

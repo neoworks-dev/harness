@@ -9,6 +9,7 @@ import dev.neoworks.neo.bus.BusClient
 import dev.neoworks.neo.bus.ViewLeases
 import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.bus.NetworkWatcher
+import dev.neoworks.neo.github.GithubCache
 import dev.neoworks.neo.github.GithubClient
 import dev.neoworks.neo.notify.Notifications
 import dev.neoworks.neo.notify.SessionNotifier
@@ -60,7 +61,7 @@ class NeoApp : Application() {
         bus = BusClient()
         pairings = PairingStore(this)
         assets = Assets(bus, pairings)
-        github = GithubClient(bus)
+        github = GithubClient(bus, GithubCache(java.io.File(cacheDir, "github")))
         places = Places(this)
         sessionStore = SessionStore()
         sessionSync = SessionSync(bus, sessionStore, scope)
