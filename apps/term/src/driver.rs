@@ -617,6 +617,7 @@ mod tests {
     fn info(id: &str, cwd: &str, last: i64) -> SessionInfo {
         SessionInfo {
             harness: None,
+            approvals: None,
             usage: None,
             parent: None,
             id: id.into(),

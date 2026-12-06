@@ -176,6 +176,7 @@ fn queued_inputs_are_counted_while_a_turn_runs() {
     assert!(app.status_lines(100)[1].to_string().contains("1 queued"));
     let fx = app.handle_msg(Msg::Sessions(Ok(vec![SessionInfo {
         harness: None,
+        approvals: None,
         usage: None,
         parent: None,
         id: "s1".into(),
@@ -442,6 +443,7 @@ fn the_switcher_lists_filters_and_switches() {
     assert!(text.contains("loading…"), "{text}");
     let info = |id: &str, title: &str, cwd: &str, last: i64| SessionInfo {
         harness: None,
+        approvals: None,
         usage: None,
         parent: None,
         id: id.into(),
@@ -494,6 +496,7 @@ fn the_switcher_can_start_a_new_session_and_follow_it() {
     );
     let fx = app.handle_msg(Msg::Created(Ok(Box::new(SessionInfo {
         harness: None,
+        approvals: None,
         usage: None,
         parent: None,
         id: "s9".into(),

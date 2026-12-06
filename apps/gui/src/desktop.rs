@@ -297,7 +297,17 @@ mod tests {
         }
         assert!(!log.exists());
 
-        open_url_with(opener.as_os_str(), "https://example.com/a?b=1").unwrap();
+        // The opener was only just written: while another test forks, its child can hold the file
+        // open for writing a moment, and running it fails with ETXTBSY. Try again then.
+        let mut opened = open_url_with(opener.as_os_str(), "https://example.com/a?b=1");
+        for _ in 0..50 {
+            if opened.is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            opened = open_url_with(opener.as_os_str(), "https://example.com/a?b=1");
+        }
+        opened.unwrap();
         let mut seen = String::new();
         for _ in 0..100 {
             seen = std::fs::read_to_string(&log).unwrap_or_default();

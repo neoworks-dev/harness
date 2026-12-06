@@ -229,7 +229,8 @@ mod tests {
         let args = json!({ "cwd": "/w", "repo": "acme/site", "number": 31 });
         let pr = detail(&Recorded, Kind::Pr, &args).unwrap();
         assert_eq!(pr["head"], "fix-header");
-        assert_eq!(pr["reviewComments"].as_array().unwrap().len(), 2);
+        // The recorded PR has three line comments, one a reply (crates/github's tests).
+        assert_eq!(pr["reviewComments"].as_array().unwrap().len(), 3);
         assert_eq!(pr_diff(&Recorded, &args).unwrap(), json!(DIFF_31));
         let sent = send_text(&Recorded, Kind::Pr, &args).unwrap();
         assert!(

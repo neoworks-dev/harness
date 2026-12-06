@@ -1241,6 +1241,7 @@ fn a_session_switch_closes_the_view_and_drops_the_cache() {
     // Another session in another directory.
     let info = neo_protocol::SessionInfo {
         harness: None,
+        approvals: None,
         usage: None,
         id: "s2".into(),
         title: None,

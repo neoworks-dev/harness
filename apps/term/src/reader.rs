@@ -471,8 +471,7 @@ impl Reader {
     /// end).
     fn chars_between(&self, a: Pos, b: Pos) -> String {
         let mut out = String::new();
-        for row in a.0..=b.0 {
-            let line = &self.lines[row];
+        for (row, line) in self.lines.iter().enumerate().take(b.0 + 1).skip(a.0) {
             let from = if row == a.0 { a.1.min(line.len()) } else { 0 };
             let to = if row == b.0 {
                 b.1.saturating_add(1).min(line.len())

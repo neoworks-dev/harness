@@ -104,6 +104,7 @@ fn busy() -> App {
 fn session_info(id: &str, cwd: &str, parent: Option<&str>) -> SessionInfo {
     SessionInfo {
         harness: None,
+        approvals: None,
         usage: None,
         id: id.into(),
         title: Some("Fix the login".into()),
