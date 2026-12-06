@@ -6,6 +6,11 @@
 package dev.neoworks.neo.github
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.platform.LocalConfiguration
+import dev.neoworks.neo.ui.render.diffWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -114,6 +119,10 @@ fun ReviewFiles(viewModel: GithubItemViewModel, state: ItemState, detail: Detail
         f.lines.map { Shown(it, if (it.kind == "hunk") AnnotatedString(it.text) else highlight(it.text, lang, syntax)) }
     }
     val digits = remember(files) { files.map { digitsOf(it.lines) } }
+    // Code isn't wrapped: a file's lines are all as wide as its longest and scroll sideways as one.
+    val sideways = remember(files) { HashMap<Int, ScrollState>() }
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val people = remember(detail, state.people) { peopleOf(detail, state.people) }
 
     val range = selection?.let { selectRange(files[it.file].lines, it.anchor, it.extent) }
     val target = selection?.let { s -> range?.let { targetOf(files[s.file], it) } }
@@ -208,7 +217,16 @@ fun ReviewFiles(viewModel: GithubItemViewModel, state: ItemState, detail: Detail
                                 },
                             ),
                     ) {
-                        DiffRow(line, digits[entry.file], wrap = true, modifier = Modifier.heightIn(min = if (commentable) 28.dp else 0.dp))
+                        val width = maxOf(diffWidth(files[entry.file].lines, digits[entry.file]), screenWidth)
+                        val scroll = sideways.getOrPut(entry.file) { ScrollState(0) }
+                        Box(Modifier.fillMaxWidth().horizontalScroll(scroll)) {
+                            DiffRow(
+                                line,
+                                digits[entry.file],
+                                wrap = false,
+                                modifier = Modifier.width(width).heightIn(min = if (commentable) 28.dp else 0.dp),
+                            )
+                        }
                     }
                 }
                 is Entry.Notes -> placed[entry.file].byLine[entry.index].orEmpty().forEach {
@@ -227,6 +245,7 @@ fun ReviewFiles(viewModel: GithubItemViewModel, state: ItemState, detail: Detail
                     target = target,
                     draft = draft,
                     onDraft = { draft = it },
+                    people = people,
                     busy = state.busy,
                     onCancel = { selection = null },
                 ) { t ->
@@ -295,6 +314,7 @@ private fun LineComposer(
     target: LineTarget?,
     draft: String,
     onDraft: (String) -> Unit,
+    people: List<String>,
     busy: Boolean,
     onCancel: () -> Unit,
     onSend: (LineTarget) -> Unit,
@@ -315,7 +335,7 @@ private fun LineComposer(
             style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium),
             color = colors.muted,
         )
-        GhField(draft, onDraft, "Write a comment", minHeight = 72)
+        GhSuggestField(draft, onDraft, "Write a comment", SuggestMode.Comment, emptyList(), people, minHeight = 72)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             Button(onClick = onCancel, variant = ButtonVariant.Ghost, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel") }
             Button(

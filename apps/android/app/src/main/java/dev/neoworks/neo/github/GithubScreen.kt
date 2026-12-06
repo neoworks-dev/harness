@@ -62,10 +62,14 @@ fun GithubScreen(viewModel: GithubListViewModel, onBack: () -> Unit, onOpen: (Ki
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                GhField(
+                val people = remember(state.people) { state.people.map { it.login } }
+                GhSuggestField(
                     state.query,
                     viewModel::setQuery,
                     "Search ${if (state.kind == Kind.Issue) "issues" else "pull requests"}",
+                    SuggestMode.Search,
+                    state.labels,
+                    people,
                     singleLine = true,
                     keyboard = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Search),
                 )

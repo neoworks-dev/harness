@@ -54,6 +54,9 @@ import dev.neoworks.ui.LoadingSpinner
 import androidx.compose.runtime.LaunchedEffect
 import com.adamglin.phosphoricons.regular.TextAlignLeft
 import dev.neoworks.neo.protocol.DiffLine
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import dev.neoworks.neo.sessions.shortPath
 import dev.neoworks.ui.ButtonSize
 import dev.neoworks.ui.ButtonVariant
@@ -196,6 +199,20 @@ private fun DiffHeader(path: String?, lines: List<DiffLine>, modifier: Modifier 
 
 internal fun digitsOf(lines: List<DiffLine>): Int =
     (lines.maxOfOrNull { maxOf(it.new ?: 0, it.old ?: 0) } ?: 0).toString().length.coerceAtLeast(2)
+
+/**
+ * How wide [DiffRow] draws the longest of [lines] unwrapped, gutter and all: rows given this width
+ * line up and scroll sideways together.
+ */
+@Composable
+internal fun diffWidth(lines: List<DiffLine>, digits: Int): Dp {
+    val measurer = rememberTextMeasurer()
+    val style = monoStyle()
+    val density = LocalDensity.current
+    val char = remember(style) { with(density) { measurer.measure("0000000000", style).size.width.toDp() / 10 } }
+    val longest = remember(lines) { lines.maxOfOrNull { it.text.replace("\t", "    ").length } ?: 0 }
+    return char * longest + (digits * 8 + 14 + 14 + 12).dp
+}
 
 @Composable
 internal fun DiffRow(shown: Shown, digits: Int, wrap: Boolean, modifier: Modifier = Modifier) {

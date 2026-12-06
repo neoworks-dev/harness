@@ -20,7 +20,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -188,6 +193,22 @@ fun GhField(
     singleLine: Boolean = false,
     keyboard: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
 ) {
+    var field by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    if (field.text != value) field = field.copy(text = value, selection = TextRange(value.length))
+    GhField(field, { field = it; if (it.text != value) onChange(it.text) }, placeholder, modifier, minHeight, singleLine, keyboard)
+}
+
+/** GhField with the cursor in hand, for what reads the word at it (GhSuggestField). */
+@Composable
+fun GhField(
+    value: TextFieldValue,
+    onChange: (TextFieldValue) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    minHeight: Int = 48,
+    singleLine: Boolean = false,
+    keyboard: KeyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+) {
     val colors = NeoTheme.colors
     val style = NeoTypography.BodySmall.copy(fontFamily = NeoTheme.fontFamilies.sans, color = colors.text)
     BasicTextField(
@@ -205,7 +226,7 @@ fun GhField(
         keyboardOptions = keyboard,
         decorationBox = { field ->
             Box {
-                if (value.isEmpty()) Text(placeholder, style = style.copy(color = colors.faint))
+                if (value.text.isEmpty()) Text(placeholder, style = style.copy(color = colors.faint))
                 field()
             }
         },

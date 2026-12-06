@@ -73,6 +73,7 @@ fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
     // The text being rewritten: the description, or a comment.
     var editing by remember { mutableStateOf<Editing?>(null) }
     val detail = state.detail
+    val people = remember(detail, state.people) { peopleOf(detail, state.people) }
     val pr = viewModel.kind == Kind.Pr
 
     LaunchedEffect(state.notice) {
@@ -107,7 +108,7 @@ fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
                     else -> LoadingSpinner(Modifier.align(Alignment.Center), color = colors.muted)
                 }
             }
-            if (detail != null && tab == 0) Composer(state.busy) { body, done -> viewModel.comment(body, done) }
+            if (detail != null && tab == 0) Composer(state.busy, people) { body, done -> viewModel.comment(body, done) }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
     }
@@ -119,7 +120,7 @@ fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
     }
     editing?.let { edit ->
         ModalBottomSheet(onDismissRequest = { editing = null }, containerColor = colors.canvas) {
-            EditSheet(edit, state.busy, onCancel = { editing = null }) { text ->
+            EditSheet(edit, state.busy, people, onCancel = { editing = null }) { text ->
                 val done: (Boolean) -> Unit = { ok -> if (ok) editing = null }
                 val comment = edit.comment
                 if (comment == null) viewModel.editBody(text, done) else viewModel.editComment(comment, text, done)
@@ -367,7 +368,7 @@ data class Editing(val comment: Long?, val text: String)
 
 /** The text to rewrite, in a field as tall as the sheet allows; Save sends it when it changed. */
 @Composable
-private fun EditSheet(edit: Editing, busy: Boolean, onCancel: () -> Unit, onSave: (String) -> Unit) {
+private fun EditSheet(edit: Editing, busy: Boolean, people: List<String>, onCancel: () -> Unit, onSave: (String) -> Unit) {
     var text by rememberSaveable(edit) { mutableStateOf(edit.text) }
     Column(
         Modifier.fillMaxWidth().imePadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
@@ -378,7 +379,7 @@ private fun EditSheet(edit: Editing, busy: Boolean, onCancel: () -> Unit, onSave
             style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold),
         )
         Box(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
-            GhField(text, { text = it }, "Markdown", minHeight = 160)
+            GhSuggestField(text, { text = it }, "Markdown", SuggestMode.Comment, emptyList(), people, minHeight = 160)
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
             Button(onClick = onCancel, variant = ButtonVariant.Ghost) { Text("Cancel") }
@@ -406,7 +407,7 @@ fun emojiOf(content: String): String = when (content) {
 
 /** The comment box under the conversation; [onSend] gets the text and clears the box when it worked. */
 @Composable
-private fun Composer(busy: Boolean, onSend: (String, (Boolean) -> Unit) -> Unit) {
+private fun Composer(busy: Boolean, people: List<String>, onSend: (String, (Boolean) -> Unit) -> Unit) {
     val colors = NeoTheme.colors
     var text by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxWidth().background(colors.canvas).navigationBarsPadding()) {
@@ -416,8 +417,8 @@ private fun Composer(busy: Boolean, onSend: (String, (Boolean) -> Unit) -> Unit)
             verticalAlignment = Alignment.Bottom,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Box(Modifier.weight(1f).heightIn(max = 160.dp)) {
-                GhField(text, { text = it }, "Comment")
+            Box(Modifier.weight(1f).heightIn(max = 210.dp)) {
+                GhSuggestField(text, { text = it }, "Comment", SuggestMode.Comment, emptyList(), people, above = true)
             }
             IconButton(
                 PhosphorIcons.Regular.PaperPlaneRight,

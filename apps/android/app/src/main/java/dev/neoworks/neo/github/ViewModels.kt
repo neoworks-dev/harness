@@ -40,6 +40,9 @@ data class ListState(
     val error: GithubException? = null,
     /** The repository's labels' colours by name (0xRRGGBB), once read. */
     val labelColors: Map<String, Long> = emptyMap(),
+    /** What the search suggests: the repository's labels and who can be assigned, once read. */
+    val labels: List<Label> = emptyList(),
+    val people: List<Person> = emptyList(),
 )
 
 class GithubListViewModel(
@@ -101,8 +104,9 @@ class GithubListViewModel(
                 if (!colorsAsked) {
                     runCatching { client.labels(cwd, repo) }.onSuccess { labels ->
                         colorsAsked = true
-                        _state.update { it.copy(labelColors = labels.associate { l -> l.name to l.rgb }) }
+                        _state.update { it.copy(labelColors = labels.associate { l -> l.name to l.rgb }, labels = labels) }
                     }
+                    runCatching { client.people(cwd, repo) }.onSuccess { people -> _state.update { it.copy(people = people) } }
                 }
             } catch (e: GithubException) {
                 _state.update { it.copy(items = it.items ?: emptyList(), loading = false, error = e) }
@@ -148,6 +152,8 @@ data class ItemState(
     val settingsLoading: Boolean = false,
     /** The repository's labels' colours by name (0xRRGGBB), once read. */
     val labelColors: Map<String, Long> = emptyMap(),
+    /** Who can be assigned, for `@` in a comment; once read. */
+    val people: List<Person> = emptyList(),
 )
 
 class GithubItemViewModel(
@@ -175,6 +181,9 @@ class GithubItemViewModel(
             runCatching { client.labels(cwd, repo()) }.onSuccess { labels ->
                 _state.update { it.copy(labelColors = labels.associate { l -> l.name to l.rgb }) }
             }
+        }
+        viewModelScope.launch {
+            runCatching { client.people(cwd, repo()) }.onSuccess { people -> _state.update { it.copy(people = people) } }
         }
     }
 
