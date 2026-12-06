@@ -172,6 +172,10 @@ fun ImageBox(
     // Loading: a desktop path is copied into the asset store first (assets/Assets.kt).
     val url by produceState<ImageUrl>(ImageUrl.Loading, src) { value = env.imageUrl(src)?.let { ImageUrl.Ready(it) } ?: ImageUrl.Missing }
     var zoomed by remember { mutableStateOf(false) }
+    val overlays = LocalOverlays.current
+    val zoom = { ready: String ->
+        if (overlays != null) overlays.open { ZoomedImage(ready, alt, overlays::close) } else zoomed = true
+    }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val sized = if (width != null && height != null && width > 0 && height > 0) {
             Modifier.fillMaxWidth().aspectRatio(width.toFloat() / height)
@@ -183,7 +187,7 @@ fun ImageBox(
             is ImageUrl.Ready -> SubcomposeAsyncImage(
                 model = state.url,
                 contentDescription = alt,
-                modifier = sized.clip(shape).clickable { zoomed = true },
+                modifier = sized.clip(shape).clickable { zoom(state.url) },
                 contentScale = ContentScale.Fit,
                 alignment = Alignment.CenterStart,
                 loading = { ImagePlaceholder(null) },

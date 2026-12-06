@@ -140,16 +140,22 @@ internal fun rememberShown(path: String?, lines: List<DiffLine>): List<Shown> {
 fun DiffBox(path: String?, lines: List<DiffLine>, modifier: Modifier = Modifier) {
     val colors = NeoTheme.colors
     var full by rememberSaveable { mutableStateOf(false) }
+    val overlays = LocalOverlays.current
+    val fetch = LocalRenderEnv.current.wholeDiff
+    // Over the screen, held by it: new replies scrolling this row away don't close what is read.
+    val openFull = {
+        if (overlays != null) overlays.open { DiffViewer(path, lines, fetch, overlays::close) } else full = true
+    }
     val shown = rememberShown(path, lines)
     val shape = RoundedCornerShape(12.dp)
     val flat = LocalFlatCode.current
     // Flat, a tap on the lines opens the viewer, as the header's button does on the framed one.
-    val frame = if (flat) Modifier.clickable { full = true } else Modifier.clip(shape).background(colors.surface).border(1.dp, colors.line, shape)
+    val frame = if (flat) Modifier.clickable { openFull() } else Modifier.clip(shape).background(colors.surface).border(1.dp, colors.line, shape)
     Column(modifier.fillMaxWidth().then(frame)) {
         // Flat, the step's line already names the file: the lines are the content.
         if (!flat) {
-            DiffHeader(path, lines, Modifier.clickable { full = true }) {
-                IconButton(PhosphorIcons.Regular.ArrowsOut, "Open full screen", { full = true }, size = ButtonSize.Small, iconSize = 14.dp)
+            DiffHeader(path, lines, Modifier.clickable { openFull() }) {
+                IconButton(PhosphorIcons.Regular.ArrowsOut, "Open full screen", { openFull() }, size = ButtonSize.Small, iconSize = 14.dp)
             }
             Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
         }
@@ -160,13 +166,13 @@ fun DiffBox(path: String?, lines: List<DiffLine>, modifier: Modifier = Modifier)
         if (lines.size > PREVIEW_LINES) {
             Text(
                 "Show all ${lines.size} lines",
-                Modifier.fillMaxWidth().clickable { full = true }.padding(horizontal = 12.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().clickable { openFull() }.padding(horizontal = 12.dp, vertical = 10.dp),
                 style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium),
                 color = colors.accent,
             )
         }
     }
-    if (full) DiffViewer(path, lines) { full = false }
+    if (full) DiffViewer(path, lines, fetch) { full = false }
 }
 
 @Composable
@@ -250,10 +256,14 @@ internal fun DiffRow(shown: Shown, digits: Int, wrap: Boolean, modifier: Modifie
  * fetch it (RenderEnv.wholeDiff), a button shows the whole file instead of the hunks.
  */
 @Composable
-private fun DiffViewer(path: String?, hunks: List<DiffLine>, onClose: () -> Unit) {
+private fun DiffViewer(
+    path: String?,
+    hunks: List<DiffLine>,
+    /** The whole file around the change, from the item that showed it; null where it can't be had. */
+    fetch: (suspend (String) -> List<DiffLine>?)?,
+    onClose: () -> Unit,
+) {
     val colors = NeoTheme.colors
-    val env = LocalRenderEnv.current
-    val fetch = env.wholeDiff
     var wrap by rememberSaveable { mutableStateOf(false) }
     var whole by rememberSaveable { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
