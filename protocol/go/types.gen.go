@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -329,6 +329,78 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "session.removed":
 		var v SessionRemovedMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.open":
+		var v TerminalOpenMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.info":
+		var v TerminalInfoMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.list":
+		var v TerminalListMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.list_result":
+		var v TerminalListResultMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.attach":
+		var v TerminalAttachMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.attached":
+		var v TerminalAttachedMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.detach":
+		var v TerminalDetachMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.input":
+		var v TerminalInputMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.resize":
+		var v TerminalResizeMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.close":
+		var v TerminalCloseMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.output":
+		var v TerminalOutputMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "terminal.exited":
+		var v TerminalExitedMessage
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -1356,6 +1428,266 @@ type Asset struct {
 	App *string `json:"app,omitempty"`
 	// Unix ms.
 	CreatedAt int64 `json:"createdAt"`
+}
+
+// TerminalOpenMessage: Client → daemon: opens a shell on the daemon's machine in a pseudo-terminal. Replied to with terminal.info; the terminal keeps running when the client goes away (attach to see it again) until terminal.close or its shell exits. bus.error bad_request when this daemon doesn't give terminals to this client.
+type TerminalOpenMessage struct {
+	ID      string       `json:"id"`
+	Payload TerminalOpen `json:"payload"`
+}
+
+func (TerminalOpenMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalOpenMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalOpenMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.open", plain(v)})
+}
+
+type TerminalOpen struct {
+	// Absolute directory to start in; the user's home when absent.
+	Cwd  *string `json:"cwd,omitempty"`
+	Cols int64   `json:"cols"`
+	Rows int64   `json:"rows"`
+}
+
+// TerminalInfoMessage: Daemon → client: reply to terminal.open.
+type TerminalInfoMessage struct {
+	ID      string   `json:"id"`
+	Payload Terminal `json:"payload"`
+}
+
+func (TerminalInfoMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalInfoMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalInfoMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.info", plain(v)})
+}
+
+// Terminal: A shell running in a pseudo-terminal on the daemon's machine.
+type Terminal struct {
+	// Its id, e.g. t_3f9a2c.
+	Terminal string `json:"terminal"`
+	// Where it started.
+	Cwd string `json:"cwd"`
+	// The program it runs, e.g. /usr/bin/fish.
+	Shell string `json:"shell"`
+	Cols  int64  `json:"cols"`
+	Rows  int64  `json:"rows"`
+	// Unix ms.
+	CreatedAt int64 `json:"createdAt"`
+}
+
+// TerminalListMessage: Client → daemon: the running terminals. Replied to with terminal.list_result.
+type TerminalListMessage struct {
+	ID string `json:"id"`
+}
+
+func (TerminalListMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalListMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalListMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.list", plain(v)})
+}
+
+// TerminalListResultMessage: Daemon → client: reply to terminal.list, oldest first.
+type TerminalListResultMessage struct {
+	ID      string             `json:"id"`
+	Payload TerminalListResult `json:"payload"`
+}
+
+func (TerminalListResultMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalListResultMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalListResultMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.list_result", plain(v)})
+}
+
+type TerminalListResult struct {
+	Terminals []Terminal `json:"terminals"`
+}
+
+// TerminalAttachMessage: Client → daemon: follow a terminal. Replied to with terminal.attached (what it printed so far), then terminal.output as it prints and terminal.exited when its shell ends. A connection's attachments end with it.
+type TerminalAttachMessage struct {
+	ID      string      `json:"id"`
+	Payload TerminalRef `json:"payload"`
+}
+
+func (TerminalAttachMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalAttachMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalAttachMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.attach", plain(v)})
+}
+
+type TerminalRef struct {
+	Terminal string `json:"terminal"`
+}
+
+// TerminalAttachedMessage: Daemon → client: reply to terminal.attach.
+type TerminalAttachedMessage struct {
+	ID      string           `json:"id"`
+	Payload TerminalAttached `json:"payload"`
+}
+
+func (TerminalAttachedMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalAttachedMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalAttachedMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.attached", plain(v)})
+}
+
+type TerminalAttached struct {
+	Terminal Terminal `json:"terminal"`
+	// Its latest output, base64 (a bounded tail, so it may start mid-sequence): feed it to an emulator before the live output.
+	Scrollback string `json:"scrollback"`
+}
+
+// TerminalDetachMessage: Client → daemon: stop following a terminal; it keeps running. Acked.
+type TerminalDetachMessage struct {
+	ID      string      `json:"id"`
+	Payload TerminalRef `json:"payload"`
+}
+
+func (TerminalDetachMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalDetachMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalDetachMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.detach", plain(v)})
+}
+
+// TerminalInputMessage: Client → daemon: what was typed, written to the terminal as is. Acked when id is set.
+type TerminalInputMessage struct {
+	ID      *string       `json:"id,omitempty"`
+	Payload TerminalInput `json:"payload"`
+}
+
+func (TerminalInputMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalInputMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalInputMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.input", plain(v)})
+}
+
+type TerminalInput struct {
+	Terminal string `json:"terminal"`
+	// Text and control characters (\r for Enter, \u0003 for Ctrl-C, escape sequences for keys).
+	Data string `json:"data"`
+}
+
+// TerminalResizeMessage: Client → daemon: the terminal's new size in cells. Acked when id is set.
+type TerminalResizeMessage struct {
+	ID      *string        `json:"id,omitempty"`
+	Payload TerminalResize `json:"payload"`
+}
+
+func (TerminalResizeMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalResizeMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalResizeMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.resize", plain(v)})
+}
+
+type TerminalResize struct {
+	Terminal string `json:"terminal"`
+	Cols     int64  `json:"cols"`
+	Rows     int64  `json:"rows"`
+}
+
+// TerminalCloseMessage: Client → daemon: ends a terminal (its shell is hung up on). Acked; attached clients get terminal.exited.
+type TerminalCloseMessage struct {
+	ID      string      `json:"id"`
+	Payload TerminalRef `json:"payload"`
+}
+
+func (TerminalCloseMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalCloseMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalCloseMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.close", plain(v)})
+}
+
+// TerminalOutputMessage: Daemon → attached clients: what the terminal printed.
+type TerminalOutputMessage struct {
+	Payload TerminalOutput `json:"payload"`
+}
+
+func (TerminalOutputMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalOutputMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalOutputMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.output", plain(v)})
+}
+
+type TerminalOutput struct {
+	Terminal string `json:"terminal"`
+	// Bytes, base64.
+	Data string `json:"data"`
+}
+
+// TerminalExitedMessage: Daemon → attached clients: the terminal ended (its shell exited, or it was closed). It is gone from terminal.list.
+type TerminalExitedMessage struct {
+	Payload TerminalExited `json:"payload"`
+}
+
+func (TerminalExitedMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v TerminalExitedMessage) MarshalJSON() ([]byte, error) {
+	type plain TerminalExitedMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"terminal.exited", plain(v)})
+}
+
+type TerminalExited struct {
+	Terminal string `json:"terminal"`
+	// The shell's exit code; absent when it was killed by a signal.
+	Code *int64 `json:"code,omitempty"`
 }
 
 // FileChangedMessage: Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client.

@@ -1,0 +1,15 @@
+{
+  "topic": "terminal.attached",
+  "id": "42",
+  "payload": {
+    "terminal": {
+      "terminal": "t_3f9a2c",
+      "cwd": "/home/user/site",
+      "shell": "/usr/bin/fish",
+      "cols": 80,
+      "rows": 24,
+      "createdAt": 1760565600000
+    },
+    "scrollback": "JCBscwpSRUFETUUubWQK"
+  }
+}

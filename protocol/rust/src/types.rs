@@ -68,6 +68,18 @@ pub enum Envelope {
     AppContextMessage(AppContextMessage),
     SessionChangedMessage(SessionChangedMessage),
     SessionRemovedMessage(SessionRemovedMessage),
+    TerminalOpenMessage(TerminalOpenMessage),
+    TerminalInfoMessage(TerminalInfoMessage),
+    TerminalListMessage(TerminalListMessage),
+    TerminalListResultMessage(TerminalListResultMessage),
+    TerminalAttachMessage(TerminalAttachMessage),
+    TerminalAttachedMessage(TerminalAttachedMessage),
+    TerminalDetachMessage(TerminalDetachMessage),
+    TerminalInputMessage(TerminalInputMessage),
+    TerminalResizeMessage(TerminalResizeMessage),
+    TerminalCloseMessage(TerminalCloseMessage),
+    TerminalOutputMessage(TerminalOutputMessage),
+    TerminalExitedMessage(TerminalExitedMessage),
     /// A variant this version doesn't know; re-serializes unchanged.
     Unknown(serde_json::Value),
 }
@@ -262,6 +274,54 @@ impl Serialize for Envelope {
                 "session.removed",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
+            Envelope::TerminalOpenMessage(v) => (
+                "terminal.open",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::TerminalInfoMessage(v) => (
+                "terminal.info",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::TerminalListMessage(v) => (
+                "terminal.list",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::TerminalListResultMessage(v) => (
+                "terminal.list_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::TerminalAttachMessage(v) => (
+                "terminal.attach",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::TerminalAttachedMessage(v) => (
+                "terminal.attached",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::TerminalDetachMessage(v) => (
+                "terminal.detach",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::TerminalInputMessage(v) => (
+                "terminal.input",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::TerminalResizeMessage(v) => (
+                "terminal.resize",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::TerminalCloseMessage(v) => (
+                "terminal.close",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::TerminalOutputMessage(v) => (
+                "terminal.output",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::TerminalExitedMessage(v) => (
+                "terminal.exited",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
             Envelope::Unknown(v) => return v.serialize(serializer),
         };
         with_tag("topic", tag, value).serialize(serializer)
@@ -416,6 +476,42 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "session.removed" => serde_json::from_value(value)
                 .map(Envelope::SessionRemovedMessage)
+                .map_err(D::Error::custom),
+            "terminal.open" => serde_json::from_value(value)
+                .map(Envelope::TerminalOpenMessage)
+                .map_err(D::Error::custom),
+            "terminal.info" => serde_json::from_value(value)
+                .map(Envelope::TerminalInfoMessage)
+                .map_err(D::Error::custom),
+            "terminal.list" => serde_json::from_value(value)
+                .map(Envelope::TerminalListMessage)
+                .map_err(D::Error::custom),
+            "terminal.list_result" => serde_json::from_value(value)
+                .map(Envelope::TerminalListResultMessage)
+                .map_err(D::Error::custom),
+            "terminal.attach" => serde_json::from_value(value)
+                .map(Envelope::TerminalAttachMessage)
+                .map_err(D::Error::custom),
+            "terminal.attached" => serde_json::from_value(value)
+                .map(Envelope::TerminalAttachedMessage)
+                .map_err(D::Error::custom),
+            "terminal.detach" => serde_json::from_value(value)
+                .map(Envelope::TerminalDetachMessage)
+                .map_err(D::Error::custom),
+            "terminal.input" => serde_json::from_value(value)
+                .map(Envelope::TerminalInputMessage)
+                .map_err(D::Error::custom),
+            "terminal.resize" => serde_json::from_value(value)
+                .map(Envelope::TerminalResizeMessage)
+                .map_err(D::Error::custom),
+            "terminal.close" => serde_json::from_value(value)
+                .map(Envelope::TerminalCloseMessage)
+                .map_err(D::Error::custom),
+            "terminal.output" => serde_json::from_value(value)
+                .map(Envelope::TerminalOutputMessage)
+                .map_err(D::Error::custom),
+            "terminal.exited" => serde_json::from_value(value)
+                .map(Envelope::TerminalExitedMessage)
                 .map_err(D::Error::custom),
             _ => Ok(Envelope::Unknown(value)),
         }
@@ -701,6 +797,78 @@ impl From<SessionChangedMessage> for Envelope {
 impl From<SessionRemovedMessage> for Envelope {
     fn from(v: SessionRemovedMessage) -> Self {
         Envelope::SessionRemovedMessage(v)
+    }
+}
+
+impl From<TerminalOpenMessage> for Envelope {
+    fn from(v: TerminalOpenMessage) -> Self {
+        Envelope::TerminalOpenMessage(v)
+    }
+}
+
+impl From<TerminalInfoMessage> for Envelope {
+    fn from(v: TerminalInfoMessage) -> Self {
+        Envelope::TerminalInfoMessage(v)
+    }
+}
+
+impl From<TerminalListMessage> for Envelope {
+    fn from(v: TerminalListMessage) -> Self {
+        Envelope::TerminalListMessage(v)
+    }
+}
+
+impl From<TerminalListResultMessage> for Envelope {
+    fn from(v: TerminalListResultMessage) -> Self {
+        Envelope::TerminalListResultMessage(v)
+    }
+}
+
+impl From<TerminalAttachMessage> for Envelope {
+    fn from(v: TerminalAttachMessage) -> Self {
+        Envelope::TerminalAttachMessage(v)
+    }
+}
+
+impl From<TerminalAttachedMessage> for Envelope {
+    fn from(v: TerminalAttachedMessage) -> Self {
+        Envelope::TerminalAttachedMessage(v)
+    }
+}
+
+impl From<TerminalDetachMessage> for Envelope {
+    fn from(v: TerminalDetachMessage) -> Self {
+        Envelope::TerminalDetachMessage(v)
+    }
+}
+
+impl From<TerminalInputMessage> for Envelope {
+    fn from(v: TerminalInputMessage) -> Self {
+        Envelope::TerminalInputMessage(v)
+    }
+}
+
+impl From<TerminalResizeMessage> for Envelope {
+    fn from(v: TerminalResizeMessage) -> Self {
+        Envelope::TerminalResizeMessage(v)
+    }
+}
+
+impl From<TerminalCloseMessage> for Envelope {
+    fn from(v: TerminalCloseMessage) -> Self {
+        Envelope::TerminalCloseMessage(v)
+    }
+}
+
+impl From<TerminalOutputMessage> for Envelope {
+    fn from(v: TerminalOutputMessage) -> Self {
+        Envelope::TerminalOutputMessage(v)
+    }
+}
+
+impl From<TerminalExitedMessage> for Envelope {
+    fn from(v: TerminalExitedMessage) -> Self {
+        Envelope::TerminalExitedMessage(v)
     }
 }
 
@@ -1569,6 +1737,210 @@ pub struct Asset {
     /// Unix ms.
     #[serde(rename = "createdAt")]
     pub created_at: i64,
+}
+
+/// Client → daemon: opens a shell on the daemon's machine in a pseudo-terminal. Replied to with terminal.info; the terminal keeps running when the client goes away (attach to see it again) until terminal.close or its shell exits. bus.error bad_request when this daemon doesn't give terminals to this client.
+/// Tagged `topic: "terminal.open"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalOpenMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: TerminalOpen,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalOpen {
+    /// Absolute directory to start in; the user's home when absent.
+    #[serde(rename = "cwd", default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    #[serde(rename = "cols")]
+    pub cols: i64,
+    #[serde(rename = "rows")]
+    pub rows: i64,
+}
+
+/// Daemon → client: reply to terminal.open.
+/// Tagged `topic: "terminal.info"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalInfoMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: Terminal,
+}
+
+/// A shell running in a pseudo-terminal on the daemon's machine.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Terminal {
+    /// Its id, e.g. t_3f9a2c.
+    #[serde(rename = "terminal")]
+    pub terminal: String,
+    /// Where it started.
+    #[serde(rename = "cwd")]
+    pub cwd: String,
+    /// The program it runs, e.g. /usr/bin/fish.
+    #[serde(rename = "shell")]
+    pub shell: String,
+    #[serde(rename = "cols")]
+    pub cols: i64,
+    #[serde(rename = "rows")]
+    pub rows: i64,
+    /// Unix ms.
+    #[serde(rename = "createdAt")]
+    pub created_at: i64,
+}
+
+/// Client → daemon: the running terminals. Replied to with terminal.list_result.
+/// Tagged `topic: "terminal.list"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalListMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+}
+
+/// Daemon → client: reply to terminal.list, oldest first.
+/// Tagged `topic: "terminal.list_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalListResultMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: TerminalListResult,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalListResult {
+    #[serde(rename = "terminals")]
+    pub terminals: Vec<Terminal>,
+}
+
+/// Client → daemon: follow a terminal. Replied to with terminal.attached (what it printed so far), then terminal.output as it prints and terminal.exited when its shell ends. A connection's attachments end with it.
+/// Tagged `topic: "terminal.attach"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalAttachMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: TerminalRef,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalRef {
+    #[serde(rename = "terminal")]
+    pub terminal: String,
+}
+
+/// Daemon → client: reply to terminal.attach.
+/// Tagged `topic: "terminal.attached"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalAttachedMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: TerminalAttached,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalAttached {
+    #[serde(rename = "terminal")]
+    pub terminal: Terminal,
+    /// Its latest output, base64 (a bounded tail, so it may start mid-sequence): feed it to an emulator before the live output.
+    #[serde(rename = "scrollback")]
+    pub scrollback: String,
+}
+
+/// Client → daemon: stop following a terminal; it keeps running. Acked.
+/// Tagged `topic: "terminal.detach"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalDetachMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: TerminalRef,
+}
+
+/// Client → daemon: what was typed, written to the terminal as is. Acked when id is set.
+/// Tagged `topic: "terminal.input"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalInputMessage {
+    #[serde(rename = "id", default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(rename = "payload")]
+    pub payload: TerminalInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalInput {
+    #[serde(rename = "terminal")]
+    pub terminal: String,
+    /// Text and control characters (\r for Enter, \u0003 for Ctrl-C, escape sequences for keys).
+    #[serde(rename = "data")]
+    pub data: String,
+}
+
+/// Client → daemon: the terminal's new size in cells. Acked when id is set.
+/// Tagged `topic: "terminal.resize"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalResizeMessage {
+    #[serde(rename = "id", default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(rename = "payload")]
+    pub payload: TerminalResize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalResize {
+    #[serde(rename = "terminal")]
+    pub terminal: String,
+    #[serde(rename = "cols")]
+    pub cols: i64,
+    #[serde(rename = "rows")]
+    pub rows: i64,
+}
+
+/// Client → daemon: ends a terminal (its shell is hung up on). Acked; attached clients get terminal.exited.
+/// Tagged `topic: "terminal.close"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalCloseMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: TerminalRef,
+}
+
+/// Daemon → attached clients: what the terminal printed.
+/// Tagged `topic: "terminal.output"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalOutputMessage {
+    #[serde(rename = "payload")]
+    pub payload: TerminalOutput,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalOutput {
+    #[serde(rename = "terminal")]
+    pub terminal: String,
+    /// Bytes, base64.
+    #[serde(rename = "data")]
+    pub data: String,
+}
+
+/// Daemon → attached clients: the terminal ended (its shell exited, or it was closed). It is gone from terminal.list.
+/// Tagged `topic: "terminal.exited"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalExitedMessage {
+    #[serde(rename = "payload")]
+    pub payload: TerminalExited,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TerminalExited {
+    #[serde(rename = "terminal")]
+    pub terminal: String,
+    /// The shell's exit code; absent when it was killed by a signal.
+    #[serde(rename = "code", default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<i64>,
 }
 
 /// Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client.

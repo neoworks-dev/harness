@@ -12,6 +12,8 @@ export interface RemoteListen {
   hostname: string;
   port: number;
   token: string;
+  /** Whether paired devices may open shells here (terminal.*): on unless false. config.json `remote.terminals`. */
+  terminals?: boolean;
 }
 
 /** Whether an IPv4 address is in Tailscale's range, 100.64.0.0/10 (CGNAT). */
@@ -65,18 +67,27 @@ export function pairingUri(url: string, token: string): string {
 }
 
 /**
- * config.json's `remote`: `"tailscale"`, `"off"`, or `{ "listen": "tailscale", "port": 7710 }`.
- * The daemon is started by whichever client finds it down, so its environment is not a place
- * a setting stays; config.json is. NEO_REMOTE / NEO_REMOTE_PORT override it.
+ * config.json's `remote`: `"tailscale"`, `"off"`, or
+ * `{ "listen": "tailscale", "port": 7710, "terminals": false }` (terminals: whether paired
+ * devices may open shells; on unless false). The daemon is started by whichever client finds it
+ * down, so its environment is not a place a setting stays; config.json is. NEO_REMOTE /
+ * NEO_REMOTE_PORT override it.
  */
-export function remoteSetting(config: unknown): { mode?: string; port?: string } {
+export function remoteSetting(config: unknown): {
+  mode?: string;
+  port?: string;
+  terminals?: boolean;
+} {
   if (typeof config !== "object" || config === null || !("remote" in config)) return {};
   const remote = config.remote;
   if (typeof remote === "string") return { mode: remote };
   if (typeof remote === "object" && remote !== null) {
-    const setting: { mode?: string; port?: string } = {};
+    const setting: { mode?: string; port?: string; terminals?: boolean } = {};
     if ("listen" in remote && typeof remote.listen === "string") setting.mode = remote.listen;
     if ("port" in remote && typeof remote.port === "number") setting.port = String(remote.port);
+    if ("terminals" in remote && typeof remote.terminals === "boolean") {
+      setting.terminals = remote.terminals;
+    }
     return setting;
   }
   return { mode: String(remote) };
@@ -103,5 +114,5 @@ export function remoteFromEnv(
   if (!Number.isInteger(port) || port <= 0 || port > 65535) {
     return { error: `bad remote port ${given}` };
   }
-  return { hostname, port, token: remoteToken(tokenPath) };
+  return { hostname, port, token: remoteToken(tokenPath), terminals: setting.terminals !== false };
 }

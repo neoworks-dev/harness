@@ -114,12 +114,12 @@ function preflight(origin: string | null): Response {
   );
 }
 
-function websocketHandler(hub: Hub): WebSocketHandler<SocketData> {
+function websocketHandler(hub: Hub, remote = false): WebSocketHandler<SocketData> {
   return {
     data: {} as SocketData,
     maxPayloadLength: 16 * 1024 * 1024,
     open(ws: ServerWebSocket<SocketData>) {
-      ws.data.handle = hub.connect({ send: (frame) => ws.send(frame) });
+      ws.data.handle = hub.connect({ send: (frame) => ws.send(frame) }, { remote });
     },
     message(ws, message) {
       ws.data.handle?.receive(typeof message === "string" ? message : message.toString());
@@ -189,7 +189,7 @@ function startRemote(
       }
       return new Response("not found", { status: 404 });
     },
-    websocket: websocketHandler(hub),
+    websocket: websocketHandler(hub, true),
   });
 }
 

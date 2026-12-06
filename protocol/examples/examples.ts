@@ -1,9 +1,17 @@
 // Example bus frames. Typed against the generated TS types (so tsc checks them), written to
 // protocol/examples/*.json by `task codegen`, and decoded/re-encoded by the Go round-trip test.
 // Add one whenever a schema gains a type or field.
-import type { Envelope } from "../gen/types.ts";
+import type { Envelope, Terminal } from "../gen/types.ts";
 
 const session = "s_7k2m9q4x1c";
+const terminal: Terminal = {
+  terminal: "t_3f9a2c",
+  cwd: "/home/user/site",
+  shell: "/usr/bin/fish",
+  cols: 80,
+  rows: 24,
+  createdAt: 1760565600000,
+};
 
 export const examples: Record<string, Envelope> = {
   "bus-hello": { topic: "bus.hello", payload: { protocol: 1, client: "cli" } },
@@ -826,4 +834,34 @@ export const examples: Record<string, Envelope> = {
       },
     },
   },
+  "terminal-open": {
+    topic: "terminal.open",
+    id: "40",
+    payload: { cwd: "/home/user/site", cols: 80, rows: 24 },
+  },
+  "terminal-info": { topic: "terminal.info", id: "40", payload: terminal },
+  "terminal-list": { topic: "terminal.list", id: "41" },
+  "terminal-list-result": {
+    topic: "terminal.list_result",
+    id: "41",
+    payload: { terminals: [terminal] },
+  },
+  "terminal-attach": { topic: "terminal.attach", id: "42", payload: { terminal: "t_3f9a2c" } },
+  "terminal-attached": {
+    topic: "terminal.attached",
+    id: "42",
+    payload: { terminal, scrollback: "JCBscwpSRUFETUUubWQK" },
+  },
+  "terminal-detach": { topic: "terminal.detach", id: "43", payload: { terminal: "t_3f9a2c" } },
+  "terminal-input": { topic: "terminal.input", payload: { terminal: "t_3f9a2c", data: "ls\r" } },
+  "terminal-resize": {
+    topic: "terminal.resize",
+    payload: { terminal: "t_3f9a2c", cols: 48, rows: 30 },
+  },
+  "terminal-close": { topic: "terminal.close", id: "44", payload: { terminal: "t_3f9a2c" } },
+  "terminal-output": {
+    topic: "terminal.output",
+    payload: { terminal: "t_3f9a2c", data: "UkVBRE1FLm1kCg==" },
+  },
+  "terminal-exited": { topic: "terminal.exited", payload: { terminal: "t_3f9a2c", code: 0 } },
 };

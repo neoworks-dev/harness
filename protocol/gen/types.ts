@@ -47,7 +47,19 @@ export type Envelope =
   | FileChangedMessage
   | AppContextMessage
   | SessionChangedMessage
-  | SessionRemovedMessage;
+  | SessionRemovedMessage
+  | TerminalOpenMessage
+  | TerminalInfoMessage
+  | TerminalListMessage
+  | TerminalListResultMessage
+  | TerminalAttachMessage
+  | TerminalAttachedMessage
+  | TerminalDetachMessage
+  | TerminalInputMessage
+  | TerminalResizeMessage
+  | TerminalCloseMessage
+  | TerminalOutputMessage
+  | TerminalExitedMessage;
 
 export type EnvelopeTag = Envelope["topic"];
 
@@ -598,6 +610,146 @@ export interface Asset {
   app?: string;
   /** Unix ms. */
   createdAt: number;
+}
+
+/** Client → daemon: opens a shell on the daemon's machine in a pseudo-terminal. Replied to with terminal.info; the terminal keeps running when the client goes away (attach to see it again) until terminal.close or its shell exits. bus.error bad_request when this daemon doesn't give terminals to this client. */
+export interface TerminalOpenMessage {
+  topic: "terminal.open";
+  id: string;
+  payload: TerminalOpen;
+}
+
+export interface TerminalOpen {
+  /** Absolute directory to start in; the user's home when absent. */
+  cwd?: string;
+  cols: number;
+  rows: number;
+}
+
+/** Daemon → client: reply to terminal.open. */
+export interface TerminalInfoMessage {
+  topic: "terminal.info";
+  id: string;
+  payload: Terminal;
+}
+
+/** A shell running in a pseudo-terminal on the daemon's machine. */
+export interface Terminal {
+  /** Its id, e.g. t_3f9a2c. */
+  terminal: string;
+  /** Where it started. */
+  cwd: string;
+  /** The program it runs, e.g. /usr/bin/fish. */
+  shell: string;
+  cols: number;
+  rows: number;
+  /** Unix ms. */
+  createdAt: number;
+}
+
+/** Client → daemon: the running terminals. Replied to with terminal.list_result. */
+export interface TerminalListMessage {
+  topic: "terminal.list";
+  id: string;
+}
+
+/** Daemon → client: reply to terminal.list, oldest first. */
+export interface TerminalListResultMessage {
+  topic: "terminal.list_result";
+  id: string;
+  payload: TerminalListResult;
+}
+
+export interface TerminalListResult {
+  terminals: Terminal[];
+}
+
+/** Client → daemon: follow a terminal. Replied to with terminal.attached (what it printed so far), then terminal.output as it prints and terminal.exited when its shell ends. A connection's attachments end with it. */
+export interface TerminalAttachMessage {
+  topic: "terminal.attach";
+  id: string;
+  payload: TerminalRef;
+}
+
+export interface TerminalRef {
+  terminal: string;
+}
+
+/** Daemon → client: reply to terminal.attach. */
+export interface TerminalAttachedMessage {
+  topic: "terminal.attached";
+  id: string;
+  payload: TerminalAttached;
+}
+
+export interface TerminalAttached {
+  terminal: Terminal;
+  /** Its latest output, base64 (a bounded tail, so it may start mid-sequence): feed it to an emulator before the live output. */
+  scrollback: string;
+}
+
+/** Client → daemon: stop following a terminal; it keeps running. Acked. */
+export interface TerminalDetachMessage {
+  topic: "terminal.detach";
+  id: string;
+  payload: TerminalRef;
+}
+
+/** Client → daemon: what was typed, written to the terminal as is. Acked when id is set. */
+export interface TerminalInputMessage {
+  topic: "terminal.input";
+  id?: string;
+  payload: TerminalInput;
+}
+
+export interface TerminalInput {
+  terminal: string;
+  /** Text and control characters (\r for Enter, \u0003 for Ctrl-C, escape sequences for keys). */
+  data: string;
+}
+
+/** Client → daemon: the terminal's new size in cells. Acked when id is set. */
+export interface TerminalResizeMessage {
+  topic: "terminal.resize";
+  id?: string;
+  payload: TerminalResize;
+}
+
+export interface TerminalResize {
+  terminal: string;
+  cols: number;
+  rows: number;
+}
+
+/** Client → daemon: ends a terminal (its shell is hung up on). Acked; attached clients get terminal.exited. */
+export interface TerminalCloseMessage {
+  topic: "terminal.close";
+  id: string;
+  payload: TerminalRef;
+}
+
+/** Daemon → attached clients: what the terminal printed. */
+export interface TerminalOutputMessage {
+  topic: "terminal.output";
+  payload: TerminalOutput;
+}
+
+export interface TerminalOutput {
+  terminal: string;
+  /** Bytes, base64. */
+  data: string;
+}
+
+/** Daemon → attached clients: the terminal ended (its shell exited, or it was closed). It is gone from terminal.list. */
+export interface TerminalExitedMessage {
+  topic: "terminal.exited";
+  payload: TerminalExited;
+}
+
+export interface TerminalExited {
+  terminal: string;
+  /** The shell's exit code; absent when it was killed by a signal. */
+  code?: number;
 }
 
 /** Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client. */

@@ -1,0 +1,5 @@
+{
+  "topic": "terminal.open",
+  "id": "40",
+  "payload": { "cwd": "/home/user/site", "cols": 80, "rows": 24 }
+}

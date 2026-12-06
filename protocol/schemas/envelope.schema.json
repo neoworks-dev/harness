@@ -147,6 +147,42 @@
         },
         {
           "$ref": "#/$defs/SessionRemovedMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalOpenMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalInfoMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalListMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalListResultMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalAttachMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalAttachedMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalDetachMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalInputMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalResizeMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalCloseMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalOutputMessage"
+        },
+        {
+          "$ref": "#/$defs/TerminalExitedMessage"
         }
       ],
       "discriminator": {
@@ -1448,6 +1484,349 @@
         }
       },
       "required": ["handle", "path", "name", "mime", "size", "createdAt"],
+      "additionalProperties": false
+    },
+    "TerminalOpenMessage": {
+      "description": "Client → daemon: opens a shell on the daemon's machine in a pseudo-terminal. Replied to with terminal.info; the terminal keeps running when the client goes away (attach to see it again) until terminal.close or its shell exits. bus.error bad_request when this daemon doesn't give terminals to this client.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.open"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TerminalOpen"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "TerminalOpen": {
+      "type": "object",
+      "properties": {
+        "cwd": {
+          "type": "string",
+          "description": "Absolute directory to start in; the user's home when absent."
+        },
+        "cols": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": ["cols", "rows"],
+      "additionalProperties": false
+    },
+    "TerminalInfoMessage": {
+      "description": "Daemon → client: reply to terminal.open.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.info"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/Terminal"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "Terminal": {
+      "type": "object",
+      "description": "A shell running in a pseudo-terminal on the daemon's machine.",
+      "properties": {
+        "terminal": {
+          "type": "string",
+          "description": "Its id, e.g. t_3f9a2c."
+        },
+        "cwd": {
+          "type": "string",
+          "description": "Where it started."
+        },
+        "shell": {
+          "type": "string",
+          "description": "The program it runs, e.g. /usr/bin/fish."
+        },
+        "cols": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "createdAt": {
+          "type": "integer",
+          "description": "Unix ms."
+        }
+      },
+      "required": ["terminal", "cwd", "shell", "cols", "rows", "createdAt"],
+      "additionalProperties": false
+    },
+    "TerminalListMessage": {
+      "description": "Client → daemon: the running terminals. Replied to with terminal.list_result.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.list"
+        },
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": ["topic", "id"],
+      "additionalProperties": false
+    },
+    "TerminalListResultMessage": {
+      "description": "Daemon → client: reply to terminal.list, oldest first.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.list_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TerminalListResult"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "TerminalListResult": {
+      "type": "object",
+      "properties": {
+        "terminals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Terminal"
+          }
+        }
+      },
+      "required": ["terminals"],
+      "additionalProperties": false
+    },
+    "TerminalAttachMessage": {
+      "description": "Client → daemon: follow a terminal. Replied to with terminal.attached (what it printed so far), then terminal.output as it prints and terminal.exited when its shell ends. A connection's attachments end with it.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.attach"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TerminalRef"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "TerminalRef": {
+      "type": "object",
+      "properties": {
+        "terminal": {
+          "type": "string"
+        }
+      },
+      "required": ["terminal"],
+      "additionalProperties": false
+    },
+    "TerminalAttachedMessage": {
+      "description": "Daemon → client: reply to terminal.attach.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.attached"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TerminalAttached"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "TerminalAttached": {
+      "type": "object",
+      "properties": {
+        "terminal": {
+          "$ref": "#/$defs/Terminal"
+        },
+        "scrollback": {
+          "type": "string",
+          "description": "Its latest output, base64 (a bounded tail, so it may start mid-sequence): feed it to an emulator before the live output."
+        }
+      },
+      "required": ["terminal", "scrollback"],
+      "additionalProperties": false
+    },
+    "TerminalDetachMessage": {
+      "description": "Client → daemon: stop following a terminal; it keeps running. Acked.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.detach"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TerminalRef"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "TerminalInputMessage": {
+      "description": "Client → daemon: what was typed, written to the terminal as is. Acked when id is set.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.input"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TerminalInput"
+        }
+      },
+      "required": ["topic", "payload"],
+      "additionalProperties": false
+    },
+    "TerminalInput": {
+      "type": "object",
+      "properties": {
+        "terminal": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string",
+          "description": "Text and control characters (\\r for Enter, \\u0003 for Ctrl-C, escape sequences for keys)."
+        }
+      },
+      "required": ["terminal", "data"],
+      "additionalProperties": false
+    },
+    "TerminalResizeMessage": {
+      "description": "Client → daemon: the terminal's new size in cells. Acked when id is set.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.resize"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TerminalResize"
+        }
+      },
+      "required": ["topic", "payload"],
+      "additionalProperties": false
+    },
+    "TerminalResize": {
+      "type": "object",
+      "properties": {
+        "terminal": {
+          "type": "string"
+        },
+        "cols": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": ["terminal", "cols", "rows"],
+      "additionalProperties": false
+    },
+    "TerminalCloseMessage": {
+      "description": "Client → daemon: ends a terminal (its shell is hung up on). Acked; attached clients get terminal.exited.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.close"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/TerminalRef"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "TerminalOutputMessage": {
+      "description": "Daemon → attached clients: what the terminal printed.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.output"
+        },
+        "payload": {
+          "$ref": "#/$defs/TerminalOutput"
+        }
+      },
+      "required": ["topic", "payload"],
+      "additionalProperties": false
+    },
+    "TerminalOutput": {
+      "type": "object",
+      "properties": {
+        "terminal": {
+          "type": "string"
+        },
+        "data": {
+          "type": "string",
+          "description": "Bytes, base64."
+        }
+      },
+      "required": ["terminal", "data"],
+      "additionalProperties": false
+    },
+    "TerminalExitedMessage": {
+      "description": "Daemon → attached clients: the terminal ended (its shell exited, or it was closed). It is gone from terminal.list.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "terminal.exited"
+        },
+        "payload": {
+          "$ref": "#/$defs/TerminalExited"
+        }
+      },
+      "required": ["topic", "payload"],
+      "additionalProperties": false
+    },
+    "TerminalExited": {
+      "type": "object",
+      "properties": {
+        "terminal": {
+          "type": "string"
+        },
+        "code": {
+          "type": "integer",
+          "description": "The shell's exit code; absent when it was killed by a signal."
+        }
+      },
+      "required": ["terminal"],
       "additionalProperties": false
     },
     "FileChangedMessage": {

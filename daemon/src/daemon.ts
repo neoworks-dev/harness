@@ -56,6 +56,7 @@ import { SessionManager } from "./sessions.ts";
 import { createTranscriber } from "./speech.ts";
 import { SessionStore } from "./store.ts";
 import type { ShowDontTellSetting } from "./told.ts";
+import { Terminals } from "./terminals.ts";
 import { Titles } from "./titles.ts";
 
 import { VERSION } from "./version.ts";
@@ -530,6 +531,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     authPaths: [authPath, piAuthPath],
     ...(agent.name === "neo" ? { own: agent.name } : {}),
   });
+  const terminals = new Terminals({ home: options.defaultCwd });
   const hub = new Hub(
     store,
     sessions,
@@ -555,6 +557,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       },
       settings: (session, known) => commands.settings(session, known),
       harnesses: () => harnesses.list(),
+      terminals,
+      remoteTerminals: options.remote?.terminals !== false,
     },
   );
   // The agent's write/edit results carry diffs; each one means a file changed on disk.
@@ -620,6 +624,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     mcp: { servers: stdioServers, reload: reloadMcp },
     async stop(timeoutMs = 2000) {
       await started.stop();
+      terminals.closeAll();
       await sessions.shutdown(timeoutMs);
       await delegate.shutdown(timeoutMs);
       asker.dropAll();

@@ -18,6 +18,7 @@ import type { AssetStore } from "./assets.ts";
 import type { Logger } from "./log.ts";
 import { NotFoundError, type SessionManager } from "./sessions.ts";
 import type { SessionStore } from "./store.ts";
+import type { Terminals } from "./terminals.ts";
 import type { ConnectorRegistry } from "./gateway/registry.ts";
 import { parseViewKey, type ViewManager, viewKey } from "./view/views.ts";
 import { BadRequestError, type FocusManager } from "./focus.ts";
@@ -63,6 +64,10 @@ export interface HubParts {
   settings?: (session: string, known?: boolean) => Promise<HarnessSettings[]>;
   /** The agents a session can run on, for the user to pick from (harnesses.list). */
   harnesses?: () => HarnessInfo[];
+  /** Shells clients open and drive (terminal.*). */
+  terminals?: Terminals;
+  /** Whether clients on the remote listener may use them too (config.json remote.terminals). */
+  remoteTerminals?: boolean;
 }
 
 /** What a command can do with the client that ran it. */
@@ -87,6 +92,10 @@ export interface Client {
   name?: string;
   subscriptions: Set<string>;
   views: Set<string>;
+  /** Came in on the remote listener (another device). */
+  remote: boolean;
+  /** The terminals it is attached to. */
+  terminals: Set<string>;
 }
 
 interface PendingSecret {
@@ -180,10 +189,33 @@ export class Hub {
       this.sessionChanged(record.session);
     });
     sessions.onStateChange((id) => this.sessionChanged(id));
+    parts.terminals?.onOutput((terminal, bytes) => {
+      const data = Buffer.from(bytes).toString("base64");
+      for (const client of this.clients) {
+        if (client.terminals.has(terminal)) {
+          this.send(client, { topic: "terminal.output", payload: { terminal, data } });
+        }
+      }
+    });
+    parts.terminals?.onExit((terminal, code) => {
+      const payload: Extract<Envelope, { topic: "terminal.exited" }>["payload"] = { terminal };
+      if (code !== undefined) payload.code = code;
+      for (const client of this.clients) {
+        if (client.terminals.delete(terminal)) {
+          this.send(client, { topic: "terminal.exited", payload });
+        }
+      }
+    });
   }
 
-  connect(transport: Transport): ClientHandle {
-    const client: Client = { transport, subscriptions: new Set(), views: new Set() };
+  connect(transport: Transport, options: { remote?: boolean } = {}): ClientHandle {
+    const client: Client = {
+      transport,
+      subscriptions: new Set(),
+      views: new Set(),
+      remote: options.remote === true,
+      terminals: new Set(),
+    };
     this.clients.add(client);
     return {
       receive: (frame) => this.receive(client, frame),
@@ -714,6 +746,54 @@ export class Hub {
       case "file.changed":
         this.fileChanged({ ...msg.payload, app: msg.payload.app ?? client.name }, client);
         return;
+      case "terminal.open":
+        this.send(client, {
+          topic: "terminal.info",
+          id: msg.id,
+          payload: this.terminalsFor(client).open(msg.payload),
+        });
+        return;
+      case "terminal.list":
+        this.send(client, {
+          topic: "terminal.list_result",
+          id: msg.id,
+          payload: { terminals: this.terminalsFor(client).list() },
+        });
+        return;
+      case "terminal.attach": {
+        const { terminal, scrollback } = this.terminalsFor(client).attach(msg.payload.terminal);
+        // Synchronous: no output can fall between the scrollback and the live stream.
+        client.terminals.add(terminal.terminal);
+        this.send(client, {
+          topic: "terminal.attached",
+          id: msg.id,
+          payload: { terminal, scrollback: Buffer.from(scrollback).toString("base64") },
+        });
+        return;
+      }
+      case "terminal.detach":
+        client.terminals.delete(msg.payload.terminal);
+        this.send(client, { topic: "bus.ack", id: msg.id });
+        return;
+      case "terminal.input":
+        this.terminalsFor(client).write(msg.payload.terminal, msg.payload.data);
+        if (msg.id !== undefined) this.send(client, { topic: "bus.ack", id: msg.id });
+        return;
+      case "terminal.resize": {
+        const { terminal, cols, rows } = msg.payload;
+        this.terminalsFor(client).resize(terminal, cols, rows);
+        if (msg.id !== undefined) this.send(client, { topic: "bus.ack", id: msg.id });
+        return;
+      }
+      case "terminal.close":
+        this.terminalsFor(client).close(msg.payload.terminal);
+        this.send(client, { topic: "bus.ack", id: msg.id });
+        return;
+      case "terminal.info":
+      case "terminal.list_result":
+      case "terminal.attached":
+      case "terminal.output":
+      case "terminal.exited":
       case "asset.info":
       case "bus.welcome":
       case "bus.ack":
@@ -741,6 +821,18 @@ export class Hub {
         );
         return;
     }
+  }
+
+  /** The terminals, when this client may use them. */
+  private terminalsFor(client: Client): Terminals {
+    const { terminals } = this.parts;
+    if (!terminals) throw new BadRequestError("this daemon has no terminals");
+    if (client.remote && this.parts.remoteTerminals === false) {
+      throw new BadRequestError(
+        "terminals are off for other devices (config.json remote.terminals)",
+      );
+    }
+    return terminals;
   }
 
   private requireAssets(): AssetStore {
