@@ -572,12 +572,12 @@ async function prompt(params: {
     // the cost) come at once, but the prompt stays open until the subagent is done. Untyped: the
     // call names no subagent_type (the default agent); only the adapter's meta says it is Agent.
     const typed = task === "background subagent";
-    const input = {
-      ...(typed ? { subagent_type: "general-purpose" } : {}),
+    const input: Record<string, unknown> = {
       description: "Research the cache",
       prompt: "Find out.",
       run_in_background: true,
     };
+    if (typed) input.subagent_type = "general-purpose";
     const call = {
       toolCallId: "t-bg",
       title: "Agent",

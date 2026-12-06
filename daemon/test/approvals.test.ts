@@ -371,9 +371,11 @@ describe("a question with a timeout", () => {
     const asker = new Asker((_, event) => log.push(event));
     const answer = await asker.askWithNote("s", question(Date.now() + 20));
     expect(answer).toEqual({ option: "reject", note: "nobody answered" });
+    const asked = log[0];
+    if (asked?.type !== "permission_request") throw new Error("no permission request");
     expect(log.at(-1)).toEqual({
       type: "permission_resolved",
-      id: log[0]?.type === "permission_request" ? log[0].id : "",
+      id: asked.id,
       option: "reject",
       note: "nobody answered",
     });

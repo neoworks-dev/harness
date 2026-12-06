@@ -123,6 +123,7 @@ export function todosTool(
       : (items.find((i) => i.id === change.id) ?? before.find((i) => i.id === change.id));
   const done = items.filter((i) => i.done).length;
   const counts = `${items.length - done} open, ${done} done.`;
-  const what = item === undefined ? "" : `: ${todosText([item])}`;
-  return { content: [{ type: "text", text: `${DID[change.op]}${what}\n${counts}` }] };
+  let what = DID[change.op];
+  if (item !== undefined) what += `: ${todosText([item])}`;
+  return { content: [{ type: "text", text: `${what}\n${counts}` }] };
 }

@@ -371,9 +371,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * a call may leave it out (the default agent).
  */
 function isAgentCall(update: Record<string, unknown>): boolean {
-  const meta =
-    isRecord(update._meta) && isRecord(update._meta.claudeCode) ? update._meta.claudeCode : {};
-  if (meta.toolName === "Agent" || meta.toolName === "Task") return true;
+  if (isRecord(update._meta) && isRecord(update._meta.claudeCode)) {
+    const { toolName } = update._meta.claudeCode;
+    if (toolName === "Agent" || toolName === "Task") return true;
+  }
   return isRecord(update.rawInput) && Boolean(update.rawInput.subagent_type);
 }
 
@@ -941,9 +942,10 @@ export class GuestManager {
       // The conversation is over (/clear, the session moved, was deleted, or the daemon stops):
       // its adapter stops. Left running, it went on with the old conversation on its own (Claude
       // Code's idle compaction, an hour later) and showed that in the session.
-      close: async () => {
+      close: () => {
         this.live.delete(guest);
         guest.conn.kill();
+        return Promise.resolve();
       },
     };
   }
@@ -1584,11 +1586,14 @@ export class GuestManager {
       const child = guest.children.get(sessionId);
       // The prompt opens its transcript, as delegate's task does.
       if (child && update.sessionUpdate === "session_message") {
-        const content = Array.isArray(update.content) ? update.content : [];
-        const task = content
-          .map((c: unknown) => (isRecord(c) ? (str(c.text) ?? "") : ""))
-          .join("")
-          .trim();
+        const texts: string[] = [];
+        if (Array.isArray(update.content)) {
+          for (const c of update.content as unknown[]) {
+            const text = isRecord(c) ? str(c.text) : undefined;
+            if (text !== undefined) texts.push(text);
+          }
+        }
+        const task = texts.join("").trim();
         // Its id is that of the Agent call that started it (or of the SendMessage that resumed it).
         const call = str(update.messageId);
         if (call !== undefined && guest.backgroundCalls.get(call)) child.background = true;

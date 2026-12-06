@@ -63,7 +63,7 @@ export async function startTestDaemon(
 ): Promise<TestDaemon> {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), `${PREFIX}${process.pid}-`));
   const env = { NEO_SOCKET: join(dir, "bus.sock"), NEO_DATA_DIR: join(dir, "data") };
-  const daemon = await createDaemon({
+  const daemonOptions: DaemonOptions = {
     paths: resolvePaths(env),
     agent: options.agent ?? createEchoAgent(),
     log: options.log ?? silentLogger,
@@ -79,8 +79,9 @@ export async function startTestDaemon(
     settingsTimeoutMs: options.settingsTimeoutMs,
     mcp: options.mcp,
     plugins: options.plugins,
-    ...(options.remote ? { remote: options.remote } : {}),
     fileTools: neoFileTools,
-  });
+  };
+  if (options.remote) daemonOptions.remote = options.remote;
+  const daemon = await createDaemon(daemonOptions);
   return { ...daemon, env, dir };
 }

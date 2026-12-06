@@ -40,6 +40,8 @@ function testEnv(): Env {
     NEO_DATA_DIR: join(dir, "data"),
     NEO_AGENT: "echo",
     NEO_SERVICES: "none",
+    // The user's config.json may turn the remote listener on, and their own daemon holds its port.
+    NEO_REMOTE: "off",
   };
 }
 

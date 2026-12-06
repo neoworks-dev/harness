@@ -524,13 +524,14 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     harnesses: () => [agent.name, ...guests.names()],
     settingsTimeoutMs: options.settingsTimeoutMs,
   });
-  const harnesses = new Harnesses({
+  const harnessOptions: ConstructorParameters<typeof Harnesses>[0] = {
     store,
     settings,
     guests,
     authPaths: [authPath, piAuthPath],
-    ...(agent.name === "neo" ? { own: agent.name } : {}),
-  });
+  };
+  if (agent.name === "neo") harnessOptions.own = agent.name;
+  const harnesses = new Harnesses(harnessOptions);
   const terminals = new Terminals({ home: options.defaultCwd });
   const hub = new Hub(
     store,
@@ -580,10 +581,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   // UI that ran long is told to the agent with its next prompt.
   new UiLint(store, () => connectors.componentsOf());
   try {
-    server = await startServer(hub, {
+    const serverOptions: Parameters<typeof startServer>[1] = {
       paths,
       port: options.port,
-      ...(options.remote ? { remote: options.remote } : {}),
       protocol: PROTOCOL_VERSION,
       mcp: mcpHandler(
         gateway,
@@ -598,7 +598,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
           }),
       ),
       assets,
-    });
+    };
+    if (options.remote) serverOptions.remote = options.remote;
+    server = await startServer(hub, serverOptions);
   } catch (err) {
     store.close();
     throw err;

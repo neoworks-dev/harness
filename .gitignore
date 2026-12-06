@@ -12,3 +12,4 @@ apps/shell-widget/dist/
 .worktrees/
 sdk-ts/dist/
 protocol/dist/
+.claude/worktrees/

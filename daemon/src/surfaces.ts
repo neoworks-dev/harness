@@ -43,6 +43,12 @@ export interface SurfaceFile {
   from: string;
 }
 
+/** A list line, with `: about` after it when there is something to say. */
+function withAbout(line: string, about: string | undefined): string {
+  if (!about) return line;
+  return `${line}: ${about}`;
+}
+
 function text(value: string, isError = false): CallToolResult {
   const result: CallToolResult = { content: [{ type: "text", text: value }] };
   if (isError) result.isError = true;
@@ -156,7 +162,9 @@ export function surfaceMenu(
   const options: ChoiceOption[] = files.map((file) => ({
     id: file.name,
     name: `${file.title ?? file.name} · ${isOpen.has(file.name) ? "open" : "closed"}`,
-    description: `${isOpen.has(file.name) ? "close it" : "open it"} · ${file.place}${file.description ? ` · ${file.description}` : ""}`,
+    description: [isOpen.has(file.name) ? "close it" : "open it", file.place, file.description]
+      .filter(Boolean)
+      .join(" · "),
   }));
   for (const surface of open) {
     if (files.some((f) => f.name === surface.name)) continue;
@@ -205,12 +213,11 @@ export class Surfaces {
       return { ok: false, error: `The program has mistakes, so it was not opened:\n${said}` };
     }
     const was = openSurfaces(this.options.store, session).find((s) => s.name === name);
-    const event: SurfaceOpened = {
-      type: "surface_opened",
-      name,
-      place: place ?? was?.place ?? "bottom",
-      source,
-    };
+    // Where it was asked for, else where it already is, else at the bottom.
+    let where: SurfacePlace = "bottom";
+    if (place !== undefined) where = place;
+    else if (was !== undefined) where = was.place;
+    const event: SurfaceOpened = { type: "surface_opened", name, place: where, source };
     const named = title ?? was?.title;
     if (named !== undefined) event.title = named;
     this.options.store.append(session, event);
@@ -338,12 +345,11 @@ export class Surfaces {
     const files = this.files();
     const lines: string[] = [];
     lines.push(open.length === 0 ? "No surfaces are open." : "Open:");
-    for (const s of open) lines.push(`- ${s.name} (${s.place})${s.title ? `: ${s.title}` : ""}`);
+    for (const s of open) lines.push(withAbout(`- ${s.name} (${s.place})`, s.title));
     if (files.length > 0) {
       lines.push("Surface files (open one by name):");
       for (const f of files) {
-        const about = f.description ?? f.title;
-        lines.push(`- ${f.name} (${f.place}, ${f.from})${about ? `: ${about}` : ""}`);
+        lines.push(withAbout(`- ${f.name} (${f.place}, ${f.from})`, f.description ?? f.title));
       }
     }
     return lines.join("\n");

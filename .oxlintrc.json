@@ -21,6 +21,12 @@
     "local/no-call-result-cast": "error",
     "typescript/explicit-function-return-type": ["error", { "allowExpressions": true }]
   },
-  "ignorePatterns": ["**/node_modules/**", "**/dist/**", "bin/**"],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "bin/**",
+    ".worktrees/**",
+    ".claude/worktrees/**"
+  ],
   "jsPlugins": ["./tools/oxlint-local-plugin.ts"]
 }

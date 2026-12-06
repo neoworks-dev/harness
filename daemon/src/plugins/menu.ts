@@ -37,7 +37,8 @@ export function menuChoice(
   switch (view.kind) {
     case "plugin": {
       const plugin = data.installed.find((p) => p.id === view.id);
-      title = plugin ? `${plugin.id}${plugin.version ? ` ${plugin.version}` : ""}` : view.id;
+      title = view.id;
+      if (plugin) title = plugin.version ? `${plugin.id} ${plugin.version}` : plugin.id;
       options = plugin
         ? [
             {

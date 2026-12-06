@@ -168,7 +168,7 @@ describe("the ui_surface tool", () => {
     const daemon = await startTestDaemon();
     cleanups.push(() => daemon.stop());
     const session = daemon.focus.current().session;
-    const call = (args: Record<string, unknown>) =>
+    const call = (args: Record<string, unknown>): ReturnType<typeof daemon.gateway.call> =>
       daemon.gateway.call("ui_surface", args, undefined, { session });
 
     const first = await call({
@@ -200,7 +200,7 @@ describe("the ui_surface tool", () => {
     const daemon = await startTestDaemon();
     cleanups.push(() => daemon.stop());
     const session = daemon.focus.current().session;
-    const call = (args: Record<string, unknown>) =>
+    const call = (args: Record<string, unknown>): ReturnType<typeof daemon.gateway.call> =>
       daemon.gateway.call("ui_surface", args, undefined, { session });
 
     const wrong = await call({ action: "open", name: "x", source: "<Progres value={1}/>" });
@@ -254,11 +254,15 @@ describe("surface files", () => {
     writeFileSync(join(dir, "clock.neoui"), "---\nopen: always\n---\n<Text>tick</Text>");
     writeFileSync(join(dir, "broken.neoui"), "<Nope/>");
     const session = daemon.focus.current().session;
-    const input = (text: string) => daemon.commands.run(session, text);
-    const notices = () =>
-      daemon.store
-        .readTypes(session, ["notice"])
-        .map((r) => (r.event.type === "notice" ? r.event.text : ""));
+    const input = (text: string): ReturnType<typeof daemon.commands.run> =>
+      daemon.commands.run(session, text);
+    const notices = (): string[] => {
+      const texts: string[] = [];
+      for (const { event } of daemon.store.readTypes(session, ["notice"])) {
+        if (event.type === "notice") texts.push(event.text);
+      }
+      return texts;
+    };
 
     await input("/surface knobs");
     expect(daemon.views.get(session).snapshot().surfaces).toMatchObject([
@@ -308,9 +312,13 @@ test("a surface's close button (neo.surface.close on its ref) closes it", async 
   daemon.store.append(session, opened("bar", "<Text>a</Text>"));
   await daemon.actions.run({ session, ref: "s-bar", action: "neo.surface.close" }, "test");
   expect(daemon.views.get(session).snapshot().surfaces).toBeUndefined();
-  await expect(
-    daemon.actions.run({ session, ref: "s-bar", action: "neo.surface.close" }, "test"),
-  ).rejects.toThrow("no surface bar is open");
+  const again = daemon.actions.run({ session, ref: "s-bar", action: "neo.surface.close" }, "test");
+  expect(
+    await again.then(
+      () => "closed",
+      (err: unknown) => String(err),
+    ),
+  ).toContain("no surface bar is open");
 });
 
 test("the /surface menu lists the files and the agent's surfaces; a pick opens or closes one", () => {

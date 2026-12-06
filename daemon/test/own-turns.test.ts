@@ -53,7 +53,9 @@ test("a conversation cleared away stops: its agent doesn't go on in the session 
   await Bun.sleep(700);
   const all = events(daemon, session);
   expect(all.some((e) => e.type === "user_message" && e.app === "background")).toBe(false);
-  expect(all.some((e) => e.type === "agent_message_chunk" && e.text === "The build passed.")).toBe(false);
+  expect(all.some((e) => e.type === "agent_message_chunk" && e.text === "The build passed.")).toBe(
+    false,
+  );
 });
 
 test("what the agent does after its turn ended is a turn of its own, over at its result", async () => {

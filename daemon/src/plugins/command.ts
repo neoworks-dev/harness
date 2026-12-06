@@ -139,11 +139,11 @@ export class PluginCommands {
     const on = new Set(enabledPlugins(dir).map((plugin) => plugin.id));
     const installed = Object.entries(readInstalled(dir).plugins)
       .sort(([a], [b]) => a.localeCompare(b))
-      .map(([id, plugin]) => ({
-        id,
-        enabled: on.has(id),
-        ...(plugin.version && plugin.version !== "unknown" ? { version: plugin.version } : {}),
-      }));
+      .map(([id, plugin]) => {
+        const entry: MenuData["installed"][number] = { id, enabled: on.has(id) };
+        if (plugin.version && plugin.version !== "unknown") entry.version = plugin.version;
+        return entry;
+      });
     const markets: MenuData["markets"] = [];
     for (const record of Object.values(readMarketplaces(dir).marketplaces)) {
       try {

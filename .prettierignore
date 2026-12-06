@@ -7,3 +7,5 @@ fixtures/*/web.html
 daemon/test/fixtures/marketplace
 daemon/test/fixtures/plugins
 daemon/test/fixtures/agents
+.worktrees
+.claude/worktrees

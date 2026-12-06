@@ -195,7 +195,7 @@ test("a session on another harness gets /commands as typed", async () => {
 test("/plugin alone is a menu that stays: add a marketplace, install from it, disable", async () => {
   const { daemon, session } = await setup();
   await daemon.commands.run(session, "/plugin");
-  const latest = () => {
+  const latest = (): Extract<SessionEvent, { type: "choice" }> => {
     const choices = events(daemon, session).filter((e) => e.type === "choice");
     const last = choices.at(-1);
     if (last?.type !== "choice") throw new Error("no menu");
@@ -206,16 +206,11 @@ test("/plugin alone is a menu that stays: add a marketplace, install from it, di
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   const id = latest().id;
-  const choose = (option: string, value?: string) =>
-    daemon.actions.run(
-      {
-        session,
-        ref: `q-${id}`,
-        action: "neo.choose",
-        args: { id, option, stay: true, ...(value === undefined ? {} : { value }) },
-      },
-      "test",
-    );
+  const choose = (option: string, value?: string): Promise<void> => {
+    const args: Record<string, unknown> = { id, option, stay: true };
+    if (value !== undefined) args.value = value;
+    return daemon.actions.run({ session, ref: `q-${id}`, action: "neo.choose", args }, "test");
+  };
   const settled = async (done: (title: string) => boolean): Promise<void> => {
     for (let i = 0; i < 100 && !done(latest().title); i++) {
       await new Promise((resolve) => setTimeout(resolve, 20));
