@@ -469,7 +469,7 @@ describe("session view", () => {
         {
           type: "text",
           tone: "muted",
-          blocks: [{ type: "paragraph", spans: [{ text: "pad connected (v1):  · now in pad" }] }],
+          blocks: [{ type: "paragraph", spans: [{ text: "pad connected (v1) · now in pad" }] }],
         },
       ],
       [

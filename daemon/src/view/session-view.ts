@@ -208,9 +208,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function connectedNotice(event: Extract<SessionEvent, { type: "app_connected" }>): string {
   if (event.reconnect === true) return `${event.app} is back`;
   if (event.previous === undefined) {
-    const parts = [event.tools.join(", ")];
+    const parts: string[] = [];
+    if (event.tools.length > 0) parts.push(event.tools.join(", "));
     if (event.components?.length) parts.push(`UI: ${event.components.join(", ")}`);
-    return `${event.app} connected (v${event.v}): ${parts.join("; ")}`;
+    const said = `${event.app} connected (v${event.v})`;
+    return parts.length > 0 ? `${said}: ${parts.join("; ")}` : said;
   }
   const changes: string[] = [];
   if (event.added?.length) changes.push(`+ ${event.added.join(", ")}`);
