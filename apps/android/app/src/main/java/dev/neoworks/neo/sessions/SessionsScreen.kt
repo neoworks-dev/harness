@@ -54,6 +54,7 @@ import dev.neoworks.ui.ButtonSize
 import dev.neoworks.ui.ButtonVariant
 import dev.neoworks.ui.Icon
 import dev.neoworks.neo.ui.HarnessIcon
+import dev.neoworks.neo.home.LocalSidebarDocked
 import dev.neoworks.neo.ui.hasHarnessIcon
 import dev.neoworks.ui.IconButton
 import dev.neoworks.ui.LoadingSpinner
@@ -135,7 +136,7 @@ private fun Header(connection: BusState, onPair: () -> Unit, onMenu: () -> Unit)
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
+        if (!LocalSidebarDocked.current) IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Sessions", style = NeoTypography.Heading)
             ConnectionLine(connection)

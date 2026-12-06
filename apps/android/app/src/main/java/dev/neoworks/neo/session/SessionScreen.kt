@@ -82,6 +82,7 @@ import dev.neoworks.neo.protocol.ViewItem
 import dev.neoworks.neo.sessions.projectName
 import dev.neoworks.neo.ui.render.LocalRenderEnv
 import dev.neoworks.neo.ui.render.OverlayHost
+import dev.neoworks.neo.home.LocalSidebarDocked
 import dev.neoworks.ui.GlassBackdrop
 import dev.neoworks.ui.glass
 import dev.neoworks.neo.ui.render.RenderComponent
@@ -239,7 +240,7 @@ private fun TopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
+            if (!LocalSidebarDocked.current) IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
             Column(Modifier.weight(1f)) {
                 Text(
                     title,

@@ -16,6 +16,11 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import dev.neoworks.ui.NeoTheme
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
@@ -78,6 +83,36 @@ fun rememberSwipeDrawerState(): SwipeDrawerState = remember { SwipeDrawerState()
 
 @Composable
 fun SwipeDrawer(
+    state: SwipeDrawerState,
+    drawerContent: @Composable () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (maxWidth >= DOCKED_WIDTH) {
+            // A tablet or an unfolded phone: the sidebar stays beside the page, as on the desktop.
+            LaunchedEffect(Unit) { state.offset.snapTo(0f) }
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxHeight().width(DOCKED_SIDEBAR)) { drawerContent() }
+                Box(Modifier.fillMaxHeight().width(1.dp).background(NeoTheme.colors.line))
+                Box(Modifier.fillMaxHeight().weight(1f)) {
+                    CompositionLocalProvider(LocalSidebarDocked provides true) { content() }
+                }
+            }
+        } else {
+            SlidingDrawer(state, drawerContent, content)
+        }
+    }
+}
+
+/** At least this wide, the sidebar is docked beside the page instead of sliding over it. */
+private val DOCKED_WIDTH = 840.dp
+private val DOCKED_SIDEBAR = 320.dp
+
+/** The sidebar is always beside the page: no button to open it. */
+val LocalSidebarDocked = compositionLocalOf { false }
+
+@Composable
+private fun SlidingDrawer(
     state: SwipeDrawerState,
     drawerContent: @Composable () -> Unit,
     content: @Composable () -> Unit,

@@ -135,7 +135,7 @@ fun NewChatScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
+                if (!LocalSidebarDocked.current) IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
                 Text("New chat", style = NeoTypography.Body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
             }
             Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))

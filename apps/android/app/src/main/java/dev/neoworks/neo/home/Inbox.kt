@@ -57,7 +57,7 @@ fun InboxScreen(onMenu: () -> Unit, onOpen: (String) -> Unit) {
 
     Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
+            if (!LocalSidebarDocked.current) IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
             Text("Inbox", Modifier.weight(1f).padding(start = 4.dp), style = NeoTypography.Title.copy(fontWeight = FontWeight.Medium))
         }
         if (asking.isEmpty()) {
