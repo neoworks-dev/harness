@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { silentLogger } from "../src/log.ts";
 import { isTailscaleAddress, remoteFromEnv, remoteToken, tailscaleAddress } from "../src/remote.ts";
 import { startTestDaemon, type TestDaemon } from "../src/testing.ts";
 
@@ -142,4 +143,19 @@ test("the remote listener serves assets to read, not to upload, and no /mcp", as
   expect(upload.status).toBe(404);
   const mcp = await fetch(`${http}/mcp`, { headers: { authorization: `Bearer ${TOKEN}` } });
   expect(mcp.status).toBe(404);
+});
+
+test("a remote port already taken leaves the daemon running without the remote listener", async () => {
+  const taken = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("busy") });
+  cleanups.push(() => taken.stop(true));
+  const warnings: string[] = [];
+  const log = { ...silentLogger, warn: (message: string) => warnings.push(message) };
+  const d = await startTestDaemon({
+    log,
+    remote: { hostname: "127.0.0.1", port: taken.port ?? 0, token: TOKEN },
+  });
+  cleanups.push(() => d.stop());
+  expect(d.info.remote).toBeUndefined();
+  expect(warnings.some((w) => w.startsWith("no remote listener"))).toBe(true);
+  expect(await dial(`${d.info.url.replace("http", "ws")}/bus?token=${d.info.token}`)).toBe("open");
 });

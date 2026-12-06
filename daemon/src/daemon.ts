@@ -599,7 +599,10 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       ),
       assets,
     };
-    if (options.remote) serverOptions.remote = options.remote;
+    if (options.remote) {
+      serverOptions.remote = options.remote;
+      serverOptions.onRemoteError = (message) => log.warn(`no remote listener: ${message}`);
+    }
     server = await startServer(hub, serverOptions);
   } catch (err) {
     store.close();

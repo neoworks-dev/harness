@@ -39,6 +39,11 @@ export interface ServerOptions {
   assets?: AssetStore;
   /** A third listener for other devices (remote.ts): /bus and GET /assets, its own token. */
   remote?: RemoteListen;
+  /**
+   * The remote listener couldn't start (its port is taken: another daemon, a test's beside the
+   * user's). The daemon runs without it, as when Tailscale isn't up; this says why.
+   */
+  onRemoteError?: (message: string) => void;
 }
 
 export interface BusServer {
@@ -244,7 +249,15 @@ export async function startServer(hub: Hub, options: ServerOptions): Promise<Bus
     websocket: websocketHandler(hub),
   });
 
-  const remote = options.remote && startRemote(hub, options.remote, options.assets);
+  let remote: Server<SocketData> | undefined;
+  if (options.remote) {
+    try {
+      remote = startRemote(hub, options.remote, options.assets);
+    } catch (err) {
+      const where = `${options.remote.hostname}:${options.remote.port}`;
+      options.onRemoteError?.(`can't listen on ${where}: ${String(err)}`);
+    }
+  }
 
   const info: DaemonInfoFile = {
     pid: process.pid,
