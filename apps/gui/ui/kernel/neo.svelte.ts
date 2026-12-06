@@ -5,6 +5,9 @@ import type {
   AgentFocus,
   AppPresence,
   HarnessSettings,
+  LiveEndMessage,
+  LiveEvent,
+  LiveFrameMessage,
   SecretRequest,
   SessionEventRecord,
   SessionInfo,
@@ -40,6 +43,7 @@ const OFFERED_DELAY_MS = 50;
 
 type RecordListener = (record: SessionEventRecord) => void;
 type SecretListener = (request: SecretRequest) => void;
+type LiveListener = (message: LiveFrameMessage | LiveEndMessage) => void;
 
 function presence(app: string, cwd: string): AppPresence {
   return { app, kind: "app", title: "Desktop", open: true, context: { cwd } };
@@ -91,6 +95,7 @@ class Neo {
   private readonly recordListeners = new Set<RecordListener>();
   private offeredScheduled = false;
   private readonly secretListeners = new Set<SecretListener>();
+  private readonly liveListeners = new Set<LiveListener>();
 
   /** The session shown now, from the live list. */
   get session(): SessionInfo | undefined {
@@ -115,6 +120,9 @@ class Neo {
       client.theme.on((theme) => (this.theme = theme));
       client.onSecretRequest((request) => {
         for (const listener of this.secretListeners) listener(request);
+      });
+      client.onLive((message) => {
+        for (const listener of this.liveListeners) listener(message);
       });
       this.theme = client.theme.value;
 
@@ -355,6 +363,30 @@ class Neo {
   onSecretRequest(listener: SecretListener): Unsubscribe {
     this.secretListeners.add(listener);
     return () => this.secretListeners.delete(listener);
+  }
+
+  /** What an app shows live (Kit's tab while the agent drives it) for the sessions followed. */
+  onLive(listener: LiveListener): Unsubscribe {
+    this.liveListeners.add(listener);
+    return () => this.liveListeners.delete(listener);
+  }
+
+  /** Takes over what a live stream shows, or hands it back. */
+  async liveControl(app: string, stream: string, take: boolean): Promise<void> {
+    try {
+      await this.need().liveControl(app, stream, take);
+    } catch (error) {
+      this.error = message(error);
+    }
+  }
+
+  /** The user's input into a stream they hold, in its CSS pixels. */
+  liveInput(app: string, stream: string, events: LiveEvent[]): void {
+    try {
+      this.need().liveInput(app, stream, events);
+    } catch {
+      // Gone with the connection; so is the stream.
+    }
   }
 
   /** Answers a secret request: the value, or none when cancelled. Nothing is kept or shown. */

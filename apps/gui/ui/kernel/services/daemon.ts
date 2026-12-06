@@ -2,7 +2,13 @@
 // `neo` store (kernel/neo.svelte.ts). Everything it reads is reactive. No `$state` of its own:
 // the store has it (see the README).
 import { Service, type Context } from "@neoworks/extension-system";
-import type { SecretRequest, ViewItem } from "@neoworks-dev/neo-protocol/types";
+import type {
+  LiveEndMessage,
+  LiveEvent,
+  LiveFrameMessage,
+  SecretRequest,
+  ViewItem,
+} from "@neoworks-dev/neo-protocol/types";
 import { neo } from "../neo.svelte.ts";
 
 declare module "@neoworks/extension-system" {
@@ -147,6 +153,22 @@ export class DaemonService extends Service {
   onSecretRequest(listener: (request: SecretRequest) => void): () => void {
     const stop = this.ctx.effect(() => neo.onSecretRequest(listener), "daemon.onSecretRequest");
     return () => void stop();
+  }
+
+  /** What an app shows live for the sessions this window follows; stops when the plugin unloads. */
+  onLive(listener: (message: LiveFrameMessage | LiveEndMessage) => void): () => void {
+    const stop = this.ctx.effect(() => neo.onLive(listener), "daemon.onLive");
+    return () => void stop();
+  }
+
+  /** Takes over what a live stream shows, or hands it back. */
+  liveControl(app: string, stream: string, take: boolean): Promise<void> {
+    return neo.liveControl(app, stream, take);
+  }
+
+  /** The user's input into a stream they hold, in its CSS pixels. */
+  liveInput(app: string, stream: string, events: LiveEvent[]): void {
+    neo.liveInput(app, stream, events);
   }
 
   /** Answers a secret request with the typed value, or without one when cancelled. */

@@ -9,6 +9,7 @@ import { commentsStore } from "./comments/index.ts";
 import { composerPane } from "./composer/index.ts";
 import { filesPanel } from "./files/index.ts";
 import { githubPane } from "./github/index.ts";
+import { livePane } from "./live/index.ts";
 import { planPanel } from "./plan/index.ts";
 import { secretPane } from "./secret/index.ts";
 import { sessionsSidebar } from "./sessions/index.ts";
@@ -32,6 +33,7 @@ export const plugins: Plugin[] = [
   githubPane,
   composerPane,
   secretPane,
+  livePane,
   agentViewPane,
   agentsList,
   sidePanel,
