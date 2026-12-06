@@ -36,13 +36,22 @@ export function applyPermit(
 ): readonly PendingEdit[] {
   const { event } = record;
   if (event.type === "permission_request") {
-    const files = (event.content ?? []).flatMap((content) =>
-      content.type === "diff"
-        ? [{ path: relativize(cwd, content.path), lines: lineDiff(content.oldText, content.newText) }]
-        : [],
-    );
+    const files: EditFile[] = [];
+    for (const content of event.content ?? []) {
+      if (content.type !== "diff") continue;
+      files.push({
+        path: relativize(cwd, content.path),
+        lines: lineDiff(content.oldText, content.newText),
+      });
+    }
     if (files.length === 0) return pending;
-    const edit = { id: event.id, ref: `p-${event.id}`, title: event.title, files, options: event.options };
+    const edit = {
+      id: event.id,
+      ref: `p-${event.id}`,
+      title: event.title,
+      files,
+      options: event.options,
+    };
     return [...pending.filter((other) => other.id !== event.id), edit];
   }
   if (event.type === "permission_resolved") {
@@ -58,7 +67,7 @@ export function answers(options: readonly PermissionOption[]): {
   accept?: PermissionOption;
   decline?: PermissionOption;
 } {
-  const first = (prefix: string, once: string) =>
+  const first = (prefix: string, once: string): PermissionOption | undefined =>
     options.find((option) => option.kind === once) ??
     options.find((option) => option.kind.startsWith(prefix));
   return { accept: first("allow", "allow_once"), decline: first("reject", "reject_once") };
@@ -91,10 +100,10 @@ export function nextChangeSpot(
     return kind === "add" || kind === "remove";
   };
   const starts: number[] = [];
-  for (let at = 0; at < spots.length; at += 1) {
+  for (const [at, spot] of spots.entries()) {
     if (!changed(at)) continue;
     const before = spots[at - 1];
-    const same = before !== undefined && before.file === spots[at]!.file && changed(at - 1);
+    const same = before !== undefined && before.file === spot.file && changed(at - 1);
     if (!same) starts.push(at);
   }
   if (direction === 1) return starts.find((at) => at > from);
@@ -128,10 +137,11 @@ export function runOf(
 
 /** The note the answer carries: every comment with the lines it is on, as the agent reads them. */
 export function noteOf(files: readonly EditFile[], comments: readonly EditComment[]): string {
-  const quoted: CodeComment[] = comments.flatMap((comment, at) => {
+  const quoted: CodeComment[] = [];
+  for (const [at, comment] of comments.entries()) {
     const file = files[comment.file];
     const place = file && quoteDiff(file.path, file.lines, comment.from, comment.to);
-    return place === undefined ? [] : [{ ...place, id: `e${at}`, text: comment.text }];
-  });
+    if (place !== undefined) quoted.push({ ...place, id: `e${at}`, text: comment.text });
+  }
   return formatMessage("", quoted);
 }

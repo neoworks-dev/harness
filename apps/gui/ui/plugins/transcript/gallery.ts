@@ -16,12 +16,21 @@ export function chatPictures(
   resolve: (src: string) => string,
 ): Picture[] {
   return items.flatMap((item) =>
-    imagesOf(item.component).map((image) => ({
-      src: resolve(image.src),
-      name: image.alt ? oneLine(image.alt) : baseName(image.src),
-      ...(image.caption ? { caption: image.caption } : {}),
-    })),
+    imagesOf(item.component).map((image) =>
+      picture(
+        resolve(image.src),
+        image.alt ? oneLine(image.alt) : baseName(image.src),
+        image.caption,
+      ),
+    ),
   );
+}
+
+/** A picture; the caption only when there is one. */
+export function picture(src: string, name: string, caption: string | undefined): Picture {
+  const made: Picture = { src, name };
+  if (caption) made.caption = caption;
+  return made;
 }
 
 /**

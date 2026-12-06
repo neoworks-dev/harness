@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { fencePath, Highlighter, languageOf, scan, type Token } from "../ui/plugins/viewer/syntax.ts";
+import {
+  fencePath,
+  Highlighter,
+  languageOf,
+  scan,
+  type Token,
+} from "../ui/plugins/viewer/syntax.ts";
 
 test("a fenced block's language is read as the viewer reads a file's", () => {
   expect(languageOf(fencePath("rust"))).toBe("rust");

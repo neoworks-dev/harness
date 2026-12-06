@@ -22,8 +22,10 @@ export const labels = (args: { cwd: string; repo: string }): Reply<"gh_labels"> 
 // Writes: each one button the user pressed, as the user `gh` is logged in as.
 export const comment = (args: GhWriteArgs & { body: string }): Reply<"gh_comment"> =>
   invoke("gh_comment", args);
-export const close = (args: GhWriteArgs & { reason?: "completed" | "not planned" }): Reply<"gh_close"> =>
-  invoke("gh_close", args);
+export const close = (
+  args: GhWriteArgs & { reason?: "completed" | "not planned" },
+): Reply<"gh_close"> => invoke("gh_close", args);
 export const reopen = (args: GhWriteArgs): Reply<"gh_reopen"> => invoke("gh_reopen", args);
-export const react = (args: GhItemArgs & { content: string; comment?: number }): Reply<"gh_react"> =>
-  invoke("gh_react", args);
+export const react = (
+  args: GhItemArgs & { content: string; comment?: number },
+): Reply<"gh_react"> => invoke("gh_react", args);

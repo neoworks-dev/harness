@@ -8,10 +8,22 @@ test("the cursor moves line by line, stays inside the file, and stretches with s
   expect(down).toEqual({ view: "file:a.ts", anchor: 3, head: 3 });
   const stretched = stepCursor(down, "file:a.ts", 10, 2, true);
   expect(stretched).toEqual({ view: "file:a.ts", anchor: 3, head: 5 });
-  expect(stepCursor(stretched, "file:a.ts", 10, 99, false)).toEqual({ view: "file:a.ts", anchor: 9, head: 9 });
-  expect(stepCursor(down, "file:a.ts", 10, -99, false)).toEqual({ view: "file:a.ts", anchor: 0, head: 0 });
+  expect(stepCursor(stretched, "file:a.ts", 10, 99, false)).toEqual({
+    view: "file:a.ts",
+    anchor: 9,
+    head: 9,
+  });
+  expect(stepCursor(down, "file:a.ts", 10, -99, false)).toEqual({
+    view: "file:a.ts",
+    anchor: 0,
+    head: 0,
+  });
   // Another file: from its top.
-  expect(stepCursor(down, "file:b.ts", 10, 1, false)).toEqual({ view: "file:b.ts", anchor: 0, head: 0 });
+  expect(stepCursor(down, "file:b.ts", 10, 1, false)).toEqual({
+    view: "file:b.ts",
+    anchor: 0,
+    head: 0,
+  });
 });
 
 test("n and N jump between runs of changed lines", () => {

@@ -34,9 +34,10 @@ test("a subagent's session is arranged as it is now", () => {
 });
 
 test("settling a session settles its subagents' sessions too, and back", () => {
-  const all = [info("p"), info("k", { parent: "p" }), info("kk", { parent: "k" }), info("o")];
-  const settled = toggleSettled(NO_MARKS, all[0]!, all, false);
+  const parent = info("p");
+  const all = [parent, info("k", { parent: "p" }), info("kk", { parent: "k" }), info("o")];
+  const settled = toggleSettled(NO_MARKS, parent, all, false);
   expect(all.map((s) => isSettled(settled, s))).toEqual([true, true, true, false]);
-  const back = toggleSettled(settled, all[0]!, all, true);
+  const back = toggleSettled(settled, parent, all, true);
   expect(all.some((s) => isSettled(back, s))).toBe(false);
 });

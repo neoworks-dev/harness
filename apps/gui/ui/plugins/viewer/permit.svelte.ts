@@ -50,8 +50,7 @@ class Permit {
   }
 
   get spots(): readonly Spot[] {
-    const edit = this.current;
-    return edit === undefined ? [] : spotsOf(edit.files);
+    return spotsOf(this.current?.files ?? []);
   }
 
   /** The lines under the cursor: the visual run, or its line. */
@@ -129,7 +128,8 @@ class Permit {
     if (draft === undefined) return;
     const text = this.text.trim();
     const others = this.comments.filter(
-      (comment) => !(comment.file === draft.file && comment.from === draft.from && comment.to === draft.to),
+      (comment) =>
+        !(comment.file === draft.file && comment.from === draft.from && comment.to === draft.to),
     );
     this.comments = text === "" ? others : [...others, { ...draft, text }];
     this.draft = undefined;

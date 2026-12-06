@@ -42,7 +42,9 @@ export function estimateRow(row: Row, width: number): number {
     case "message": {
       const files = row.changes.length * 24;
       if (row.split) return 40 + files;
-      return 20 + wrappedLines(componentText(row.item.component), width, REPLY_CHAR) * REPLY_LINE + files;
+      return (
+        20 + wrappedLines(componentText(row.item.component), width, REPLY_CHAR) * REPLY_LINE + files
+      );
     }
     case "work":
       // A group of tool calls shows as one line until it is opened.

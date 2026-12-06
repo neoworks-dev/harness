@@ -5,7 +5,7 @@
   import { Button, Image, Text, View } from "@neoworks/svelte-gpui/ui";
   import type { ImageComponent } from "@neoworks-dev/neo-protocol/types";
   import { baseName, oneLine } from "./components.ts";
-  import { chatPictures, galleryAt } from "./gallery.ts";
+  import { chatPictures, galleryAt, picture } from "./gallery.ts";
   import { gallery } from "./gallery.svelte.ts";
   import { useCtx } from "../../kernel/slots/context.ts";
 
@@ -30,7 +30,7 @@
   const resolve = (src: string): string => daemon.assetSrc(src) ?? src;
 
   function show(): void {
-    const picked = { src: resolve(image.src), name, ...(image.caption ? { caption: image.caption } : {}) };
+    const picked = picture(resolve(image.src), name, image.caption);
     const opened = galleryAt(chatPictures(daemon.items, resolve), picked);
     gallery.open(opened.pictures, opened.index);
   }

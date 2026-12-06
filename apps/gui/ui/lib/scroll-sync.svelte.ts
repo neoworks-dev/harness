@@ -8,18 +8,21 @@
 /** How long after a scroll it was asked for a side's own scroll reports are its echo. */
 const ECHO_MS = 400;
 
+/** Where to scroll: a command's item ref, or "end". */
+type Target = string;
+
 class ScrollSync {
   /** The terminal is asked to show this command (its item's ref), or its end. */
-  terminal = $state.raw<{ ref: string | "end"; seq: number }>();
+  terminal = $state.raw<{ ref: Target; seq: number }>();
   /** The chat is asked to show the row of this command, or its end. */
-  chat = $state.raw<{ ref: string | "end"; seq: number }>();
+  chat = $state.raw<{ ref: Target; seq: number }>();
   /** The command both show, marked in each; none while they are at their ends. */
   linked = $state<string>();
   private seq = 0;
   private quiet = { chat: 0, terminal: 0 };
 
   /** The chat's user scrolled: the terminal follows to `ref`, or to its end. */
-  fromChat(ref: string | "end"): void {
+  fromChat(ref: Target): void {
     if (Date.now() < this.quiet.chat) return;
     this.quiet.terminal = Date.now() + ECHO_MS;
     this.linked = ref === "end" ? undefined : ref;
@@ -27,7 +30,7 @@ class ScrollSync {
   }
 
   /** The terminal's user scrolled: the chat shows `ref`'s row, or its end. */
-  fromTerminal(ref: string | "end"): void {
+  fromTerminal(ref: Target): void {
     if (Date.now() < this.quiet.terminal) return;
     this.quiet.chat = Date.now() + ECHO_MS;
     this.linked = ref === "end" ? undefined : ref;

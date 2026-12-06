@@ -1,11 +1,9 @@
 import { expect, test } from "bun:test";
 import { splitTodos, toggleArgs } from "../ui/plugins/todos/todos.ts";
 
-const items = [
-  { id: "t1", text: "a", done: true },
-  { id: "t2", text: "b", done: false },
-  { id: "t3", text: "c", done: false },
-];
+const finished = { id: "t1", text: "a", done: true };
+const open = { id: "t2", text: "b", done: false };
+const items = [finished, open, { id: "t3", text: "c", done: false }];
 
 test("the open todos come first, in their order, the finished ones apart", () => {
   const { open, done } = splitTodos(items);
@@ -14,6 +12,6 @@ test("the open todos come first, in their order, the finished ones apart", () =>
 });
 
 test("pressing a todo checks it off, or opens it again", () => {
-  expect(toggleArgs(items[1]!)).toEqual({ action: "done", id: "t2" });
-  expect(toggleArgs(items[0]!)).toEqual({ action: "undone", id: "t1" });
+  expect(toggleArgs(open)).toEqual({ action: "done", id: "t2" });
+  expect(toggleArgs(finished)).toEqual({ action: "undone", id: "t1" });
 });

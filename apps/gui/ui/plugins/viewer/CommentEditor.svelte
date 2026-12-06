@@ -42,7 +42,8 @@
       viewer.submit();
     } else if (event.ctrl && ["1", "2", "3"].includes(event.key)) {
       event.preventDefault();
-      viewer.kind = KINDS[Number(event.key) - 1]!;
+      const kind = KINDS[Number(event.key) - 1];
+      if (kind !== undefined) viewer.kind = kind;
     }
   }
 </script>

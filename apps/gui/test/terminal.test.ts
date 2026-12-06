@@ -4,7 +4,12 @@ import { OUTPUT_LINES, plainOutput, terminalRuns } from "../ui/plugins/terminal/
 import { emptyTimeline, type Timeline } from "../ui/plugins/transcript/timeline.ts";
 
 const code = (value: string): Component => ({ type: "code", code: value });
-const tool = (ref: string, label: string, component: Component, state: ViewItem["state"] = "done"): ViewItem => ({
+const tool = (
+  ref: string,
+  label: string,
+  component: Component,
+  state: ViewItem["state"] = "done",
+): ViewItem => ({
   ref,
   kind: "tool",
   label,
@@ -16,7 +21,13 @@ const tool = (ref: string, label: string, component: Component, state: ViewItem[
 function timeline(commands: Record<string, string>, agent?: string): Timeline {
   const t = emptyTimeline();
   for (const [ref, command] of Object.entries(commands)) {
-    t.facts.set(ref, { kind: "execute", tool: "bash", rawInput: { command }, ...(agent ? { agent } : {}) });
+    const fact: Parameters<typeof t.facts.set>[1] = {
+      kind: "execute",
+      tool: "bash",
+      rawInput: { command },
+    };
+    if (agent) fact.agent = agent;
+    t.facts.set(ref, fact);
     t.stamps.set(ref, { first: 1000, last: 4000 });
   }
   return t;
@@ -45,12 +56,19 @@ test("the commands are the session's execute calls, oldest first, with how each 
 
 test("a command left pending by a finished turn isn't running, and a guest's says whose it is", () => {
   const items = [tool("c-1", "bash: make", code(""), "pending")];
-  const [run] = terminalRuns({ items, timeline: timeline({ "c-1": "make" }, "codex"), cwd: "/w", running: false });
+  const [run] = terminalRuns({
+    items,
+    timeline: timeline({ "c-1": "make" }, "codex"),
+    cwd: "/w",
+    running: false,
+  });
   expect(run).toMatchObject({ state: "done", agent: "codex" });
 });
 
 test("output loses its colour codes and what a carriage return wrote over, and keeps its end", () => {
-  expect(plainOutput("\x1b[31mred\x1b[0m ok\n10%\r50%\r100%\n\x1b]0;title\x07done")).toBe("red ok\n100%\ndone");
+  expect(plainOutput("\x1b[31mred\x1b[0m ok\n10%\r50%\r100%\n\x1b]0;title\x07done")).toBe(
+    "red ok\n100%\ndone",
+  );
   const long = Array.from({ length: OUTPUT_LINES + 10 }, (_, i) => `line ${i}`).join("\n");
   const [run] = terminalRuns({
     items: [tool("c-1", "bash: seq", code(long))],

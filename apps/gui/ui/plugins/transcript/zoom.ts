@@ -19,7 +19,11 @@ export function stepZoom(zoom: number, by: 1 | -1): number {
 /** The zoom a settings file holds, or undefined when it holds none that can be used. */
 export function parseZoom(text: string): number | undefined {
   try {
-    const zoom = (JSON.parse(text) as { chatZoom?: unknown }).chatZoom;
+    const settings: unknown = JSON.parse(text);
+    if (typeof settings !== "object" || settings === null || !("chatZoom" in settings)) {
+      return undefined;
+    }
+    const zoom = settings.chatZoom;
     if (typeof zoom !== "number" || !Number.isFinite(zoom)) return undefined;
     return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom));
   } catch {

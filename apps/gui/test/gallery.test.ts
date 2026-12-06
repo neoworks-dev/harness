@@ -22,7 +22,7 @@ const items: ViewItem[] = [
     component: { type: "image", src: "asset://b", alt: "the chart", caption: "Q3" },
   },
 ];
-const resolve = (src: string) => src.replace("asset://", "http://d/asset/");
+const resolve = (src: string): string => src.replace("asset://", "http://d/asset/");
 
 test("the chat's pictures in order, sources resolved, named by alt or file", () => {
   expect(chatPictures(items, resolve)).toEqual([

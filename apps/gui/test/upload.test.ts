@@ -29,7 +29,11 @@ const address = { url: "http://127.0.0.1:41234/", token: "tok" };
 
 test("an uploaded file goes as its bytes and comes back as its path on the daemon's disk", async () => {
   const calls: Call[] = [];
-  const path = await upload(file("shot one.png", "image/png", "png!"), address, daemonStoring(calls));
+  const path = await upload(
+    file("shot one.png", "image/png", "png!"),
+    address,
+    daemonStoring(calls),
+  );
   expect(path).toBe("/data/assets/shot one.png");
   const [call] = calls;
   const url = new URL(call?.url ?? "");

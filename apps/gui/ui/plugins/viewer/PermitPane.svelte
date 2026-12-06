@@ -32,7 +32,8 @@
   const { daemon } = useCtx();
   const p = $derived(daemon.palette);
   const edit = $derived(permit.current);
-  const options = $derived(edit === undefined ? {} : answers(edit.options));
+  // No request: no options, so neither answer shows.
+  const options = $derived(answers(edit?.options ?? []));
 
   /** An Enter this soon after a request shows was meant for the input it took the keys from. */
   const SETTLE_MS = 500;

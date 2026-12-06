@@ -33,10 +33,10 @@
   function counts(n: UiNode): { added?: number; removed?: number } {
     const added = num(n, "added");
     const removed = num(n, "removed");
-    return {
-      ...(added !== undefined && added > 0 ? { added } : {}),
-      ...(removed !== undefined && removed > 0 ? { removed } : {}),
-    };
+    const out: { added?: number; removed?: number } = {};
+    if (added !== undefined && added > 0) out.added = added;
+    if (removed !== undefined && removed > 0) out.removed = removed;
+    return out;
   }
 
   function joined(...words: (string | undefined)[]): string {

@@ -55,9 +55,10 @@ export function unsettle(marks: Marks, id: string): Marks {
 export function familyOf(info: SessionInfo, all: readonly SessionInfo[]): SessionInfo[] {
   const out = [info];
   const seen = new Set([info.id]);
-  for (let at = 0; at < out.length; at += 1) {
+  // `out` grows as it is walked: each found session's own children are looked for in turn.
+  for (const member of out) {
     for (const other of all) {
-      if (other.parent === out[at]!.id && !seen.has(other.id)) {
+      if (other.parent === member.id && !seen.has(other.id)) {
         seen.add(other.id);
         out.push(other);
       }

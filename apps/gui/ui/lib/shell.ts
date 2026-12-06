@@ -14,7 +14,9 @@ export function reflowCommand(source: string, width: number): string {
 }
 
 function reflowAt(source: string, width: number, pipes: boolean): string {
-  const chars = [...source];
+  const chars = Array.from(source);
+  // The char at `i`; "" past the end.
+  const at = (i: number): string => chars[i] ?? "";
   let out = "";
   // The current line, and where it may break (char indices into it).
   let line: string[] = [];
@@ -26,9 +28,9 @@ function reflowAt(source: string, width: number, pipes: boolean): string {
   let wordStart = true;
   let i = 0;
   while (i < chars.length) {
-    const c = chars[i]!;
+    const c = at(i);
     if (c === "\n") {
-      out += flush(line, breaks, width) + "\n";
+      out += `${flush(line, breaks, width)}\n`;
       line = [];
       breaks = [];
       wordStart = true;
@@ -58,7 +60,7 @@ function reflowAt(source: string, width: number, pipes: boolean): string {
     }
     if (quote !== undefined) {
       if (c === "\\" && i < chars.length && chars[i] !== "\n") {
-        line.push(chars[i]!);
+        line.push(at(i));
         i += 1;
       } else if (c === quote) quote = undefined;
       continue;
@@ -66,7 +68,7 @@ function reflowAt(source: string, width: number, pipes: boolean): string {
     switch (c) {
       case "\\":
         if (i < chars.length && chars[i] !== "\n") {
-          line.push(chars[i]!);
+          line.push(at(i));
           i += 1;
         }
         wordStart = false;
@@ -80,7 +82,7 @@ function reflowAt(source: string, width: number, pipes: boolean): string {
       case "#":
         if (wordStart) {
           while (i < chars.length && chars[i] !== "\n") {
-            line.push(chars[i]!);
+            line.push(at(i));
             i += 1;
           }
         } else wordStart = false;
@@ -107,12 +109,12 @@ function reflowAt(source: string, width: number, pipes: boolean): string {
             i += 1;
           }
           while (chars[i] === " " || chars[i] === "\t") {
-            line.push(chars[i]!);
+            line.push(at(i));
             i += 1;
           }
           let term = "";
           while (i < chars.length) {
-            const n = chars[i]!;
+            const n = at(i);
             if (/\s/.test(n) || ";|&<>()".includes(n)) break;
             line.push(n);
             if (n !== "'" && n !== '"' && n !== "\\") term += n;
@@ -127,9 +129,9 @@ function reflowAt(source: string, width: number, pipes: boolean): string {
       case "&":
       case ";": {
         let op: string = c;
-        while (i < chars.length && "|&;".includes(chars[i]!)) {
+        while (i < chars.length && "|&;".includes(at(i))) {
           op += chars[i];
-          line.push(chars[i]!);
+          line.push(at(i));
           i += 1;
         }
         // `>&`/`&>` redirect and a lone `&` backgrounds: no break after those.

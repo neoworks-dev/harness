@@ -14,13 +14,15 @@ export function duration(ms: number): string {
  * on subagents in the background, what still works and that the reply is done.
  */
 export function workingLabel(waitingOn: readonly string[] | undefined, elapsed?: string): string {
-  const time = elapsed === undefined ? "" : ` · ${elapsed}`;
   if (waitingOn !== undefined && waitingOn.length > 0) {
-    const who =
+    const parts = [
       waitingOn.length === 1
         ? `A subagent is still working: ${waitingOn[0]}`
-        : `${waitingOn.length} subagents are still working`;
-    return `${who}${time} · the reply above is done, you can write`;
+        : `${waitingOn.length} subagents are still working`,
+    ];
+    if (elapsed !== undefined) parts.push(elapsed);
+    parts.push("the reply above is done, you can write");
+    return parts.join(" · ");
   }
   return elapsed === undefined ? "Working" : `Working for ${elapsed}`;
 }

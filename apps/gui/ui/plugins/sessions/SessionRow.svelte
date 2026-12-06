@@ -75,13 +75,19 @@
   const untitled = $derived(!info.title?.trim());
   const preview = $derived(previewOf(info));
   let hovered = $state(false);
+  /** Untitled is muted; the current or a finished one full white; the rest a touch dimmer. */
+  function titleColor(): string {
+    if (untitled) return p.muted;
+    if (current || done) return "#f1f3f7";
+    return "rgba(241, 243, 247, 0.86)";
+  }
   const titleStyle = $derived({
     flex: 1,
     minWidth: 0,
     truncate: true,
     fontWeight: "medium" as const,
     italic: untitled,
-    color: untitled ? p.muted : current || done ? "#f1f3f7" : "rgba(241, 243, 247, 0.86)",
+    color: titleColor(),
   });
   const small = { fontSize: 12 };
 </script>

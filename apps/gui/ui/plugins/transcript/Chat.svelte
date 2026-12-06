@@ -81,10 +81,15 @@
   const offsets = new Offsets();
   let viewport = 0;
   /** The ids of each row's work, to find a command's row and the commands above a place. */
-  const rowIds = $derived(rows.map((row) => (row.kind === "work" ? row.entries.map((entry) => entry.id) : [])));
+  const rowIds = $derived(rows.map((row) => entriesOf(row).map((entry) => entry.id)));
   const commands = $derived(
-    new Set(rows.flatMap((row) => (row.kind === "work" ? row.entries.filter((e) => e.kind === "command").map((e) => e.id) : []))),
+    new Set(rows.flatMap((row) => entriesOf(row).filter((e) => e.kind === "command").map((e) => e.id))),
   );
+  /** A row's work entries; none for a row that isn't work. */
+  function entriesOf(row: (typeof rows)[number]): Extract<(typeof rows)[number], { kind: "work" }>["entries"] {
+    if (row.kind !== "work") return [];
+    return row.entries;
+  }
   let told: string | undefined;
   function scrolled(position: { y: number; maxY: number }): void {
     follow.scrolled(position.y, position.maxY, Date.now());
@@ -92,7 +97,10 @@
     let ref: string | "end" | undefined = "end";
     if (!follow.following) {
       const keys = rows.map((row) => row.key);
-      const bottom = offsets.indexAt(position.y + viewport - 1, keys, (index) => estimateRow(rows[index]!, column));
+      const bottom = offsets.indexAt(position.y + viewport - 1, keys, (index) => {
+        const row = rows[index];
+        return row === undefined ? 0 : estimateRow(row, column);
+      });
       ref = lastAtOrBefore(bottom, rowIds, (id) => commands.has(id));
     }
     if (ref === undefined || ref === told) return;

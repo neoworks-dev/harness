@@ -254,9 +254,21 @@ const shellWords = codeScanner({
 });
 
 /** Keywords after which a command starts. */
-const SHELL_LEADS = new Set(["if", "then", "else", "elif", "do", "while", "until", "time", "!", "{"]);
+const SHELL_LEADS = new Set([
+  "if",
+  "then",
+  "else",
+  "elif",
+  "do",
+  "while",
+  "until",
+  "time",
+  "!",
+  "{",
+]);
 /** In the uncoloured text of a line: blanks or a redirect, an operator, a flag, a word. */
-const SHELL_PLAIN = /(\s+|[<>]+&?|&>>?)|(&&|\|\||;;|\|&|[|;&(){}])|(--?[A-Za-z0-9][\w-]*)|([^\s|;&(){}<>]+)/y;
+const SHELL_PLAIN =
+  /(\s+|[<>]+&?|&>>?)|(&&|\|\||;;|\|&|[|;&(){}])|(--?[A-Za-z0-9][\w-]*)|([^\s|;&(){}<>]+)/y;
 
 /**
  * Shell as the generic scanner reads it, and what it leaves plain picked out the way a command is
@@ -292,7 +304,10 @@ const shell: Scanner = (line, state) => {
       }
     }
   }
-  return { tokens: out.tokens, state: line.endsWith("\\") ? "\\" : "" };
+  // A line ending in a backslash goes on in the next one.
+  let next = "";
+  if (line.endsWith("\\")) next = "\\";
+  return { tokens: out.tokens, state: next };
 };
 
 const c = codeScanner({

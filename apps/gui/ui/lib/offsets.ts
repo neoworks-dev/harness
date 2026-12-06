@@ -14,8 +14,8 @@ export class Offsets {
   /** The index of the row at `offset` (pixels from the top of the list), or -1 for none. */
   indexAt(offset: number, keys: readonly string[], estimate: (index: number) => number): number {
     let top = 0;
-    for (let index = 0; index < keys.length; index += 1) {
-      const height = this.heights.get(keys[index]!) ?? estimate(index);
+    for (const [index, key] of keys.entries()) {
+      const height = this.heights.get(key) ?? estimate(index);
       if (offset < top + height) return index;
       top += height;
     }
@@ -34,7 +34,10 @@ export function lastAtOrBefore(
 ): string | undefined {
   for (let at = Math.min(index, ids.length - 1); at >= 0; at -= 1) {
     const row = ids[at] ?? [];
-    for (let i = row.length - 1; i >= 0; i -= 1) if (wanted(row[i]!)) return row[i];
+    for (let i = row.length - 1; i >= 0; i -= 1) {
+      const id = row[i];
+      if (id !== undefined && wanted(id)) return id;
+    }
   }
   return undefined;
 }

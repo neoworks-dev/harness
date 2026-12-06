@@ -52,21 +52,21 @@ What differs from the window: files are not paths in a browser, so the paperclip
 
 ## Keys
 
-| Key          | What                                                            |
-| ------------ | --------------------------------------------------------------- |
-| Ctrl-S       | show or hide the sessions                                       |
-| F6           | the sessions get the keyboard (again to leave)                  |
-| Ctrl-N       | a new session                                                   |
-| Ctrl-Shift-F | search the sessions                                             |
-| Ctrl-X       | the agents list gets the keyboard (again, or Esc, to leave)     |
-| Ctrl-R       | the GitHub view (again to close)                                |
-| Ctrl-D       | the viewer: the diff and files beside the chat (again to close) |
+| Key          | What                                                                   |
+| ------------ | ---------------------------------------------------------------------- |
+| Ctrl-S       | show or hide the sessions                                              |
+| F6           | the sessions get the keyboard (again to leave)                         |
+| Ctrl-N       | a new session                                                          |
+| Ctrl-Shift-F | search the sessions                                                    |
+| Ctrl-X       | the agents list gets the keyboard (again, or Esc, to leave)            |
+| Ctrl-R       | the GitHub view (again to close)                                       |
+| Ctrl-D       | the viewer: the diff and files beside the chat (again to close)        |
 | Ctrl-E       | review the latest turn's changed files, each whole in the chat's place |
-| Ctrl-G       | show or hide the workspace card                                 |
-| Ctrl-O       | tool results in full                                            |
-| Ctrl-T       | the agent's thoughts                                            |
-| Shift-Tab    | approvals: ask, review, edits, auto                             |
-| Esc          | closes what is open; else cancels the running turn              |
+| Ctrl-G       | show or hide the workspace card                                        |
+| Ctrl-O       | tool results in full                                                   |
+| Ctrl-T       | the agent's thoughts                                                   |
+| Shift-Tab    | approvals: ask, review, edits, auto                                    |
+| Esc          | closes what is open; else cancels the running turn                     |
 
 In a UI in the chat: Tab and Shift-Tab go through its fields and buttons in drawing order (once one has the keyboard: press it), wrapping round; Esc gives the keyboard back to the input. In a text field Up and Down go to the neighbouring field (in a text area from its first or last line), Enter presses the form's first button (in a text area it is a new line). Space or Enter toggles a checkbox or switch, presses a button, opens a closed dropdown; Left and Right choose the previous or next option of a dropdown, rings or cards (Up and Down too in rings and cards) and move a slider by its step, Home and End to its ends; in a checkbox or switch group Up and Down move the cursor between the items and Space toggles the one under it. A tab strip takes Left and Right, an accordion title Enter, Space, Left (close) and Right (open), a carousel Left, Right, Home, End and Enter. Alt-Down in a date field opens its calendar. Hovering a bar says its values.
 

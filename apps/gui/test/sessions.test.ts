@@ -325,15 +325,7 @@ test("the list puts pinned first and settled last, closed until opened", () => {
   const closed = arrange(all, {}, marks, show(false, false));
   // The running c on its own at the top, pinned last first, the rest under their repository and
   // worktree, settled at the end. c's subagent d is done, so it is gone.
-  expect(drawn(closed)).toEqual([
-    "c",
-    "[Pinned]",
-    "e",
-    "a",
-    "[site]",
-    "b",
-    "[Settled 1 false]",
-  ]);
+  expect(drawn(closed)).toEqual(["c", "[Pinned]", "e", "a", "[site]", "b", "[Settled 1 false]"]);
   expect(closed.order).toEqual(["c", "e", "a", "b"]);
   expect(closed.groupStarts).toEqual([0, 1, 3]);
   const open = arrange(all, {}, marks, show(true, false));
@@ -359,13 +351,18 @@ test("the list puts pinned first and settled last, closed until opened", () => {
 });
 
 test("active sessions lead the list on their own, ordered by creation, subagents after their parent", () => {
-  const at = (id: string, created: number, activity: number, more: Partial<SessionInfo> = {}) => ({
+  const at = (
+    id: string,
+    created: number,
+    activity: number,
+    more: Partial<SessionInfo> = {},
+  ): SessionInfo => ({
     ...session(id, id, "/w/site", activity),
     createdAt: created,
     state: "running" as const,
     ...more,
   });
-  const list = (activity: number) =>
+  const list = (activity: number): string[] =>
     drawn(
       arrange(
         [
@@ -411,7 +408,12 @@ test("as in the terminal, sessions idle for over a day fold into their group's l
   const folded = arrange(all, {}, NO_MARKS, show(false, false, { keep, nowMs: now, shown: "kid" }));
   expect(drawn(folded)).toEqual(["busy", "[site]", "new", "↳kid", "hour", "[more 2]"]);
   expect(folded.lines.at(-1)).toMatchObject({ group: "repo /w/site" });
-  const opened = arrange(all, {}, NO_MARKS, show(false, false, { keep, nowMs: now, shown: "kid", groups: new Set(["repo /w/site"]) }));
+  const opened = arrange(
+    all,
+    {},
+    NO_MARKS,
+    show(false, false, { keep, nowMs: now, shown: "kid", groups: new Set(["repo /w/site"]) }),
+  );
   expect(opened.order).toHaveLength(6);
 });
 

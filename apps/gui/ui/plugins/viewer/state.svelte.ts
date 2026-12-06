@@ -322,9 +322,10 @@ class Viewer {
   reviewTurn(step: 0 | 1 | -1): boolean {
     const files = turnDiffs(turnEdits(this.turn));
     const at = step === 0 ? 0 : stepFile(files.length, this.reviewAt, step);
-    const file = at === undefined ? undefined : files[at];
+    if (at === undefined) return false;
+    const file = files[at];
     if (file === undefined) return false;
-    this.reviewAt = at!;
+    this.reviewAt = at;
     this.openInPlace(file.path, file.lines);
     return true;
   }
@@ -337,7 +338,12 @@ class Viewer {
     const total = text?.status === "ready" ? text.lines.length : 0;
     const cursor = stepCursor(this.cursor, fileView(tab.path), total, delta, extend);
     this.cursor = cursor;
-    this.jump = { path: tab.path, line: cursor.head + 1, seq: (this.revealSeq += 1), nearest: true };
+    this.jump = {
+      path: tab.path,
+      line: cursor.head + 1,
+      seq: (this.revealSeq += 1),
+      nearest: true,
+    };
   }
 
   /** `n` / `N`: the cursor to the next (or previous) run of lines the edit wrote. */
@@ -353,7 +359,8 @@ class Viewer {
 
   /** `c`, `?`, `r`: a comment, question or rewrite on the lines under the cursor; its editor opens. */
   startComment(kind: CommentKind): void {
-    if (this.cursor === undefined || this.cursor.view !== fileView(this.tab.kind === "file" ? this.tab.path : "")) return;
+    // Only on the lines of the file in place.
+    if (this.tab.kind !== "file" || this.cursor?.view !== fileView(this.tab.path)) return;
     this.kind = kind;
     this.selection = this.cursor;
   }

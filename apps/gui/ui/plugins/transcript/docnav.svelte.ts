@@ -46,8 +46,9 @@ class DocNav {
       this.enter(chat, newest);
       return true;
     }
-    if (at + by >= docs.length) this.leave();
-    else this.enter(chat, docs[Math.max(0, at + by)]!);
+    const next = docs[Math.max(0, at + by)];
+    if (at + by >= docs.length || next === undefined) this.leave();
+    else this.enter(chat, next);
     return true;
   }
 

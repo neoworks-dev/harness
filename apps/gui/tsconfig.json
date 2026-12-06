@@ -6,15 +6,19 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "lib": ["ES2022"],
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": [],
     "typeRoots": [],
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "customConditions": ["browser"],
+    // TEMPORARY, like Cargo.toml and build.mjs: the web-target worktree until that branch is
+    // merged, then "../../../svelte-gpui/runtime/…" again.
     "paths": {
-      "@neoworks/svelte-gpui": ["../../../svelte-gpui/runtime/index.ts"],
-      "@neoworks/svelte-gpui/ui": ["../../../svelte-gpui/runtime/ui/index.ts"],
+      "@neoworks/svelte-gpui": ["../../../svelte-gpui/.worktrees/web-target/runtime/index.ts"],
+      "@neoworks/svelte-gpui/ui": [
+        "../../../svelte-gpui/.worktrees/web-target/runtime/ui/index.ts"
+      ],
       "@neoworks/extension-system": ["../../../extension-system/lib/index"]
     }
   },

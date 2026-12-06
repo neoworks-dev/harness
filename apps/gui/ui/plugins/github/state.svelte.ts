@@ -228,7 +228,8 @@ class GitHub {
     void this.need.host
       .labels({ cwd, repo: repo.value })
       .then((labels) => {
-        if (cwd === this.cwd) this.labelColors = Object.fromEntries(labels.map((label) => [label.name, label.rgb]));
+        if (cwd === this.cwd)
+          this.labelColors = Object.fromEntries(labels.map((label) => [label.name, label.rgb]));
       })
       .catch(() => undefined);
   }
@@ -237,7 +238,12 @@ class GitHub {
   writing = $state<string>();
 
   /** Runs one write the user pressed for, then reads the item again. */
-  private async write(what: string, kind: Kind, number: number, run: (args: GhWriteArgs) => Promise<unknown>): Promise<boolean> {
+  private async write(
+    what: string,
+    kind: Kind,
+    number: number,
+    run: (args: GhWriteArgs) => Promise<unknown>,
+  ): Promise<boolean> {
     const repo = this.repoState;
     if (repo?.status !== "ready" || this.writing !== undefined) return false;
     this.writing = what;
@@ -258,7 +264,11 @@ class GitHub {
     return this.write("comment", kind, number, (args) => this.need.host.comment({ ...args, body }));
   }
 
-  close(kind: Kind, number: number, reason: "completed" | "not planned" = "completed"): Promise<boolean> {
+  close(
+    kind: Kind,
+    number: number,
+    reason: "completed" | "not planned" = "completed",
+  ): Promise<boolean> {
     return this.write("close", kind, number, (args) => this.need.host.close({ ...args, reason }));
   }
 
@@ -269,7 +279,11 @@ class GitHub {
   /** Gives a reaction to the item, or with `comment` to one of its comments, or takes it back. */
   react(kind: Kind, number: number, content: string, comment?: number): Promise<boolean> {
     return this.write(`react ${comment ?? "item"} ${content}`, kind, number, ({ cwd, repo }) =>
-      this.need.host.react(comment === undefined ? { cwd, repo, number, content } : { cwd, repo, number, content, comment }),
+      this.need.host.react(
+        comment === undefined
+          ? { cwd, repo, number, content }
+          : { cwd, repo, number, content, comment },
+      ),
     );
   }
 

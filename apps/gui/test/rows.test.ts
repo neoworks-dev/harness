@@ -94,7 +94,11 @@ const read = (id: string, state: ViewItem["state"] = "done"): ViewItem => ({
 
 /** Each work row as the kinds of its entries. */
 const work = (list: Row[]): string[][] =>
-  list.flatMap((row) => (row.kind === "work" ? [row.entries.map((entry) => entry.kind)] : []));
+  workRows(list).map((row) => row.entries.map((entry) => entry.kind));
+
+/** The work rows of a list. */
+const workRows = (list: Row[]): Extract<Row, { kind: "work" }>[] =>
+  list.filter((row): row is Extract<Row, { kind: "work" }> => row.kind === "work");
 
 test("finished calls in a row fold into one, reads from two; commands, edits and thoughts stand alone", () => {
   const open = { isOpen: () => true };
@@ -123,10 +127,9 @@ test("finished calls in a row fold into one, reads from two; commands, edits and
     ["read", "read", "read"],
   ]);
   // A message breaks a run too.
-  expect(work(rows([user(1), read("a"), read("b"), agent("mid"), read("c"), agent("end")], open))).toEqual([
-    ["read", "read"],
-    ["read"],
-  ]);
+  expect(
+    work(rows([user(1), read("a"), read("b"), agent("mid"), read("c"), agent("end")], open)),
+  ).toEqual([["read", "read"], ["read"]]);
 });
 
 test("a read that brought a picture back stands alone, so the picture shows", () => {
@@ -135,7 +138,9 @@ test("a read that brought a picture back stands alone, so the picture shows", ()
     label: "read shot.png",
     component: { type: "image", src: "asset://img-0006dd1d7373" },
   };
-  const list = rows([user(1), read("a"), picture, read("b"), read("c"), agent("end")], { isOpen: () => true });
+  const list = rows([user(1), read("a"), picture, read("b"), read("c"), agent("end")], {
+    isOpen: () => true,
+  });
   expect(work(list).map((entries) => entries.length)).toEqual([1, 1, 2]);
 });
 
@@ -285,7 +290,7 @@ test("an allowed permission is dropped, a denied one stays", () => {
   const list = rows([user(1), answered("p-1", "done"), answered("p-2", "failed")], {
     running: true,
   });
-  const ids = list.flatMap((row) => (row.kind === "work" ? row.entries.map((e) => e.id) : []));
+  const ids = workRows(list).flatMap((row) => row.entries.map((e) => e.id));
   expect(ids).toEqual(["p-2"]);
 });
 

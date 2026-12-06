@@ -4,14 +4,7 @@
 import type { SessionInfo } from "@neoworks-dev/neo-protocol/types";
 import { isPinned, isSettled, type Marks } from "./marks.ts";
 import type { Match } from "./search.ts";
-import {
-  family,
-  groupSessions,
-  isActive,
-  lastSegment,
-  placeOf,
-  type Place,
-} from "./sessions.ts";
+import { family, groupSessions, isActive, lastSegment, placeOf, type Place } from "./sessions.ts";
 
 /** Settled sessions listed before "Show more". */
 export const SETTLED_SHOWN = 10;
@@ -168,7 +161,12 @@ export function arrange(
       const listed = settledShown.all ? settled : settled.slice(0, SETTLED_SHOWN);
       for (const info of listed) add(info, false, true);
       if (listed.length < settled.length) {
-        lines.push({ kind: "more", key: "more", count: settled.length - listed.length, group: "settled" });
+        lines.push({
+          kind: "more",
+          key: "more",
+          count: settled.length - listed.length,
+          group: "settled",
+        });
       }
     }
   }

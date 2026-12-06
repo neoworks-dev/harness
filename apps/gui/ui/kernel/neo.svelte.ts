@@ -125,7 +125,9 @@ class Neo {
       const focus = await client.focus.waitFor(3000).catch(() => undefined);
       this.focus = focus;
       // A column of a browser tab names its session in the address.
-      const args = { session: target.session ?? startup.session ?? undefined, new: startup.new };
+      let session = target.session ?? undefined;
+      if (session === undefined) session = startup.session ?? undefined;
+      const args = { session, new: startup.new };
       const choice = chooseSession(sessions, focus, startup.cwd, args);
       if ("error" in choice) throw new Error(choice.error);
       if ("new" in choice) await this.newSession(startup.cwd);

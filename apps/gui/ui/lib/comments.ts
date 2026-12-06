@@ -78,7 +78,8 @@ export function formatComment(comment: CodeComment): string {
   const fence = fenceFor(comment.code);
   const info = diff ? "diff" : language(path);
   let said = comment.text.trim();
-  if (comment.kind === "question") said = `A question about these lines (answer it, change nothing): ${said}`;
+  if (comment.kind === "question")
+    said = `A question about these lines (answer it, change nothing): ${said}`;
   if (comment.kind === "rewrite") said = `Rewrite these lines: ${said}`;
   return [`${where}:`, `${fence}${info}`, ...comment.code, fence, said].join("\n");
 }

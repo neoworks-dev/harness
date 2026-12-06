@@ -15,13 +15,14 @@ test("a pipeline too long alone breaks after its pipes too", () => {
 
 test("what fits, and what is inside $(…), quotes or a comment, stays", () => {
   expect(reflowCommand("a && b | c", 80)).toBe("a && b | c");
-  const nested = "echo \"$(git log | head -1 && date)\" # x && y";
+  const nested = 'echo "$(git log | head -1 && date)" # x && y';
   expect(reflowCommand(nested, 10)).toBe(nested);
   expect(reflowCommand("make 2>&1 &> log & sleep 1", 5)).toBe("make 2>&1 &> log & sleep 1");
 });
 
 test("heredoc bodies are left alone", () => {
-  const source = "cat > f.py <<'PY' && python3 f.py\nimport os; print(1) | 2; x && y\nPY\nls | wc -l";
+  const source =
+    "cat > f.py <<'PY' && python3 f.py\nimport os; print(1) | 2; x && y\nPY\nls | wc -l";
   expect(reflowCommand(source, 12)).toBe(
     "cat > f.py <<'PY' &&\n  python3 f.py\nimport os; print(1) | 2; x && y\nPY\nls | wc -l",
   );
@@ -39,6 +40,6 @@ test("reflowed commands still parse", () => {
   ]) {
     const flowed = reflowCommand(source, 8);
     const check = Bun.spawnSync(["bash", "-n", "-c", flowed]);
-    expect(check.exitCode, `${flowed}\n${check.stderr}`).toBe(0);
+    expect(check.exitCode, `${flowed}\n${check.stderr.toString()}`).toBe(0);
   }
 });

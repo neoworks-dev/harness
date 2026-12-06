@@ -69,9 +69,12 @@ export function terminalRuns({ items, timeline, cwd, running }: RunsInput): Term
     let state: TerminalRun["state"] = "done";
     if (entry.live) state = "running";
     else if (entry.failed || (entry.exit !== undefined && entry.exit !== 0)) state = "failed";
+    // What the classifier read as the command, else what the item says ran.
+    let command = item.command ?? "";
+    if (entry.command !== undefined) command = entry.command;
     const run: TerminalRun = {
       id: item.ref,
-      command: entry.command ?? item.command ?? "",
+      command,
       output: output.text,
       hidden: output.hidden,
       state,

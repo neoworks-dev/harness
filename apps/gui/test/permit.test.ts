@@ -22,6 +22,13 @@ const fold = (events: SessionEvent[]): readonly PendingEdit[] =>
     [],
   );
 
+/** The one pending edit the events leave. */
+const only = (events: SessionEvent[]): PendingEdit => {
+  const [one] = fold(events);
+  if (!one) throw new Error("no pending edit");
+  return one;
+};
+
 const request = (id: string, oldText: string | undefined, newText: string): SessionEvent => ({
   type: "permission_request",
   id,
@@ -33,11 +40,21 @@ const request = (id: string, oldText: string | undefined, newText: string): Sess
 });
 
 test("an edit's request waits until it is answered; one without a diff is not an edit", () => {
-  const command: SessionEvent = { type: "permission_request", id: "c", agent: "main", title: "Run ls", options: OPTIONS };
+  const command: SessionEvent = {
+    type: "permission_request",
+    id: "c",
+    agent: "main",
+    title: "Run ls",
+    options: OPTIONS,
+  };
   const waiting = fold([request("1", "a\n", "b\n"), command, request("2", undefined, "x\n")]);
   expect(waiting.map((edit) => edit.id)).toEqual(["1", "2"]);
   expect(waiting[0]).toMatchObject({ ref: "p-1", files: [{ path: "src/a.ts" }] });
-  const answered = fold([request("1", "a\n", "b\n"), request("2", undefined, "x\n"), { type: "permission_resolved", id: "1", option: "yes" }]);
+  const answered = fold([
+    request("1", "a\n", "b\n"),
+    request("2", undefined, "x\n"),
+    { type: "permission_resolved", id: "1", option: "yes" },
+  ]);
   expect(answered.map((edit) => edit.id)).toEqual(["2"]);
 });
 
@@ -51,8 +68,8 @@ test("Enter allows once (or keeps), x rejects", () => {
 });
 
 test("the cursor jumps between runs of changes, across files", () => {
-  const [one] = fold([request("1", "a\nb\nc\nd\n", "a\nB\nc\nD\n")]);
-  const files = [...one!.files, ...one!.files];
+  const one = only([request("1", "a\nb\nc\nd\n", "a\nB\nc\nD\n")]);
+  const files = [...one.files, ...one.files];
   // a, -b, +B, c, -d, +D in each file.
   expect(spotsOf(files)).toHaveLength(12);
   expect(nextChangeSpot(files, -1, 1)).toBe(1);
@@ -75,8 +92,7 @@ test("a visual run stays within the file the cursor is in", () => {
 });
 
 test("the note quotes each commented line with what was said; none without comments", () => {
-  const [one] = fold([request("1", "a\nb\n", "a\nB\n")]);
-  const files = one!.files;
+  const { files } = only([request("1", "a\nb\n", "a\nB\n")]);
   expect(noteOf(files, [])).toBe("");
   const note = noteOf(files, [{ file: 0, from: 2, to: 2, text: "lower case" }]);
   expect(note).toContain("`src/a.ts` line 2");

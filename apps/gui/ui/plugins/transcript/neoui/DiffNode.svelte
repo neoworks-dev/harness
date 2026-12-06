@@ -11,7 +11,12 @@
   const { daemon } = useCtx();
   const p = $derived(daemon.palette);
   const parsed = $derived(parseUnified(str(node, "diff") ?? "")[0]);
-  const path = $derived(str(node, "path") ?? parsed?.path ?? "");
+  // The path given, else the one the diff names.
+  const path = $derived.by(() => {
+    const given = str(node, "path");
+    if (given !== undefined) return given;
+    return parsed?.path ?? "";
+  });
 </script>
 
 <View style={{ gap: 4 }}>

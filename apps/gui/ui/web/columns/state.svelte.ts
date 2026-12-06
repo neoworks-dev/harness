@@ -8,7 +8,9 @@ const KEY = "neo:columns";
 function load(): readonly string[] {
   try {
     const kept: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? "[]");
-    return Array.isArray(kept) ? kept.filter((id): id is string => typeof id === "string") : NO_COLUMNS;
+    return Array.isArray(kept)
+      ? kept.filter((id): id is string => typeof id === "string")
+      : NO_COLUMNS;
   } catch {
     return NO_COLUMNS;
   }

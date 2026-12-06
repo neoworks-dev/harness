@@ -262,11 +262,10 @@ export function answerArgs(
 ): unknown {
   const args = note === undefined ? button.args : argsWithNote(button, note);
   if (typeof args !== "object" || args === null) return args;
-  return {
-    ...args,
-    ...(value !== undefined ? { value } : {}),
-    ...(button.stays === true ? { stay: true } : {}),
-  };
+  const out: Record<string, unknown> = { ...args };
+  if (value !== undefined) out.value = value;
+  if (button.stays === true) out.stay = true;
+  return out;
 }
 
 /**

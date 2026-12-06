@@ -24,7 +24,8 @@ export interface Candidate {
 export function atCursor(text: string, cursor: number): Mention | undefined {
   const before = text.slice(0, cursor);
   if (before.startsWith("/cd ")) return { start: 4, query: before.slice(4), cd: true };
-  const start = Math.max(before.lastIndexOf(" "), before.lastIndexOf("\n"), before.lastIndexOf("\t")) + 1;
+  const start =
+    Math.max(before.lastIndexOf(" "), before.lastIndexOf("\n"), before.lastIndexOf("\t")) + 1;
   const word = before.slice(start);
   if (!word.startsWith("@")) return undefined;
   const query = word.slice(1);
@@ -37,7 +38,9 @@ export function atCursor(text: string, cursor: number): Mention | undefined {
 export function names(mention: Mention): boolean {
   if (!mention.cd) return false;
   const { query } = mention;
-  return query === "" || query === ".." || query === "~" || query.endsWith("/") || query.endsWith("/..");
+  return (
+    query === "" || query === ".." || query === "~" || query.endsWith("/") || query.endsWith("/..")
+  );
 }
 
 /** The text with `pick` in the word's place, and where the cursor goes: a folder stays open to go on in, a file ends the word with a space. */
@@ -47,7 +50,9 @@ export function accept(
   mention: Mention,
   pick: Candidate,
 ): { text: string; cursor: number } {
-  const word = `${mention.cd ? "" : "@"}${pick.path}${pick.dir ? "" : " "}`;
+  // A folder stays open for more; a file ends the word. A /cd argument has no @.
+  let word = pick.dir ? pick.path : `${pick.path} `;
+  if (!mention.cd) word = `@${word}`;
   const head = text.slice(0, mention.start) + word;
   return { text: head + text.slice(cursor), cursor: head.length };
 }

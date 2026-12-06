@@ -21,9 +21,13 @@ class Mentions {
 
   /** The word at the cursor, unless the menu was closed for this text. */
   mention = $derived(this.closedFor === this.text ? undefined : atCursor(this.text, this.cursor));
-  private key = $derived(this.mention && JSON.stringify([this.cwd, this.mention.query, this.mention.cd]));
+  private key = $derived(
+    this.mention && JSON.stringify([this.cwd, this.mention.query, this.mention.cd]),
+  );
   /** The rows the menu shows: what was found for the word at the cursor. */
-  candidates = $derived(this.key !== undefined && this.found?.key === this.key ? this.found.candidates : NONE);
+  candidates = $derived(
+    this.key !== undefined && this.found?.key === this.key ? this.found.candidates : NONE,
+  );
   visible = $derived(this.candidates.length > 0);
 
   /** The input's text, cursor or session directory changed: asks for the word now at the cursor. */

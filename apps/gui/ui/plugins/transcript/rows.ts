@@ -64,7 +64,13 @@ export interface RowsInput {
  * an edit (what was written stays in sight), a command (each says what it was for) and a thought
  * (the agent's reasoning between calls, read in the flow of the turn).
  */
-const ALONE: ReadonlySet<WorkEntry["kind"]> = new Set(["question", "plan", "edit", "command", "thought"]);
+const ALONE: ReadonlySet<WorkEntry["kind"]> = new Set([
+  "question",
+  "plan",
+  "edit",
+  "command",
+  "thought",
+]);
 /** Finished calls in a row fold into one row from this many on. */
 export const GROUP_MIN = 3;
 /** Reads alone fold sooner, into "Read 2 files": a file the agent looked at says little on its own. */

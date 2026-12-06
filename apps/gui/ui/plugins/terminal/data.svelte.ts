@@ -75,7 +75,9 @@ class TerminalData {
     try {
       for (const [id, job] of Object.entries(this.jobs)) {
         if (!isActive(job)) continue;
-        const chunk = await invoke("job_read", { path: job.path, offset: job.offset }).catch(() => undefined);
+        const chunk = await invoke("job_read", { path: job.path, offset: job.offset }).catch(
+          () => undefined,
+        );
         if (chunk === undefined) continue;
         // The session (and its jobs) may have changed while it was read.
         const current = this.jobs[id];

@@ -17,12 +17,14 @@
   /** Rows shown before the rest is folded into "+N more". */
   const MAX_ROWS = 4;
 
-  const listed = $derived(
-    terminalData.runs.flatMap((run) => {
+  const listed = $derived.by(() => {
+    const rows = [];
+    for (const run of terminalData.runs) {
       const job = terminalData.jobs[run.id];
-      return job !== undefined && isListed(job, clock.now) ? [{ run, job }] : [];
-    }),
-  );
+      if (job !== undefined && isListed(job, clock.now)) rows.push({ run, job });
+    }
+    return rows;
+  });
   // Ages tick, and an ended row leaves after a few seconds, while there is a row.
   const any = $derived(Object.values(terminalData.jobs).some((job) => isListed(job, Date.now())));
   $effect(() => {

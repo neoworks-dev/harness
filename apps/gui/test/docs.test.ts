@@ -18,7 +18,13 @@ const doc = (id: string, interactive: boolean): UiDoc => ({
 });
 
 const neoui = (ui: UiDoc): Block => ({ type: "neoui", ui });
-const prose = (ref: string, block: Block): Row => ({ kind: "prose", key: ref, ref, block, first: true });
+const prose = (ref: string, block: Block): Row => ({
+  kind: "prose",
+  key: ref,
+  ref,
+  block,
+  first: true,
+});
 const message = (ref: string, blocks: Block[], split = false): Row => {
   const item: ViewItem = { ref, kind: "agent", component: { type: "text", blocks } };
   return { kind: "message", key: ref, item, final: false, changes: [], split };
@@ -42,6 +48,10 @@ test("a split message's docs are its prose rows', not found twice; docs in a lis
     ordered: false,
     items: [{ blocks: [neoui(doc("4", true))] }],
   } as Block;
-  const rows: Row[] = [prose("c", neoui(doc("5", true))), message("c", [neoui(doc("5", true))], true), prose("d", listed)];
+  const rows: Row[] = [
+    prose("c", neoui(doc("5", true))),
+    message("c", [neoui(doc("5", true))], true),
+    prose("d", listed),
+  ];
   expect(interactiveDocs(rows).map((d) => d.ui.id)).toEqual(["5", "4"]);
 });

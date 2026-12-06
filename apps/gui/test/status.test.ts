@@ -110,7 +110,12 @@ test("the prompt cache goes cold an hour after the last turn, not after a /clear
   expect(cacheCold(ended, at + CACHE_COLD_MS - 1)).toBe(false);
   expect(cacheCold(ended, at + CACHE_COLD_MS + 1)).toBe(true);
   expect(cacheCold(initialStatus(), Date.now())).toBe(false);
-  const cleared = applyEvent(ended, { session: "s", seq: ++seq, ts: at, event: { type: "context_cleared" } });
+  const cleared = applyEvent(ended, {
+    session: "s",
+    seq: ++seq,
+    ts: at,
+    event: { type: "context_cleared" },
+  });
   expect(cacheCold(cleared, at + 2 * CACHE_COLD_MS)).toBe(false);
   const again = applyEvent(cleared, {
     session: "s",

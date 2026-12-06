@@ -85,9 +85,21 @@ export const transcriptPane = {
       if (!gallery.isOpen) return false;
       run();
     };
-    keymap.bind("escape", whileOpen(() => gallery.close()), { priority: 2 });
-    keymap.bind("arrowleft", whileOpen(() => gallery.step(-1)), { priority: 2 });
-    keymap.bind("arrowright", whileOpen(() => gallery.step(1)), { priority: 2 });
+    keymap.bind(
+      "escape",
+      whileOpen(() => gallery.close()),
+      { priority: 2 },
+    );
+    keymap.bind(
+      "arrowleft",
+      whileOpen(() => gallery.step(-1)),
+      { priority: 2 },
+    );
+    keymap.bind(
+      "arrowright",
+      whileOpen(() => gallery.step(1)),
+      { priority: 2 },
+    );
 
     const toggleExpanded = (): void => {
       transcript.expanded = !transcript.expanded;
@@ -100,16 +112,21 @@ export const transcriptPane = {
     keyboard.claim(() => docNav.active !== undefined);
     keymap.bind("ctrl-p", () => docNav.step(-1), { priority: -1 });
     keymap.bind("ctrl-n", () => docNav.step(1), { priority: 1 });
-    keymap.bind("escape", () => {
-      if (docNav.active === undefined) return false;
-      docNav.leave();
-    }, { priority: 1 });
+    keymap.bind(
+      "escape",
+      () => {
+        if (docNav.active === undefined) return false;
+        docNav.leave();
+      },
+      { priority: 1 },
+    );
 
     // The chat's size: Ctrl-= (or Ctrl-+) larger, Ctrl-- smaller, Ctrl-0 back to the default.
     void chatZoom.load();
     const larger = (): void => chatZoom.step(1);
     const smaller = (): void => chatZoom.step(-1);
-    for (const chord of ["ctrl-=", "ctrl-+", "ctrl-shift-=", "ctrl-shift-+"]) keymap.bind(chord, larger);
+    for (const chord of ["ctrl-=", "ctrl-+", "ctrl-shift-=", "ctrl-shift-+"])
+      keymap.bind(chord, larger);
     keymap.bind("ctrl--", smaller);
     keymap.bind("ctrl-0", () => chatZoom.reset());
     commands.register({ name: "larger", desc: "the chat's text larger (ctrl-=)", run: larger });

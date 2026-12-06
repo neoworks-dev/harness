@@ -2,13 +2,16 @@ import { expect, test } from "bun:test";
 import type { SurfacePlace, ViewItem } from "@neoworks-dev/neo-protocol/types";
 import { inPlace, pageAfter, titleOf } from "../ui/plugins/surfaces/surfaces.ts";
 
-const surface = (name: string, place: SurfacePlace, label?: string): ViewItem => ({
-  ref: `s-${name}`,
-  kind: "tool",
-  place,
-  ...(label ? { label } : {}),
-  component: { type: "neoui", ui: { id: "0" } },
-});
+const surface = (name: string, place: SurfacePlace, label?: string): ViewItem => {
+  const item: ViewItem = {
+    ref: `s-${name}`,
+    kind: "tool",
+    place,
+    component: { type: "neoui", ui: { id: "0" } },
+  };
+  if (label) item.label = label;
+  return item;
+};
 
 test("surfaces are sorted by place, in the order they opened", () => {
   const all = [surface("a", "bottom"), surface("b", "side"), surface("c", "bottom")];

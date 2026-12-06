@@ -270,7 +270,7 @@
     const settled = info.slim;
     const repo = placeOf(info.info.cwd, sessions.places).repo;
     const scoped = scope?.repo === repo;
-    return [
+    const items: MenuItem[] = [
       {
         label: pinned ? "Unpin" : "Pin",
         icon: pinIcon,
@@ -287,15 +287,16 @@
         icon: sparkle,
         onselect: () => void daemon.sendTo(info.info.id, "/title"),
       },
-      ...(target.openBeside === undefined
-        ? []
-        : [
-            {
-              label: "Open in a new column",
-              icon: columnsIcon,
-              onselect: () => target.openBeside?.(info.info.id),
-            },
-          ]),
+    ];
+    const { openBeside } = target;
+    if (openBeside !== undefined) {
+      items.push({
+        label: "Open in a new column",
+        icon: columnsIcon,
+        onselect: () => openBeside(info.info.id),
+      });
+    }
+    items.push(
       {
         label: "New session in this folder",
         icon: newSession,
@@ -309,7 +310,8 @@
         icon: filterIcon,
         onselect: () => (sessions.project = scoped ? undefined : repo),
       },
-    ];
+    );
+    return items;
   }
 
   function context(line: Extract<Line, { kind: "session" }>, event: PointerEvent): void {

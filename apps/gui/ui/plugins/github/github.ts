@@ -129,8 +129,10 @@ export function labelLook(rgb: number): { background: string; border: string; co
 
 /** The state as github.com's pill says it: Open, Closed, Merged, Draft; "Closed as not planned". */
 export function stateWord(detail: Pick<Detail, "state" | "stateReason">): string {
-  if (detail.state === "closed" && detail.stateReason?.toUpperCase() === "NOT_PLANNED") return "Not planned";
-  if (detail.state === "closed" && detail.stateReason?.toUpperCase() === "DUPLICATE") return "Duplicate";
+  if (detail.state === "closed" && detail.stateReason?.toUpperCase() === "NOT_PLANNED")
+    return "Not planned";
+  if (detail.state === "closed" && detail.stateReason?.toUpperCase() === "DUPLICATE")
+    return "Duplicate";
   return detail.state.charAt(0).toUpperCase() + detail.state.slice(1);
 }
 

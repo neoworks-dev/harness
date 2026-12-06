@@ -16,7 +16,11 @@ interface OpenBeside {
 }
 
 function isOpenBeside(data: unknown): data is OpenBeside {
-  return typeof data === "object" && data !== null && typeof (data as OpenBeside).neoOpenColumn === "string";
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    typeof (data as OpenBeside).neoOpenColumn === "string"
+  );
 }
 
 if (target.column) {
@@ -36,10 +40,13 @@ if (target.column) {
         }
       };
       window.addEventListener("message", listen);
-      ctx.effect(() => () => {
-        window.removeEventListener("message", listen);
-        target.openBeside = undefined;
-      }, "columns: open beside");
+      ctx.effect(
+        () => () => {
+          window.removeEventListener("message", listen);
+          target.openBeside = undefined;
+        },
+        "columns: open beside",
+      );
       // After the conversation and its side panels, at the window's right edge.
       slots.inject("shell.right", (slot) => {
         slot.add({ component: Columns, order: 100 });

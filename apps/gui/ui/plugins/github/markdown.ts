@@ -11,7 +11,7 @@ export function blocksOf(markdown: string): Block[] {
   const text = readable(markdown);
   let blocks = parsed.get(text);
   if (blocks === undefined) {
-    blocks = text === "" ? [] : parseMarkdown(text);
+    blocks = parseMarkdown(text);
     if (parsed.size > 200) parsed.clear();
     parsed.set(text, blocks);
   }
