@@ -4,9 +4,15 @@
 package dev.neoworks.neo.home
 
 import android.net.Uri
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.rememberDrawerState
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -14,7 +20,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
@@ -33,6 +38,16 @@ import kotlinx.coroutines.launch
 
 private const val OVERVIEW = "overview"
 
+/** A page coming in: from a little to the right going forward, from a little to the left going back. */
+private fun pageIn(forward: Boolean): EnterTransition =
+    fadeIn(tween(220, delayMillis = 40)) +
+        slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { width -> (if (forward) width else -width) / 8 }
+
+/** A page leaving: fading as it slides a little the other way. */
+private fun pageOut(forward: Boolean): ExitTransition =
+    fadeOut(tween(160)) +
+        slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { width -> (if (forward) -width else width) / 8 }
+
 private fun NavHostController.show(route: String) {
     navigate(route) {
         popUpTo(OVERVIEW)
@@ -47,7 +62,7 @@ private fun NavHostController.show(route: String) {
 @Composable
 fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> Unit) {
     val nav = rememberNavController()
-    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val drawer = rememberSwipeDrawerState()
     val scope = rememberCoroutineScope()
     val sessions by app.sessionStore.sessions.collectAsStateWithLifecycle()
     val loaded by app.sessionStore.loaded.collectAsStateWithLifecycle()
@@ -114,12 +129,19 @@ fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> U
         }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawer,
-        scrimColor = Color.Black.copy(alpha = 0.32f),
+    SwipeDrawer(
+        state = drawer,
         drawerContent = { Drawer(lists, connection, project, pinned, current, actions) },
     ) {
-        NavHost(nav, startDestination = OVERVIEW) {
+        // Pages come in from the side a little as they fade in, and the one below eases back.
+        NavHost(
+            nav,
+            startDestination = OVERVIEW,
+            enterTransition = { pageIn(forward = true) },
+            exitTransition = { pageOut(forward = true) },
+            popEnterTransition = { pageIn(forward = false) },
+            popExitTransition = { pageOut(forward = false) },
+        ) {
             composable(OVERVIEW) {
                 SessionsScreen(viewModel = viewModel(), onOpen = openChat, onPair = onPair, onMenu = openDrawer)
             }
