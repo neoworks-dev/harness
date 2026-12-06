@@ -69,7 +69,15 @@ private fun NavHostController.show(route: String) {
  * leaves for the pairing screen.
  */
 @Composable
-fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> Unit) {
+fun HomeScreen(
+    app: NeoApp,
+    open: String?,
+    onOpened: () -> Unit,
+    onPair: () -> Unit,
+    /** Shared from another app: a new chat opens starting with it. */
+    share: Shared? = null,
+    onShareTaken: () -> Unit = {},
+) {
     val nav = rememberNavController()
     val drawer = rememberSwipeDrawerState()
     val scope = rememberCoroutineScope()
@@ -110,6 +118,9 @@ fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> U
             openChat(open)
             onOpened()
         }
+    }
+    LaunchedEffect(share) {
+        if (share != null) nav.show("new")
     }
     // Pins and the last chat of sessions the daemon deleted go.
     LaunchedEffect(sessions, loaded) {
@@ -210,7 +221,7 @@ fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> U
                 )
             }
             composable("inbox") { InboxScreen(onMenu = openDrawer, onOpen = openChat) }
-            composable("new") { NewChatScreen(onMenu = openDrawer, onCreated = openChat) }
+            composable("new") { NewChatScreen(onMenu = openDrawer, onCreated = openChat, share = share, onShareTaken = onShareTaken) }
         }
     }
 }

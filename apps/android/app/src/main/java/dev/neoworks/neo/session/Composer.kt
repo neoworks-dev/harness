@@ -94,6 +94,8 @@ import dev.neoworks.ui.NeoTheme
 import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoTypography
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.LaunchedEffect
+import dev.neoworks.neo.home.Shared
 
 /** A picture picked on the phone: shown from [local] at once, sent as [path] once it is on the desktop. */
 private class Attachment(val local: Uri) {
@@ -119,6 +121,9 @@ fun Composer(
     onApprovals: (String) -> Unit = {},
     /** Takes the user's queued messages back out of the queue, oldest first. */
     unqueue: (suspend () -> List<String>)? = null,
+    /** Shared from another app: its text goes in the field and its pictures are attached, once. */
+    incoming: Shared? = null,
+    onIncomingTaken: () -> Unit = {},
 ) {
     val colors = NeoTheme.colors
     val context = LocalContext.current
@@ -180,6 +185,15 @@ fun Composer(
         }
     }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(4)) { attach(it) }
+    LaunchedEffect(incoming) {
+        val shared = incoming ?: return@LaunchedEffect
+        if (shared.text.isNotEmpty()) {
+            val before = field.text.toString()
+            field.setTextAndPlaceCursorAtEnd(if (before.isBlank()) shared.text else "$before\n${shared.text}")
+        }
+        attach(shared.images)
+        onIncomingTaken()
+    }
 
     val uploading = attachments.any { it.path == null && !it.failed }
     val ready = (text.isNotBlank() || attachments.any { it.path != null }) && !uploading

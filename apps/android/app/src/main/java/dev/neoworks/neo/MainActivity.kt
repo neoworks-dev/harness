@@ -19,6 +19,8 @@ import dev.neoworks.neo.home.HomeScreen
 import dev.neoworks.neo.pairing.Pairing
 import dev.neoworks.neo.pairing.PairingScreen
 import dev.neoworks.neo.ui.AppTheme
+import dev.neoworks.neo.home.Shared
+import dev.neoworks.neo.home.sharedOf
 
 /**
  * Intents into the app: a notification opens a session with [EXTRA_SESSION] set to its id; a
@@ -32,6 +34,9 @@ internal sealed interface NavCommand {
     class Home : NavCommand
 
     class Session(val id: String) : NavCommand
+
+    /** Something shared into the app: a new chat starting with it. */
+    class Share(val shared: Shared) : NavCommand
 }
 
 class MainActivity : ComponentActivity() {
@@ -67,6 +72,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         intent.getStringExtra(EXTRA_SESSION)?.let { command = NavCommand.Session(it) }
+        sharedOf(intent)?.let { command = NavCommand.Share(it) }
     }
 }
 
@@ -81,6 +87,7 @@ private fun NeoNavigation(app: NeoApp, command: NavCommand?, onHandled: () -> Un
     val nav = rememberNavController()
     val start = remember { if (app.pairings.load() == null) "pairing" else "home" }
     var open by remember { mutableStateOf<String?>(null) }
+    var share by remember { mutableStateOf<Shared?>(null) }
 
     LaunchedEffect(command) {
         when (command) {
@@ -88,6 +95,10 @@ private fun NeoNavigation(app: NeoApp, command: NavCommand?, onHandled: () -> Un
             is NavCommand.Session -> if (app.pairings.load() != null) {
                 nav.goHome()
                 open = command.id
+            }
+            is NavCommand.Share -> if (app.pairings.load() != null) {
+                nav.goHome()
+                share = command.shared
             }
             null -> return@LaunchedEffect
         }
@@ -108,6 +119,8 @@ private fun NeoNavigation(app: NeoApp, command: NavCommand?, onHandled: () -> Un
                 app,
                 open = open,
                 onOpened = { open = null },
+                share = share,
+                onShareTaken = { share = null },
                 onPair = { nav.navigate("pairing") { launchSingleTop = true } },
             )
         }

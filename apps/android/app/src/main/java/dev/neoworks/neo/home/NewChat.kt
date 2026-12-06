@@ -74,7 +74,13 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun NewChatScreen(onMenu: () -> Unit, onCreated: (String) -> Unit) {
+fun NewChatScreen(
+    onMenu: () -> Unit,
+    onCreated: (String) -> Unit,
+    /** Shared from another app: put in the input once. */
+    share: Shared? = null,
+    onShareTaken: () -> Unit = {},
+) {
     val app = LocalContext.current.applicationContext as NeoApp
     val colors = NeoTheme.colors
     val sessions by app.sessionStore.sessions.collectAsStateWithLifecycle()
@@ -162,6 +168,8 @@ fun NewChatScreen(onMenu: () -> Unit, onCreated: (String) -> Unit) {
             transcribe = { audio, format ->
                 (runCatching { app.bus.request { Outgoing.speechTranscribe(it, audio, format) } }.getOrNull() as? Incoming.SpeechText)?.text
             },
+            incoming = share,
+            onIncomingTaken = onShareTaken,
         )
     }
 
