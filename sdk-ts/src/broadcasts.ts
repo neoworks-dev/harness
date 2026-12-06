@@ -4,6 +4,10 @@ import type {
   ConnectorInfo,
   Envelope,
   FileChanged,
+  LiveControl,
+  LiveEndMessage,
+  LiveFrameMessage,
+  LiveInput,
   SecretRequest,
   SessionInfo,
   Theme,
@@ -17,6 +21,11 @@ export class Broadcasts {
   readonly sessions: WatchedValue<SessionInfo[]>;
   readonly fileChanges: Callbacks<FileChanged>;
   readonly secretRequests: Callbacks<SecretRequest>;
+  /** live.frame and live.end, for a client watching a session. */
+  readonly live: Callbacks<LiveFrameMessage | LiveEndMessage>;
+  /** live.control and live.input, for the app whose stream it is. */
+  readonly liveControl: Callbacks<LiveControl>;
+  readonly liveInput: Callbacks<LiveInput>;
 
   constructor(onError: (error: Error) => void) {
     this.focus = new WatchedValue<AgentFocus | undefined>("agent focus", undefined, onError);
@@ -25,6 +34,9 @@ export class Broadcasts {
     this.sessions = new WatchedValue<SessionInfo[]>("sessions", [], onError);
     this.fileChanges = new Callbacks<FileChanged>(onError);
     this.secretRequests = new Callbacks<SecretRequest>(onError);
+    this.live = new Callbacks<LiveFrameMessage | LiveEndMessage>(onError);
+    this.liveControl = new Callbacks<LiveControl>(onError);
+    this.liveInput = new Callbacks<LiveInput>(onError);
   }
 
   /**
@@ -58,6 +70,16 @@ export class Broadcasts {
         return;
       case "secret.request":
         this.secretRequests.callAll(frame.payload);
+        return;
+      case "live.frame":
+      case "live.end":
+        this.live.callAll(frame);
+        return;
+      case "live.control":
+        this.liveControl.callAll(frame.payload);
+        return;
+      case "live.input":
+        this.liveInput.callAll(frame.payload);
         return;
       default:
     }

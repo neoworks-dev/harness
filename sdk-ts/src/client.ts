@@ -10,6 +10,12 @@ import type {
   HarnessInfo,
   Envelope,
   FileChanged,
+  LiveControl,
+  LiveEndMessage,
+  LiveEvent,
+  LiveFrame,
+  LiveFrameMessage,
+  LiveInput,
   SecretRequest,
   SessionCreateParams,
   SessionInfo,
@@ -339,6 +345,47 @@ export class Client {
   answerSecret(id: string, value?: string): void {
     const payload = value === undefined ? { id } : { id, value };
     this.connection.send({ topic: "secret.answer", payload });
+  }
+
+  // ---- Live views (live.*): what an app shows while the agent drives it, for the user only ----
+
+  /**
+   * As the app: sends what `stream` (a tab, a canvas) shows now, a JPEG in base64 sized in CSS
+   * pixels. The daemon passes it to the clients following the session that called this app last;
+   * the agent never sees it. Throws `DisconnectedError` when there is no connection.
+   */
+  liveFrame(frame: Omit<LiveFrame, "app" | "session">): void {
+    this.connection.send({ topic: "live.frame", payload: { ...frame, app: this.defaultApp() } });
+  }
+
+  /** As the app: `stream` stopped showing. */
+  liveEnd(stream: string): void {
+    this.connection.send({ topic: "live.end", payload: { app: this.defaultApp(), stream } });
+  }
+
+  /** As the app: the user takes over one of its streams, or hands it back. */
+  onLiveControl(callback: (control: LiveControl) => void): Unsubscribe {
+    return this.broadcasts.liveControl.add(callback);
+  }
+
+  /** As the app: the user's input into a stream they took over. */
+  onLiveInput(callback: (input: LiveInput) => void): Unsubscribe {
+    return this.broadcasts.liveInput.add(callback);
+  }
+
+  /** As a viewer: frames and ends of the live streams of the sessions this client follows. */
+  onLive(callback: (message: LiveFrameMessage | LiveEndMessage) => void): Unsubscribe {
+    return this.broadcasts.live.add(callback);
+  }
+
+  /** As a viewer: takes over what a stream shows (`take`), or hands it back. */
+  async liveControl(app: string, stream: string, take: boolean): Promise<void> {
+    await this.connection.request("live.control", { app, stream, take });
+  }
+
+  /** As a viewer, holding a stream: sends input into it, in the frame's CSS pixels. */
+  liveInput(app: string, stream: string, events: LiveEvent[]): void {
+    this.connection.send({ topic: "live.input", payload: { app, stream, events } });
   }
 
   /**
