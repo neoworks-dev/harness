@@ -878,4 +878,25 @@ export const examples: Record<string, Envelope> = {
     payload: { terminal: "t_3f9a2c", data: "UkVBRE1FLm1kCg==" },
   },
   "terminal-exited": { topic: "terminal.exited", payload: { terminal: "t_3f9a2c", code: 0 } },
+  "view-diff": {
+    topic: "view.diff",
+    id: "46",
+    payload: { session, ref: "c-7", path: "/home/user/site/src/header.css" },
+  },
+  "view-diff-result": {
+    topic: "view.diff_result",
+    id: "46",
+    payload: {
+      session,
+      ref: "c-7",
+      path: "/home/user/site/src/header.css",
+      lines: [
+        { kind: "hunk", text: "@@ -1,3 +1,3 @@" },
+        { kind: "context", text: ".header {", old: 1, new: 1 },
+        { kind: "remove", text: "  position: fixed;", old: 2 },
+        { kind: "add", text: "  position: sticky;", new: 2 },
+        { kind: "context", text: "}", old: 3, new: 3 },
+      ],
+    },
+  },
 };

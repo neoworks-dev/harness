@@ -4,8 +4,16 @@ import type { DiffLine } from "@neoworks-dev/neo-protocol/types";
 
 const CONTEXT = 3;
 
-export function diffLines(oldText: string | undefined, newText: string): DiffLine[] {
-  const patch = structuredPatch("a", "b", oldText ?? "", newText, "", "", { context: CONTEXT });
+/** `context`: unchanged lines around each change; `whole` shows the whole file, as one hunk. */
+export function diffLines(
+  oldText: string | undefined,
+  newText: string,
+  context: number | "whole" = CONTEXT,
+): DiffLine[] {
+  // A context as long as both files together keeps every line, in one hunk.
+  const count = (text: string): number => text.split("\n").length;
+  const around = context === "whole" ? count(oldText ?? "") + count(newText) : context;
+  const patch = structuredPatch("a", "b", oldText ?? "", newText, "", "", { context: around });
   const lines: DiffLine[] = [];
   for (const hunk of patch.hunks) {
     lines.push({

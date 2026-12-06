@@ -51,6 +51,8 @@ pub enum Envelope {
     ViewUnsubscribe(ViewUnsubscribe),
     ViewPageRequest(ViewPageRequest),
     ViewPageResult(ViewPageResult),
+    ViewDiffRequest(ViewDiffRequest),
+    ViewDiffResult(ViewDiffResult),
     ViewSnapshotMessage(ViewSnapshotMessage),
     ViewPatchMessage(ViewPatchMessage),
     ThemeMessage(ThemeMessage),
@@ -207,6 +209,14 @@ impl Serialize for Envelope {
             ),
             Envelope::ViewPageResult(v) => (
                 "view.page_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::ViewDiffRequest(v) => (
+                "view.diff",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::ViewDiffResult(v) => (
+                "view.diff_result",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::ViewSnapshotMessage(v) => (
@@ -435,6 +445,12 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "view.page_result" => serde_json::from_value(value)
                 .map(Envelope::ViewPageResult)
+                .map_err(D::Error::custom),
+            "view.diff" => serde_json::from_value(value)
+                .map(Envelope::ViewDiffRequest)
+                .map_err(D::Error::custom),
+            "view.diff_result" => serde_json::from_value(value)
+                .map(Envelope::ViewDiffResult)
                 .map_err(D::Error::custom),
             "view.snapshot" => serde_json::from_value(value)
                 .map(Envelope::ViewSnapshotMessage)
@@ -711,6 +727,18 @@ impl From<ViewPageRequest> for Envelope {
 impl From<ViewPageResult> for Envelope {
     fn from(v: ViewPageResult) -> Self {
         Envelope::ViewPageResult(v)
+    }
+}
+
+impl From<ViewDiffRequest> for Envelope {
+    fn from(v: ViewDiffRequest) -> Self {
+        Envelope::ViewDiffRequest(v)
+    }
+}
+
+impl From<ViewDiffResult> for Envelope {
+    fn from(v: ViewDiffResult) -> Self {
+        Envelope::ViewDiffResult(v)
     }
 }
 
@@ -1470,6 +1498,54 @@ pub struct ViewPageResult {
     pub id: String,
     #[serde(rename = "payload")]
     pub payload: ViewPage,
+}
+
+/// Client → daemon: a diff of an item of a view with the whole file around the change (the item's own carries a few lines of context). Replied to with view.diff_result, or bus.error not_found when the item has no diff of that path.
+/// Tagged `topic: "view.diff"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViewDiffRequest {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: ViewDiffParams,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViewDiffParams {
+    #[serde(rename = "session")]
+    pub session: String,
+    /// As in ViewRef.
+    #[serde(rename = "agent", default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// The item: a tool call, or an edit waiting for permission.
+    #[serde(rename = "ref")]
+    pub r#ref: String,
+    /// Which of its diffs, by the file's path.
+    #[serde(rename = "path")]
+    pub path: String,
+}
+
+/// Daemon → client: reply to view.diff.
+/// Tagged `topic: "view.diff_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViewDiffResult {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: ViewDiff,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ViewDiff {
+    #[serde(rename = "session")]
+    pub session: String,
+    #[serde(rename = "ref")]
+    pub r#ref: String,
+    #[serde(rename = "path")]
+    pub path: String,
+    /// The change as of when it was made, every line of the file around it, in one hunk.
+    #[serde(rename = "lines")]
+    pub lines: Vec<DiffLine>,
 }
 
 /// Client → daemon (acked).

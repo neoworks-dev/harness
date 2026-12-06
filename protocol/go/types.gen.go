@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -227,6 +227,18 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "view.page_result":
 		var v ViewPageResult
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "view.diff":
+		var v ViewDiffRequest
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "view.diff_result":
+		var v ViewDiffResult
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -1100,6 +1112,58 @@ func (v ViewPageResult) MarshalJSON() ([]byte, error) {
 		Tag string `json:"topic"`
 		plain
 	}{"view.page_result", plain(v)})
+}
+
+// ViewDiffRequest: Client → daemon: a diff of an item of a view with the whole file around the change (the item's own carries a few lines of context). Replied to with view.diff_result, or bus.error not_found when the item has no diff of that path.
+type ViewDiffRequest struct {
+	ID      string         `json:"id"`
+	Payload ViewDiffParams `json:"payload"`
+}
+
+func (ViewDiffRequest) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v ViewDiffRequest) MarshalJSON() ([]byte, error) {
+	type plain ViewDiffRequest
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"view.diff", plain(v)})
+}
+
+type ViewDiffParams struct {
+	Session string `json:"session"`
+	// As in ViewRef.
+	Agent *string `json:"agent,omitempty"`
+	// The item: a tool call, or an edit waiting for permission.
+	Ref string `json:"ref"`
+	// Which of its diffs, by the file's path.
+	Path string `json:"path"`
+}
+
+// ViewDiffResult: Daemon → client: reply to view.diff.
+type ViewDiffResult struct {
+	ID      string   `json:"id"`
+	Payload ViewDiff `json:"payload"`
+}
+
+func (ViewDiffResult) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v ViewDiffResult) MarshalJSON() ([]byte, error) {
+	type plain ViewDiffResult
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"view.diff_result", plain(v)})
+}
+
+type ViewDiff struct {
+	Session string `json:"session"`
+	Ref     string `json:"ref"`
+	Path    string `json:"path"`
+	// The change as of when it was made, every line of the file around it, in one hunk.
+	Lines []DiffLine `json:"lines"`
 }
 
 // ViewUnsubscribe: Client → daemon (acked).

@@ -669,6 +669,22 @@ export class Hub {
         this.send(client, { topic: "view.page_result", id: msg.id, payload });
         return;
       }
+      case "view.diff": {
+        const { session, agent, ref, path } = msg.payload;
+        if (!this.parts.views) {
+          this.fail(client, msg.id, "bad_request", "this daemon has no view resolver");
+          return;
+        }
+        if (!this.sessions.info(session)) throw new NotFoundError(`no session ${session}`);
+        const lines = this.parts.views.get(session, agent).wholeDiff(ref, path);
+        if (!lines) throw new NotFoundError(`no diff of ${path} in ${ref}`);
+        this.send(client, {
+          topic: "view.diff_result",
+          id: msg.id,
+          payload: { session, ref, path, lines },
+        });
+        return;
+      }
       case "ui.action": {
         const { action } = this.parts;
         if (!action) {
@@ -828,6 +844,7 @@ export class Hub {
       case "user.settings":
       case "speech.text":
       case "github.result":
+      case "view.diff_result":
         this.fail(
           client,
           "id" in msg ? msg.id : undefined,

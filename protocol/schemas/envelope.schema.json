@@ -98,6 +98,12 @@
           "$ref": "#/$defs/ViewPageResult"
         },
         {
+          "$ref": "#/$defs/ViewDiffRequest"
+        },
+        {
+          "$ref": "#/$defs/ViewDiffResult"
+        },
+        {
           "$ref": "#/$defs/ViewSnapshotMessage"
         },
         {
@@ -1065,6 +1071,85 @@
         }
       },
       "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "ViewDiffRequest": {
+      "description": "Client → daemon: a diff of an item of a view with the whole file around the change (the item's own carries a few lines of context). Replied to with view.diff_result, or bus.error not_found when the item has no diff of that path.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "view.diff"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ViewDiffParams"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "ViewDiffParams": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "agent": {
+          "type": "string",
+          "description": "As in ViewRef."
+        },
+        "ref": {
+          "type": "string",
+          "description": "The item: a tool call, or an edit waiting for permission."
+        },
+        "path": {
+          "type": "string",
+          "description": "Which of its diffs, by the file's path."
+        }
+      },
+      "required": ["session", "ref", "path"],
+      "additionalProperties": false
+    },
+    "ViewDiffResult": {
+      "description": "Daemon → client: reply to view.diff.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "view.diff_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ViewDiff"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "ViewDiff": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "description": "The change as of when it was made, every line of the file around it, in one hunk.",
+          "items": {
+            "$ref": "view.schema.json#/$defs/DiffLine"
+          }
+        }
+      },
+      "required": ["session", "ref", "path", "lines"],
       "additionalProperties": false
     },
     "ViewUnsubscribe": {

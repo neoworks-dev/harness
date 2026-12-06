@@ -5,6 +5,7 @@ import type { AppLibrary, CallTool, Program } from "@neoworks/neoui";
 import type {
   Block,
   Component,
+  DiffLine,
   ItemState,
   ListItem,
   ReviewAnswer,
@@ -311,6 +312,26 @@ export class SessionView {
   /** The seq of the last event applied. */
   get lastSeq(): number {
     return this.seq;
+  }
+
+  /**
+   * The diff of `path` in the item `ref` (a tool call's, or an edit waiting for permission) with
+   * the whole file around the change, for a client that wants to see it all (view.diff). The
+   * items carry only a few lines of context; this is the same change, as of when it was made.
+   * Undefined when the item has no diff of that path.
+   */
+  wholeDiff(ref: string, path: string): DiffLine[] | undefined {
+    const sources = [...this.calls.values(), ...this.permissions.values()];
+    for (const source of sources) {
+      const itemRef = "status" in source ? source.ref : `p-${source.id}`;
+      if (itemRef !== ref) continue;
+      for (const content of source.content ?? []) {
+        if (content.type === "diff" && content.path === path) {
+          return diffLines(content.oldText, content.newText, "whole");
+        }
+      }
+    }
+    return undefined;
   }
 
   /**

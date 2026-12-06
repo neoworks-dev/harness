@@ -31,6 +31,8 @@ export type Envelope =
   | ViewUnsubscribe
   | ViewPageRequest
   | ViewPageResult
+  | ViewDiffRequest
+  | ViewDiffResult
   | ViewSnapshotMessage
   | ViewPatchMessage
   | ThemeMessage
@@ -424,6 +426,38 @@ export interface ViewPageResult {
   topic: "view.page_result";
   id: string;
   payload: ViewPage;
+}
+
+/** Client → daemon: a diff of an item of a view with the whole file around the change (the item's own carries a few lines of context). Replied to with view.diff_result, or bus.error not_found when the item has no diff of that path. */
+export interface ViewDiffRequest {
+  topic: "view.diff";
+  id: string;
+  payload: ViewDiffParams;
+}
+
+export interface ViewDiffParams {
+  session: string;
+  /** As in ViewRef. */
+  agent?: string;
+  /** The item: a tool call, or an edit waiting for permission. */
+  ref: string;
+  /** Which of its diffs, by the file's path. */
+  path: string;
+}
+
+/** Daemon → client: reply to view.diff. */
+export interface ViewDiffResult {
+  topic: "view.diff_result";
+  id: string;
+  payload: ViewDiff;
+}
+
+export interface ViewDiff {
+  session: string;
+  ref: string;
+  path: string;
+  /** The change as of when it was made, every line of the file around it, in one hunk. */
+  lines: DiffLine[];
 }
 
 /** Client → daemon (acked). */
