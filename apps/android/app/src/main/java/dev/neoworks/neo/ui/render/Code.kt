@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +71,12 @@ private fun monoStyle() = NeoTypography.Caption.copy(
     color = NeoTheme.colors.text,
 )
 
+/**
+ * Set where code and diffs are the content itself, not a quote in a message (what a step ran or
+ * wrote): they are drawn flat, full width, without a box around them.
+ */
+val LocalFlatCode = compositionLocalOf { false }
+
 /** Code on a sunk box with its language and a copy button. A shell command wraps; code scrolls sideways. */
 @Composable
 fun CodeBox(code: String, language: String?, modifier: Modifier = Modifier) {
@@ -80,6 +87,19 @@ fun CodeBox(code: String, language: String?, modifier: Modifier = Modifier) {
     val shown = remember(code) { tailLines(code, CODE_LINES) }
     val text = remember(shown.first, lang, syntax) { highlight(shown.first, lang, syntax) }
     val wrap = lang == Lang.Shell
+    if (LocalFlatCode.current) {
+        Column(modifier.fillMaxWidth()) {
+            if (shown.second > 0) {
+                Text("… ${shown.second} earlier lines", style = NeoTypography.Caption, color = colors.faint)
+            }
+            if (wrap) {
+                BasicText(text, style = monoStyle())
+            } else {
+                BasicText(text, Modifier.horizontalScroll(rememberScrollState()), style = monoStyle(), softWrap = false)
+            }
+        }
+        return
+    }
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.sunken)) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(language.orEmpty(), Modifier.weight(1f), style = NeoTypography.Caption, color = colors.faint)
@@ -116,11 +136,17 @@ fun DiffBox(path: String?, lines: List<DiffLine>, modifier: Modifier = Modifier)
     var full by rememberSaveable { mutableStateOf(false) }
     val shown = rememberShown(path, lines)
     val shape = RoundedCornerShape(12.dp)
-    Column(modifier.fillMaxWidth().clip(shape).background(colors.surface).border(1.dp, colors.line, shape)) {
-        DiffHeader(path, lines, Modifier.clickable { full = true }) {
-            IconButton(PhosphorIcons.Regular.ArrowsOut, "Open full screen", { full = true }, size = ButtonSize.Small, iconSize = 14.dp)
+    val flat = LocalFlatCode.current
+    // Flat, a tap on the lines opens the viewer, as the header's button does on the framed one.
+    val frame = if (flat) Modifier.clickable { full = true } else Modifier.clip(shape).background(colors.surface).border(1.dp, colors.line, shape)
+    Column(modifier.fillMaxWidth().then(frame)) {
+        // Flat, the step's line already names the file: the lines are the content.
+        if (!flat) {
+            DiffHeader(path, lines, Modifier.clickable { full = true }) {
+                IconButton(PhosphorIcons.Regular.ArrowsOut, "Open full screen", { full = true }, size = ButtonSize.Small, iconSize = 14.dp)
+            }
+            Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
         }
-        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
         val digits = digitsOf(lines)
         Column(Modifier.horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
             shown.take(PREVIEW_LINES).forEach { DiffRow(it, digits, wrap = false) }

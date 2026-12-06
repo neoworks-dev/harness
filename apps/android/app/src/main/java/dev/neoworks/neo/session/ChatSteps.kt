@@ -68,6 +68,7 @@ import dev.neoworks.neo.protocol.ViewItem
 import dev.neoworks.neo.protocol.stringOrNull
 import dev.neoworks.neo.ui.render.ButtonView
 import dev.neoworks.neo.ui.render.Lang
+import dev.neoworks.neo.ui.render.LocalFlatCode
 import dev.neoworks.neo.ui.render.LocalRenderEnv
 import dev.neoworks.neo.ui.render.RenderComponent
 import dev.neoworks.neo.ui.render.buttons
@@ -136,10 +137,8 @@ internal fun StepsRow(row: ChatRow.Steps, viewModel: SessionViewModel, imageUrl:
             Icon(if (open) PhosphorIcons.Regular.CaretDown else PhosphorIcons.Regular.CaretRight, null, size = 12.dp, tint = colors.faint)
         }
         if (open) {
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                Box(Modifier.padding(start = 8.5.dp, end = 10.dp).width(1.dp).fillMaxHeight().background(colors.line))
-                Column(Modifier.weight(1f)) { row.items.forEach { StepLine(it, viewModel, imageUrl) } }
-            }
+            // In line with the chat, not indented under the header: nesting makes it harder to read.
+            Column(Modifier.fillMaxWidth()) { row.items.forEach { StepLine(it, viewModel, imageUrl) } }
         }
     }
 }
@@ -254,8 +253,9 @@ private fun StepLine(item: ViewItem, viewModel: SessionViewModel, imageUrl: susp
             }
         }
         if (open) {
-            Box(Modifier.padding(start = 28.dp, top = 2.dp, bottom = 8.dp)) {
-                CompositionLocalProvider(LocalRenderEnv provides env.env) {
+            // What it ran or wrote, full width and unboxed: the content itself, not a quote.
+            Box(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
+                CompositionLocalProvider(LocalRenderEnv provides env.env, LocalFlatCode provides true) {
                     if (item.kind == "thought") {
                         CompositionLocalProvider(LocalContentColor provides colors.muted) { RenderComponent(item.component) }
                     } else {

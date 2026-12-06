@@ -109,6 +109,7 @@ fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPai
                 }
                 section("ask", "Needs you", groups.needsAnswer, now, onOpen)
                 section("work", "Working", groups.working, now, onOpen)
+                section("turn", "Your turn", groups.yourTurn, now, onOpen)
                 val recent = if (showAll) groups.recent else groups.recent.take(RECENT)
                 section("recent", "Recent", recent, now, onOpen)
                 if (!showAll && groups.recent.size > RECENT) {

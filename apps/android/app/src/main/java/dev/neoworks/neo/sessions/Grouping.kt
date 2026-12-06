@@ -1,5 +1,5 @@
 // How the session list is ordered for the phone, as plain functions: what needs the user's answer
-// first, then what is working, then the rest by activity. A subagent's session is folded into the
+// first, then what is working, then what ended with a reply not read yet, then the rest by activity. A subagent's session is folded into the
 // one that delegated it: its row counts them, and their questions and work are the parent's too.
 package dev.neoworks.neo.sessions
 
@@ -10,8 +10,11 @@ data class SessionRow(val info: SessionInfo, val subagents: List<SessionInfo> = 
     /** Open questions here and in its subagents. */
     val asking: Int get() = (info.asking ?: 0) + subagents.sumOf { it.asking ?: 0 }
 
-    /** Whether it or a subagent of it is in a turn. */
-    val working: Boolean get() = info.running || subagents.any { it.running }
+    /** Whether it or a subagent of it is in a turn, or it waits on subagents still working. */
+    val working: Boolean get() = info.running || subagents.any { it.running } || !info.waitingOn.isNullOrEmpty()
+
+    /** Its turn ended and the user hasn't opened it since: the reply waits for them. */
+    val yourTurn: Boolean get() = asking == 0 && !working && info.unseen == true
 
     val runningSubagents: Int get() = subagents.count { it.running }
 }
@@ -19,6 +22,8 @@ data class SessionRow(val info: SessionInfo, val subagents: List<SessionInfo> = 
 data class SessionGroups(
     val needsAnswer: List<SessionRow>,
     val working: List<SessionRow>,
+    /** Ended with a reply not read yet. */
+    val yourTurn: List<SessionRow>,
     val recent: List<SessionRow>,
 )
 
@@ -51,7 +56,8 @@ fun groupSessions(sessions: List<SessionInfo>): SessionGroups {
     return SessionGroups(
         needsAnswer = rows.filter { it.asking > 0 },
         working = rows.filter { it.asking == 0 && it.working },
-        recent = rows.filter { it.asking == 0 && !it.working },
+        yourTurn = rows.filter { it.yourTurn },
+        recent = rows.filter { it.asking == 0 && !it.working && !it.yourTurn },
     )
 }
 

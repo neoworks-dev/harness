@@ -1,6 +1,7 @@
 package dev.neoworks.neo
 
 import dev.neoworks.neo.protocol.SessionInfo
+import dev.neoworks.neo.sessions.ACTIVE_LINGER_MS
 import dev.neoworks.neo.sessions.sidebar
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -13,10 +14,35 @@ class SidebarTest {
         running: Boolean = false,
         asking: Int? = null,
         parent: String? = null,
+        unseen: Boolean? = null,
+        waitingOn: List<String>? = null,
     ) = SessionInfo(
         id = id, cwd = cwd, createdAt = 0, lastActivity = at, lastSeq = 0,
         state = if (running) "running" else "idle", asking = asking, parent = parent,
+        unseen = unseen, waitingOn = waitingOn,
     )
+
+    @Test
+    fun activeKeepsWhatWaitsOnTheUserOrEndedAMomentAgo() {
+        val now = 100 * 60_000L
+        val lists = sidebar(
+            listOf(
+                session("old", at = 0),
+                session("reply", at = 1, unseen = true),
+                session("subs", at = 2, waitingOn = listOf("researcher")),
+                session("ask", at = 3, asking = 1),
+                session("just", at = now - 60_000),
+            ),
+            emptySet(),
+            null,
+            now,
+        )
+        // Asking, then working (waiting on subagents), then a reply not read, then a moment ago.
+        assertEquals(listOf("ask", "subs", "reply", "just"), lists.active.map { it.info.id })
+        assertEquals(listOf("old"), lists.chats.map { it.info.id })
+        val later = sidebar(listOf(session("just", at = now - 60_000)), emptySet(), null, now + ACTIVE_LINGER_MS)
+        assertEquals(listOf("just"), later.chats.map { it.info.id })
+    }
 
     @Test
     fun projectsComeFromTheWorkingDirectoriesNewestFirst() {

@@ -10,8 +10,10 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,6 +28,7 @@ import dev.neoworks.neo.session.SessionScreen
 import dev.neoworks.neo.session.SessionViewModel
 import dev.neoworks.neo.sessions.SessionsScreen
 import dev.neoworks.neo.sessions.sidebar
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val OVERVIEW = "overview"
@@ -51,7 +54,15 @@ fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> U
     val connection by app.bus.state.collectAsStateWithLifecycle()
     val pinned by app.places.pinned.collectAsStateWithLifecycle()
     val project by app.places.project.collectAsStateWithLifecycle()
-    val lists = remember(sessions, pinned, project) { sidebar(sessions, pinned, project) }
+    // A minute's tick, so a chat that ended a while ago leaves Active without a session changing.
+    var minute by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(60_000)
+            minute = System.currentTimeMillis()
+        }
+    }
+    val lists = remember(sessions, pinned, project, minute) { sidebar(sessions, pinned, project, minute) }
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.arguments?.getString("id")
 
