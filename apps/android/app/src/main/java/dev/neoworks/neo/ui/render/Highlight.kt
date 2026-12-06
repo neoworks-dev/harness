@@ -7,6 +7,7 @@ package dev.neoworks.neo.ui.render
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -28,20 +29,36 @@ data class SyntaxColors(
     val operator: Color,
 )
 
+/**
+ * Catppuccin, as its style guide maps the tokens: keywords mauve, strings green, numbers peach,
+ * comments overlay 2, calls blue, types yellow, variables maroon, operators sky.
+ */
+internal val CatppuccinMocha = SyntaxColors(
+    keyword = Color(0xFFCBA6F7),
+    string = Color(0xFFA6E3A1),
+    number = Color(0xFFFAB387),
+    comment = Color(0xFF9399B2),
+    call = Color(0xFF89B4FA),
+    type = Color(0xFFF9E2AF),
+    variable = Color(0xFFEBA0AC),
+    operator = Color(0xFF89DCEB),
+)
+
+internal val CatppuccinLatte = SyntaxColors(
+    keyword = Color(0xFF8839EF),
+    string = Color(0xFF40A02B),
+    number = Color(0xFFFE640B),
+    comment = Color(0xFF7C7F93),
+    call = Color(0xFF1E66F5),
+    type = Color(0xFFDF8E1D),
+    variable = Color(0xFFE64553),
+    operator = Color(0xFF04A5E5),
+)
+
+/** Mocha on a dark canvas, Latte on a light one. */
 @Composable
-fun syntaxColors(): SyntaxColors {
-    val c = NeoTheme.colors
-    return SyntaxColors(
-        keyword = c.info,
-        string = c.success,
-        number = c.warning,
-        comment = c.faint,
-        call = c.lake,
-        type = c.larch,
-        variable = c.warning,
-        operator = c.muted,
-    )
-}
+fun syntaxColors(): SyntaxColors =
+    if (NeoTheme.colors.canvas.luminance() < 0.5f) CatppuccinMocha else CatppuccinLatte
 
 enum class Lang { Shell, CLike, Python, Json, Yaml, None }
 
