@@ -21,6 +21,7 @@ import { NotFoundError, type SessionManager } from "./sessions.ts";
 import type { SessionStore } from "./store.ts";
 import type { Terminals } from "./terminals.ts";
 import type { LiveRelay } from "./live.ts";
+import type { SearchIndex } from "./search.ts";
 import type { ConnectorRegistry } from "./gateway/registry.ts";
 import { parseViewKey, type ViewManager, viewKey } from "./view/views.ts";
 import { BadRequestError, type FocusManager } from "./focus.ts";
@@ -74,6 +75,8 @@ export interface HubParts {
   remoteTerminals?: boolean;
   /** What apps show while the agent drives them, for the user (live.*). */
   live?: LiveRelay<Client>;
+  /** Every session's conversation, searchable (session.search). */
+  search?: SearchIndex;
 }
 
 /** What a command can do with the client that ran it. */
@@ -836,6 +839,16 @@ export class Hub {
       case "terminal.close":
         this.terminalsFor(client).close(msg.payload.terminal);
         this.send(client, { topic: "bus.ack", id: msg.id });
+        return;
+      case "session.search": {
+        if (!this.parts.search) throw new BadRequestError("this daemon has no search");
+        const { query, session, limit } = msg.payload;
+        const hits = this.parts.search.search(query, limit ?? 50, session);
+        this.send(client, { topic: "session.search_result", id: msg.id, payload: { hits } });
+        return;
+      }
+      case "session.search_result":
+        this.fail(client, msg.id, "bad_request", "session.search_result is daemon → client only");
         return;
       case "live.frame": {
         const live = this.requireLive();

@@ -88,6 +88,8 @@ pub enum Envelope {
     LiveEndMessage(LiveEndMessage),
     LiveControlMessage(LiveControlMessage),
     LiveInputMessage(LiveInputMessage),
+    SessionSearchMessage(SessionSearchMessage),
+    SessionSearchResultMessage(SessionSearchResultMessage),
     /// A variant this version doesn't know; re-serializes unchanged.
     Unknown(serde_json::Value),
 }
@@ -362,6 +364,14 @@ impl Serialize for Envelope {
                 "live.input",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
+            Envelope::SessionSearchMessage(v) => (
+                "session.search",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SessionSearchResultMessage(v) => (
+                "session.search_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
             Envelope::Unknown(v) => return v.serialize(serializer),
         };
         with_tag("topic", tag, value).serialize(serializer)
@@ -576,6 +586,12 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "live.input" => serde_json::from_value(value)
                 .map(Envelope::LiveInputMessage)
+                .map_err(D::Error::custom),
+            "session.search" => serde_json::from_value(value)
+                .map(Envelope::SessionSearchMessage)
+                .map_err(D::Error::custom),
+            "session.search_result" => serde_json::from_value(value)
+                .map(Envelope::SessionSearchResultMessage)
                 .map_err(D::Error::custom),
             _ => Ok(Envelope::Unknown(value)),
         }
@@ -981,6 +997,18 @@ impl From<LiveControlMessage> for Envelope {
 impl From<LiveInputMessage> for Envelope {
     fn from(v: LiveInputMessage) -> Self {
         Envelope::LiveInputMessage(v)
+    }
+}
+
+impl From<SessionSearchMessage> for Envelope {
+    fn from(v: SessionSearchMessage) -> Self {
+        Envelope::SessionSearchMessage(v)
+    }
+}
+
+impl From<SessionSearchResultMessage> for Envelope {
+    fn from(v: SessionSearchResultMessage) -> Self {
+        Envelope::SessionSearchResultMessage(v)
     }
 }
 
@@ -2378,6 +2406,70 @@ pub struct LiveKey {
 pub struct LiveText {
     #[serde(rename = "text")]
     pub text: String,
+}
+
+/// Client → daemon: finds words in every session's conversation (what the user said, the agent's replies, tool calls' titles). Each word matches as a prefix; all must be there. Replied to with session.search_result.
+/// Tagged `topic: "session.search"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionSearchMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionSearch,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionSearch {
+    #[serde(rename = "query")]
+    pub query: String,
+    /// Only this session's.
+    #[serde(rename = "session", default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// At most this many hits (default 50).
+    #[serde(rename = "limit", default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<i64>,
+}
+
+/// Daemon → client: reply to session.search, the best match first.
+/// Tagged `topic: "session.search_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionSearchResultMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionSearchResult,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionSearchResult {
+    #[serde(rename = "hits")]
+    pub hits: Vec<SessionSearchHit>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SessionSearchKind {
+    #[serde(rename = "user")]
+    User,
+    #[serde(rename = "agent")]
+    Agent,
+    #[serde(rename = "tool")]
+    Tool,
+}
+
+/// A text that matched: where it is (the session, the seq of the event it starts at) and the words around the match, the matched ones in [brackets].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionSearchHit {
+    #[serde(rename = "session")]
+    pub session: String,
+    #[serde(rename = "seq")]
+    pub seq: i64,
+    #[serde(rename = "kind")]
+    pub kind: SessionSearchKind,
+    /// Unix ms.
+    #[serde(rename = "ts")]
+    pub ts: i64,
+    #[serde(rename = "snippet")]
+    pub snippet: String,
 }
 
 /// Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client.

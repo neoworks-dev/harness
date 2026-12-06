@@ -27,6 +27,7 @@ export const REPLY_TOPICS = {
   "asset.get": "asset.info",
   "asset.fetch": "asset.info",
   "live.control": "bus.ack",
+  "session.search": "session.search_result",
 } as const satisfies Partial<Record<Topic, Topic>>;
 
 export type RequestTopic = keyof typeof REPLY_TOPICS;

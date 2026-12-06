@@ -20,6 +20,7 @@ import type {
   SessionCreateParams,
   SessionInfo,
   SessionInput,
+  SessionSearchHit,
   WaitingInput,
   SessionSettingsPayload,
   Theme,
@@ -345,6 +346,19 @@ export class Client {
   answerSecret(id: string, value?: string): void {
     const payload = value === undefined ? { id } : { id, value };
     this.connection.send({ topic: "secret.answer", payload });
+  }
+
+  /**
+   * Finds words in every session's conversation (or `options.session`'s): what the user said, the
+   * agent's replies, tool calls' titles. Each word matches as a prefix and all must be there; the
+   * best match comes first, with the words around it.
+   */
+  async search(
+    query: string,
+    options: { session?: string; limit?: number } = {},
+  ): Promise<SessionSearchHit[]> {
+    const { hits } = await this.connection.request("session.search", { query, ...options });
+    return hits;
   }
 
   // ---- Live views (live.*): what an app shows while the agent drives it, for the user only ----

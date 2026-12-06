@@ -67,7 +67,9 @@ export type Envelope =
   | LiveFrameMessage
   | LiveEndMessage
   | LiveControlMessage
-  | LiveInputMessage;
+  | LiveInputMessage
+  | SessionSearchMessage
+  | SessionSearchResultMessage;
 
 export type EnvelopeTag = Envelope["topic"];
 
@@ -918,6 +920,44 @@ export interface LiveKey {
 export interface LiveText {
   type: "text";
   text: string;
+}
+
+/** Client → daemon: finds words in every session's conversation (what the user said, the agent's replies, tool calls' titles). Each word matches as a prefix; all must be there. Replied to with session.search_result. */
+export interface SessionSearchMessage {
+  topic: "session.search";
+  id: string;
+  payload: SessionSearch;
+}
+
+export interface SessionSearch {
+  query: string;
+  /** Only this session's. */
+  session?: string;
+  /** At most this many hits (default 50). */
+  limit?: number;
+}
+
+/** Daemon → client: reply to session.search, the best match first. */
+export interface SessionSearchResultMessage {
+  topic: "session.search_result";
+  id: string;
+  payload: SessionSearchResult;
+}
+
+export interface SessionSearchResult {
+  hits: SessionSearchHit[];
+}
+
+export type SessionSearchKind = "user" | "agent" | "tool";
+
+/** A text that matched: where it is (the session, the seq of the event it starts at) and the words around the match, the matched ones in [brackets]. */
+export interface SessionSearchHit {
+  session: string;
+  seq: number;
+  kind: SessionSearchKind;
+  /** Unix ms. */
+  ts: number;
+  snippet: string;
 }
 
 /** Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client. */

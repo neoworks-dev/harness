@@ -49,6 +49,7 @@ import { SessionSummaries } from "./summaries.ts";
 import { type ConnectUpstream, connectMcp } from "./gateway/upstream.ts";
 import { type Client, Hub, PROTOCOL_VERSION } from "./hub.ts";
 import { LiveRelay } from "./live.ts";
+import { SearchIndex } from "./search.ts";
 import type { Logger } from "./log.ts";
 import type { DaemonPaths } from "./paths.ts";
 import type { RemoteListen } from "./remote.ts";
@@ -145,6 +146,12 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   const { paths, agent, log } = options;
   mkdirSync(paths.dataDir, { recursive: true, mode: 0o700 });
   const store = new SessionStore(paths.db);
+  // Every session's conversation, searchable (session.search); kept beside the sessions, in memory
+  // when they are.
+  const search = new SearchIndex(
+    paths.db === ":memory:" ? ":memory:" : join(paths.dataDir, "search.db"),
+  );
+  const stopSearch = search.follow(store);
   const assets = new AssetStore(join(paths.dataDir, "assets"));
   const connectors = new ConnectorRegistry(
     store,
@@ -468,6 +475,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     () => connectors.library(),
   );
   sessions.onRemove((session) => views.forget(session));
+  sessions.onRemove((session) => search.forget(session));
   const actions = new ActionRunner({
     store,
     sessions,
@@ -566,6 +574,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       terminals,
       remoteTerminals: options.remote?.terminals !== false,
       live,
+      search,
     },
   );
   // The agent's write/edit results carry diffs; each one means a file changed on disk.
@@ -644,6 +653,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       await stdioServers.close();
       await connectors.close();
       hub.close();
+      stopSearch();
+      search.close();
       store.close();
     },
   };

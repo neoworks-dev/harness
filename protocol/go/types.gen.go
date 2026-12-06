@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionSearchMessage, SessionSearchResultMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -449,6 +449,18 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "live.input":
 		var v LiveInputMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.search":
+		var v SessionSearchMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.search_result":
+		var v SessionSearchResultMessage
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -2097,6 +2109,70 @@ func (v LiveText) MarshalJSON() ([]byte, error) {
 		Tag string `json:"type"`
 		plain
 	}{"text", plain(v)})
+}
+
+// SessionSearchMessage: Client → daemon: finds words in every session's conversation (what the user said, the agent's replies, tool calls' titles). Each word matches as a prefix; all must be there. Replied to with session.search_result.
+type SessionSearchMessage struct {
+	ID      string        `json:"id"`
+	Payload SessionSearch `json:"payload"`
+}
+
+func (SessionSearchMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionSearchMessage) MarshalJSON() ([]byte, error) {
+	type plain SessionSearchMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.search", plain(v)})
+}
+
+type SessionSearch struct {
+	Query string `json:"query"`
+	// Only this session's.
+	Session *string `json:"session,omitempty"`
+	// At most this many hits (default 50).
+	Limit *int64 `json:"limit,omitempty"`
+}
+
+// SessionSearchResultMessage: Daemon → client: reply to session.search, the best match first.
+type SessionSearchResultMessage struct {
+	ID      string              `json:"id"`
+	Payload SessionSearchResult `json:"payload"`
+}
+
+func (SessionSearchResultMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionSearchResultMessage) MarshalJSON() ([]byte, error) {
+	type plain SessionSearchResultMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.search_result", plain(v)})
+}
+
+type SessionSearchResult struct {
+	Hits []SessionSearchHit `json:"hits"`
+}
+
+type SessionSearchKind string
+
+const (
+	SessionSearchKindUser  SessionSearchKind = "user"
+	SessionSearchKindAgent SessionSearchKind = "agent"
+	SessionSearchKindTool  SessionSearchKind = "tool"
+)
+
+// SessionSearchHit: A text that matched: where it is (the session, the seq of the event it starts at) and the words around the match, the matched ones in [brackets].
+type SessionSearchHit struct {
+	Session string            `json:"session"`
+	Seq     int64             `json:"seq"`
+	Kind    SessionSearchKind `json:"kind"`
+	// Unix ms.
+	Ts      int64  `json:"ts"`
+	Snippet string `json:"snippet"`
 }
 
 // FileChangedMessage: Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client.

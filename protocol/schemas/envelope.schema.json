@@ -207,6 +207,12 @@
         },
         {
           "$ref": "#/$defs/LiveInputMessage"
+        },
+        {
+          "$ref": "#/$defs/SessionSearchMessage"
+        },
+        {
+          "$ref": "#/$defs/SessionSearchResultMessage"
         }
       ],
       "discriminator": {
@@ -2250,6 +2256,101 @@
         }
       },
       "required": ["type", "text"],
+      "additionalProperties": false
+    },
+    "SessionSearchMessage": {
+      "description": "Client → daemon: finds words in every session's conversation (what the user said, the agent's replies, tool calls' titles). Each word matches as a prefix; all must be there. Replied to with session.search_result.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.search"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionSearch"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionSearch": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string",
+          "description": "Only this session's."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "At most this many hits (default 50)."
+        }
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    },
+    "SessionSearchResultMessage": {
+      "description": "Daemon → client: reply to session.search, the best match first.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.search_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionSearchResult"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionSearchResult": {
+      "type": "object",
+      "properties": {
+        "hits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SessionSearchHit"
+          }
+        }
+      },
+      "required": ["hits"],
+      "additionalProperties": false
+    },
+    "SessionSearchKind": {
+      "type": "string",
+      "enum": ["user", "agent", "tool"]
+    },
+    "SessionSearchHit": {
+      "description": "A text that matched: where it is (the session, the seq of the event it starts at) and the words around the match, the matched ones in [brackets].",
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/SessionSearchKind"
+        },
+        "ts": {
+          "type": "integer",
+          "description": "Unix ms."
+        },
+        "snippet": {
+          "type": "string"
+        }
+      },
+      "required": ["session", "seq", "kind", "ts", "snippet"],
       "additionalProperties": false
     },
     "FileChangedMessage": {
