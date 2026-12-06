@@ -17,6 +17,7 @@ import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.bus.BusClient
 import dev.neoworks.neo.bus.BusException
 import dev.neoworks.neo.bus.BusState
+import dev.neoworks.neo.bus.Reconnect
 import dev.neoworks.neo.bus.ViewLeases
 import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.Outgoing
@@ -51,6 +52,8 @@ data class SessionState(
     /** The last request that failed, for a snackbar; cleared by [SessionViewModel.dismissError]. */
     val error: String? = null,
     val connection: BusState = BusState.Disconnected,
+    /** Why the connection is down and when the next try is, while it is retried. */
+    val reconnect: Reconnect? = null,
     /** A message, button press or cancel is waiting for the daemon's answer. */
     val sending: Boolean = false,
     /** [view] is from before the connection dropped; a fresh snapshot is pending. Nothing live reaches it. */
@@ -112,6 +115,9 @@ class SessionViewModel(
                     if (event is SessionEvent.Removed && event.id == id) _state.update { it.copy(removed = true) }
                 }
             }
+        }
+        viewModelScope.launch {
+            bus.reconnect.collect { reconnect -> _state.update { it.copy(reconnect = reconnect) } }
         }
         viewModelScope.launch {
             bus.state.collectLatest { connection ->
@@ -199,6 +205,11 @@ class SessionViewModel(
     }
 
     fun dismissError() = _state.update { it.copy(error = null) }
+
+    /** Tries the connection now: ends a backoff wait, or starts over after a refusal. */
+    fun reconnectNow() {
+        if (bus.state.value is BusState.Failed) bus.retryNow() else bus.reconnectNow()
+    }
 
     private fun act(build: (String) -> JsonObject) {
         viewModelScope.launch {

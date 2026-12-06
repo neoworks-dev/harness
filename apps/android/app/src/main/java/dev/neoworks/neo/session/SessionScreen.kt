@@ -38,6 +38,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,7 +74,9 @@ import com.adamglin.phosphoricons.regular.SquaresFour
 import com.adamglin.phosphoricons.regular.Terminal
 import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.bus.BusState
+import dev.neoworks.neo.bus.Reconnect
 import dev.neoworks.neo.protocol.SessionUsage
+import dev.neoworks.neo.protocol.TextComponent
 import dev.neoworks.neo.protocol.ViewItem
 import dev.neoworks.neo.sessions.projectName
 import dev.neoworks.neo.ui.render.LocalRenderEnv
@@ -84,6 +87,7 @@ import dev.neoworks.neo.ui.render.takesNote
 import dev.neoworks.ui.ButtonSize
 import dev.neoworks.ui.ButtonVariant
 import dev.neoworks.ui.Icon
+import dev.neoworks.ui.Button
 import dev.neoworks.ui.IconButton
 import dev.neoworks.ui.LoadingSpinner
 import dev.neoworks.ui.NeoTheme
@@ -92,6 +96,7 @@ import dev.neoworks.ui.StatusTone
 import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoRadius
 import dev.neoworks.ui.tokens.NeoTypography
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** One session as a chat: the newest at the bottom, the composer under it. */
@@ -138,6 +143,7 @@ fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit, onOpenAgent: 
                 onChanges = { showChanges = true },
                 onSettings = { showSettings = true },
             )
+            OfflineStrip(state.connection, state.reconnect, viewModel::reconnectNow)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (view == null) {
                     LoadingSpinner(Modifier.align(Alignment.Center), color = NeoTheme.colors.muted)
@@ -240,9 +246,9 @@ private fun TopBar(
                     UsageChip(usage)
                 }
             }
-            when {
-                offline -> StatusBadge(tone = StatusTone.Red) { Text("Offline") }
-                running -> StatusBadge(tone = StatusTone.Green) {
+            // Offline is the strip under the bar; then nothing here is live.
+            if (running && !offline) {
+                StatusBadge(tone = StatusTone.Green) {
                     LoadingSpinner(size = 10.dp, thickness = 1.5f, color = colors.success)
                     Text("Working")
                 }
@@ -380,14 +386,86 @@ private fun AgentItem(item: ViewItem) {
     }
 }
 
+/** What to say while the desktop is out of reach: a line, and the line under it. Null when connected. */
+internal fun offlineText(connection: BusState, reconnect: Reconnect?, now: Long): Pair<String, String?>? = when (connection) {
+    is BusState.Connected -> null
+    is BusState.Failed -> "Not connected" to connection.reason
+    BusState.Disconnected -> "Disconnected" to null
+    BusState.Connecting -> if (reconnect == null) {
+        "Connecting to your desktop…" to null
+    } else {
+        val seconds = ((reconnect.at - now + 999) / 1000).coerceAtLeast(0)
+        "Can't reach your desktop. Is Tailscale on?" to
+            if (seconds > 0) "Trying again in ${seconds}s" else "Trying again…"
+    }
+}
+
+/** Under the top bar while not connected; shown after a moment, so a quick reconnect doesn't flash it. */
 @Composable
-private fun NoticeItem(item: ViewItem) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box(Modifier.clip(RoundedCornerShape(10.dp)).background(NeoTheme.colors.sunken).padding(horizontal = 12.dp, vertical = 6.dp)) {
-            CompositionLocalProvider(LocalContentColor provides NeoTheme.colors.muted) { RenderComponent(item.component) }
+private fun OfflineStrip(connection: BusState, reconnect: Reconnect?, onRetry: () -> Unit) {
+    val colors = NeoTheme.colors
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var shown by remember { mutableStateOf(false) }
+    val down = connection !is BusState.Connected
+    LaunchedEffect(down) {
+        shown = false
+        if (!down) return@LaunchedEffect
+        delay(1_500)
+        shown = true
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    val text = offlineText(connection, reconnect, now)
+    if (!shown || text == null) return
+    val (line, detail) = text
+    Row(
+        Modifier.fillMaxWidth().background(colors.sunken).padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(if (connection is BusState.Failed) colors.danger else colors.warning))
+        Column(Modifier.weight(1f)) {
+            Text(line, style = NeoTypography.BodySmall, color = colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            detail?.let { Text(it, style = NeoTypography.Caption, color = colors.muted, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        if (connection !is BusState.Disconnected) {
+            Button(onClick = onRetry, variant = ButtonVariant.Ghost, size = ButtonSize.Small) { Text("Retry") }
         }
     }
 }
+
+@Composable
+private fun NoticeItem(item: ViewItem) {
+    // Apps coming and going are one muted line, the rest (their tools) a tap away; an error shows whole.
+    val component = item.component
+    val quiet = (component as? TextComponent)?.tone != "danger"
+    var open by rememberSaveable(item.ref) { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.clip(RoundedCornerShape(10.dp)).background(NeoTheme.colors.sunken)
+                .clickable(enabled = quiet) { open = !open }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            if (quiet && !open) {
+                Text(
+                    noticeLine(component.plainText()),
+                    style = NeoTypography.Caption,
+                    color = NeoTheme.colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            } else {
+                CompositionLocalProvider(LocalContentColor provides NeoTheme.colors.muted) { RenderComponent(component) }
+            }
+        }
+    }
+}
+
+/** A notice in one line: `kit connected (v1): bidi, helper · now in pad` is `kit connected · now in pad`. */
+internal fun noticeLine(text: String): String =
+    text.split(" · ").joinToString(" · ") { part -> part.substringBefore(" (v").substringBefore(": ") }
 
 /** A surface of the session: a neoui program that stays, with the close button every client gives it. */
 @Composable

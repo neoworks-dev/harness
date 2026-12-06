@@ -2,7 +2,7 @@
 // evaluated the program; this draws UiNodes, keeps what is purely visual (selected tab, open
 // accordion, what is typed in a field) and sends what the user does: neoui.input and neoui.press.
 // Phone first: a Grid is one column, a row wraps, tables scroll sideways. What isn't drawn here
-// (charts, shapes, sliders…) is a compact dump of its props, its child nodes still drawn.
+// (charts, shapes, the dev components…) is a compact dump of its props, its child nodes still drawn.
 package dev.neoworks.neo.ui.render
 
 import androidx.compose.foundation.BorderStroke
@@ -48,6 +48,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -270,6 +271,10 @@ fun UiNodeView(node: UiNode, modifier: Modifier = Modifier) {
         "Select" -> UiSelect(node, modifier)
         "RadioGroup" -> UiChoices(node, cards = false, modifier = modifier)
         "OptionCards" -> UiChoices(node, cards = true, modifier = modifier)
+        "CheckBoxGroup" -> UiCheckGroup(node, modifier)
+        "SwitchGroup" -> UiSwitchGroup(node, modifier)
+        "Slider" -> UiSlider(node, modifier)
+        "DatePicker" -> UiTextField(node, multiline = false, modifier = modifier)
         else -> GenericNode(node, modifier)
     }
 }
@@ -836,6 +841,103 @@ private fun UiChoices(node: UiNode, cards: Boolean, modifier: Modifier) {
         }
     }
 }
+
+/** One line of a CheckBoxGroup or SwitchGroup: the control, the label, the description under it. */
+@Composable
+private fun GroupItem(item: UiNode, on: Boolean, isSwitch: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable(enabled = enabled) { change(!on) }.padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (isSwitch) Switch(on, change, enabled = enabled) else Checkbox(on, change, enabled = enabled)
+        Column(Modifier.weight(1f)) {
+            Text(item.str("label") ?: item.str("name").orEmpty(), style = MaterialTheme.typography.bodyMedium)
+            item.str("description")?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** CheckBoxGroup: its value is the list of the checked items' names, in the items' order. */
+@Composable
+private fun UiCheckGroup(node: UiNode, modifier: Modifier) {
+    val doc = LocalUiDoc.current
+    val key = node.key
+    val items = remember(node) { node.nodes("items") }
+    val value = remember(node) { node.strings("value").toSet() }
+    var checked by remember(key) { mutableStateOf(value) }
+    LaunchedEffect(value) { checked = value }
+    val enabled = key != null && doc?.streaming != true
+    Column(modifier.fillMaxWidth()) {
+        items.forEach { item ->
+            val name = item.str("name").orEmpty()
+            GroupItem(item, name in checked, isSwitch = false, enabled = enabled) { on ->
+                checked = if (on) checked + name else checked - name
+                val list = items.mapNotNull { it.str("name") }.filter { it in checked }
+                if (key != null) doc?.input(key, JsonArray(list.map { JsonPrimitive(it) }), debounce = false)
+            }
+        }
+    }
+}
+
+/** SwitchGroup: its value is an object of item name to on/off; a change sends the one item. */
+@Composable
+private fun UiSwitchGroup(node: UiNode, modifier: Modifier) {
+    val doc = LocalUiDoc.current
+    val key = node.key
+    val items = remember(node) { node.nodes("items") }
+    val value = remember(node) {
+        val given = node.props["value"] as? JsonObject
+        items.associate { item ->
+            val name = item.str("name").orEmpty()
+            name to ((given?.get(name) as? JsonPrimitive)?.booleanOrNull ?: item.bool("checked") ?: false)
+        }
+    }
+    var state by remember(key) { mutableStateOf(value) }
+    LaunchedEffect(value) { state = value }
+    val enabled = key != null && doc?.streaming != true
+    Column(modifier.fillMaxWidth()) {
+        items.forEach { item ->
+            val name = item.str("name").orEmpty()
+            GroupItem(item, state[name] == true, isSwitch = true, enabled = enabled) { on ->
+                state = state + (name to on)
+                if (key != null) doc?.input(key, buildJsonObject { put(name, on) }, debounce = false)
+            }
+        }
+    }
+}
+
+@Composable
+private fun UiSlider(node: UiNode, modifier: Modifier) {
+    val doc = LocalUiDoc.current
+    val key = node.key
+    val min = node.num("min") ?: 0.0
+    val max = (node.num("max") ?: 100.0).coerceAtLeast(min)
+    val step = node.num("step")?.takeIf { it > 0 }
+    val value = (node.num("value") ?: min).coerceIn(min, max)
+    var current by remember(key) { mutableStateOf(value) }
+    LaunchedEffect(value) { current = value }
+    val enabled = key != null && doc?.streaming != true
+    val steps = step?.let { (((max - min) / it).toInt() - 1).coerceAtLeast(0) } ?: 0
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Slider(
+            value = current.toFloat(),
+            onValueChange = { current = it.toDouble() },
+            onValueChangeFinished = { if (key != null) doc?.input(key, JsonPrimitive(current), debounce = false) },
+            modifier = Modifier.weight(1f),
+            enabled = enabled,
+            valueRange = min.toFloat()..max.toFloat(),
+            steps = steps,
+        )
+        Text(sliderLabel(current, step), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** The number beside a Slider: whole when the step is whole, else to two places. */
+internal fun sliderLabel(value: Double, step: Double?): String =
+    if (step == null || step % 1.0 == 0.0) Math.round(value).toString() else "%.2f".format(value).trimEnd('0').trimEnd('.')
 
 // ---- Everything else ------------------------------------------------------------------------
 

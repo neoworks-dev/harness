@@ -113,7 +113,8 @@ internal fun StepsRow(row: ChatRow.Steps, viewModel: SessionViewModel, imageUrl:
             }
             Text(
                 if (row.running) stepTitle(headline) else "${row.items.size} steps",
-                Modifier.weight(1f, fill = false),
+                // Running, the title is long and shortens; done, the count is short and the summary takes the room.
+                if (row.running) Modifier.weight(1f, fill = false) else Modifier,
                 style = NeoTypography.BodySmall,
                 color = colors.muted,
                 maxLines = 1,
