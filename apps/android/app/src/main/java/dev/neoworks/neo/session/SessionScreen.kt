@@ -310,6 +310,8 @@ internal fun Chat(state: SessionState, viewModel: SessionViewModel, imageUrl: su
                 }
             }
         }
+        // Under the Latest button, which keeps its taps.
+        ChatScrollbar(listState, Modifier.align(Alignment.CenterEnd).padding(vertical = 8.dp)) { follow = false }
         AnimatedVisibility(!follow, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
             IconButton(
                 PhosphorIcons.Bold.ArrowDown,
@@ -359,15 +361,19 @@ private fun ChatItem(item: ViewItem, viewModel: SessionViewModel, imageUrl: susp
 @Composable
 private fun UserItem(item: ViewItem) {
     val colors = NeoTheme.colors
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+    // The send button's fill, so what the user said stands apart from the replies at a glance; a
+    // little room above, as it starts a new turn.
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.End) {
         Box(
             Modifier
                 .widthIn(max = 320.dp)
                 .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
-                .background(colors.sunken)
+                .background(colors.fill)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
-            SelectionContainer { RenderComponent(item.component) }
+            CompositionLocalProvider(LocalContentColor provides colors.onFill) {
+                SelectionContainer { RenderComponent(item.component) }
+            }
         }
         // Where it was typed, when it wasn't here.
         item.label?.takeIf { it != "phone" }?.let {
