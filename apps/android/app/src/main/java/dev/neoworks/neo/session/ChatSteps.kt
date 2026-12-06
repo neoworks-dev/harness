@@ -1,5 +1,5 @@
-// The agent's work in the chat. Tool calls are quiet lines, not cards: a run of them is a header
-// over a step per line (open from the start, the header folds it), and a step opens into what it
+// The agent's work in the chat. Tool calls are quiet lines, not cards: a run of them is a step per
+// line, nothing folded under a header, and a step opens into what it
 // did (an edit's diff is open from the start). A question for the user (a permission request or a
 // choice) stands apart: what is asked, its command or diff, a note, and its options as full-width
 // buttons.
@@ -90,79 +90,10 @@ import kotlinx.serialization.json.JsonObject
 
 // ---- Steps ----------------------------------------------------------------------------------
 
-/** A run of tool calls and thoughts: one line saying what it does now; opened, a line per step. */
+/** A run of tool calls: a line per step, no header over them. */
 @Composable
 internal fun StepsRow(row: ChatRow.Steps, viewModel: SessionViewModel, imageUrl: suspend (String) -> String?) {
-    if (row.items.size == 1) {
-        StepLine(row.items.single(), viewModel, imageUrl)
-        return
-    }
-    val colors = NeoTheme.colors
-    // Open from the start: what was run and written is the point; the header folds it away.
-    var open by rememberSaveable(row.key) { mutableStateOf(true) }
-    val headline = row.headline
-    Column(Modifier.fillMaxWidth().animateContentSize()) {
-        Row(
-            // At least a finger tall: runs sit close together.
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable { open = !open }.padding(vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
-                when {
-                    row.running -> LoadingSpinner(size = 14.dp, thickness = 1.5f, color = colors.muted)
-                    row.failed > 0 -> Icon(PhosphorIcons.Bold.X, null, size = 13.dp, tint = colors.danger)
-                    else -> Icon(PhosphorIcons.Bold.Check, null, size = 13.dp, tint = colors.faint)
-                }
-            }
-            Text(
-                if (row.running) stepTitle(headline) else "${row.items.size} steps",
-                // Running, the title is long and shortens; done, the count is short and the summary takes the room.
-                if (row.running) Modifier.weight(1f, fill = false) else Modifier,
-                style = NeoTypography.BodySmall,
-                color = colors.muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (!row.running) {
-                Text(
-                    summary(row.items),
-                    Modifier.weight(1f),
-                    style = NeoTypography.Caption,
-                    color = colors.faint,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            } else {
-                Text("${row.items.size}", style = NeoTypography.Caption, color = colors.faint)
-            }
-            Icon(if (open) PhosphorIcons.Regular.CaretDown else PhosphorIcons.Regular.CaretRight, null, size = 12.dp, tint = colors.faint)
-        }
-        if (open) {
-            // In line with the chat, not indented under the header: nesting makes it harder to read.
-            Column(Modifier.fillMaxWidth()) { row.items.forEach { StepLine(it, viewModel, imageUrl) } }
-        }
-    }
-}
-
-/** What a run of steps did, counted: `3 reads · 2 commands · 1 edit`. */
-private fun summary(items: List<ViewItem>): String {
-    val counts = linkedMapOf<String, Int>()
-    for (item in items) {
-        val kind = when (stepKind(item)) {
-            StepKind.Read -> "read"
-            StepKind.Edit -> "edit"
-            StepKind.Search -> "search"
-            StepKind.Web -> "fetch"
-            StepKind.Plan -> "plan"
-            StepKind.Command -> "command"
-        }
-        counts[kind] = (counts[kind] ?: 0) + 1
-    }
-    return counts.entries.joinToString(" · ") { (kind, n) ->
-        val plural = if (kind == "search") "searches" else "${kind}s"
-        "$n ${if (n == 1) kind else plural}"
-    }
+    Column(Modifier.fillMaxWidth()) { row.items.forEach { StepLine(it, viewModel, imageUrl) } }
 }
 
 private enum class StepKind { Read, Edit, Search, Web, Plan, Command }

@@ -8,8 +8,6 @@ import dev.neoworks.neo.session.ChatRow
 import dev.neoworks.neo.session.chatRows
 import dev.neoworks.neo.session.shortenPaths
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatRowsTest {
@@ -52,13 +50,9 @@ class ChatRowsTest {
     }
 
     @Test
-    fun aRunKeepsItsKeyAsItGrowsAndSaysWhatItDoesNow() {
+    fun aRunKeepsItsKeyAsItGrows() {
         val first = chatRows(listOf(item("a", "tool", "done"))).single() as ChatRow.Steps
         val grown = chatRows(listOf(item("a", "tool", "done"), item("b", "tool", "running"))).single() as ChatRow.Steps
         assertEquals(first.key, grown.key)
-        assertEquals("b", grown.headline.ref)
-        assertEquals(2, grown.tools)
-        assertTrue(grown.running)
-        assertFalse(first.running)
     }
 }
