@@ -2,7 +2,11 @@ import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { PermissionAnswer, PermissionAsk, RequestPermission } from "@neoworks-dev/neo-protocol/agent";
+import type {
+  PermissionAnswer,
+  PermissionAsk,
+  RequestPermission,
+} from "@neoworks-dev/neo-protocol/agent";
 import { createBashTool } from "../src/tools/bash.ts";
 import { createCoreTools } from "../src/tools/core.ts";
 import { createEditTool } from "../src/tools/edit.ts";
