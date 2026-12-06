@@ -4,7 +4,10 @@
 // position is counted in rows: good enough to see where one is and to jump there.
 package dev.neoworks.neo.session
 
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -41,25 +44,23 @@ import kotlinx.coroutines.launch
  * Where the thumb sits, as the fraction of the free track above it (0 at the top: the oldest row
  * loaded), for a reversed list whose bottom row on screen is [first] of [total], [visible] on screen.
  */
-internal fun thumbAt(first: Int, visible: Int, total: Int): Float {
+internal fun thumbAt(first: Float, visible: Float, total: Int): Float {
     val span = total - visible
-    if (span <= 0) return 1f
-    return 1f - (first.toFloat() / span).coerceIn(0f, 1f)
+    if (span <= 0f) return 1f
+    return 1f - (first / span).coerceIn(0f, 1f)
 }
 
 /** The row to put at the bottom of the screen when the thumb is dragged to [at] (as [thumbAt] counts). */
-internal fun rowAt(at: Float, visible: Int, total: Int): Int {
+internal fun rowAt(at: Float, visible: Float, total: Int): Int {
     val span = total - visible
-    if (span <= 0) return 0
-    return Math.round((1f - at.coerceIn(0f, 1f)) * span)
+    if (span <= 0f) return 0
+    return Math.round((1f - at.coerceIn(0f, 1f)) * span).coerceIn(0, total - 1)
 }
 
-/** The thumb's share of the track: what is on screen of all there is, never under a finger's grip. */
-internal fun thumbShare(visible: Int, total: Int): Float =
-    if (total <= 0) 1f else (visible.toFloat() / total).coerceIn(0.08f, 1f)
+private val THUMB = 56.dp
 
 /** Where the thumb is and how big, in pixels, and the rows it stands for. */
-private class Geometry(val top: Float, val thumb: Float, val free: Float, val visible: Int, val total: Int)
+private class Geometry(val top: Float, val thumb: Float, val free: Float, val visible: Float, val total: Int)
 
 @Composable
 internal fun ChatScrollbar(listState: LazyListState, modifier: Modifier = Modifier, onDrag: () -> Unit = {}) {
@@ -79,17 +80,29 @@ internal fun ChatScrollbar(listState: LazyListState, modifier: Modifier = Modifi
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(if (shown) 120 else 400), label = "scrollbar")
     val info = listState.layoutInfo
     val total = info.totalItemsCount
-    val visible = info.visibleItemsInfo.size
+    val items = info.visibleItemsInfo
     // Nothing to scroll: no bar.
-    if (total == 0 || visible >= total) return
+    if (total == 0 || items.size >= total) return
+    // In fractions of rows, so a tall row moves the thumb smoothly instead of all at once: how far
+    // into the bottom row the screen is, and how many rows of the usual height fill the screen.
+    val bottom = items.first()
+    val first = listState.firstVisibleItemIndex + listState.firstVisibleItemScrollOffset / bottom.size.coerceAtLeast(1).toFloat()
+    val usual = items.sumOf { it.size }.toFloat() / items.size
+    val visible = (info.viewportEndOffset - info.viewportStartOffset) / usual.coerceAtLeast(1f)
 
     BoxWithConstraints(modifier.fillMaxHeight().width(28.dp).alpha(alpha)) {
         val density = LocalDensity.current
         val track = with(density) { maxHeight.toPx() }
-        val share = thumbShare(visible, total)
-        val thumb = maxOf(track * share, with(density) { 48.dp.toPx() })
+        // One size, like Android's fast-scroll thumb: a size that followed the rows on screen jumped.
+        val thumb = with(density) { THUMB.toPx() }.coerceAtMost(track)
         val free = (track - thumb).coerceAtLeast(1f)
-        val top = thumbAt(listState.firstVisibleItemIndex, visible, total) * free
+        val target = thumbAt(first, visible, total) * free
+        // Eased while the list scrolls; under the finger it follows at once.
+        val top by animateFloatAsState(
+            target,
+            if (dragging) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+            label = "thumb",
+        )
         // Read through state: rows load and get measured during a drag, which mustn't restart it.
         val now by rememberUpdatedState(Geometry(top, thumb, free, visible, total))
         // While it shows, the whole strip takes the drag (a finger is wider than the thumb) and the
