@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -425,6 +425,30 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "terminal.exited":
 		var v TerminalExitedMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "live.frame":
+		var v LiveFrameMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "live.end":
+		var v LiveEndMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "live.control":
+		var v LiveControlMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "live.input":
+		var v LiveInputMessage
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -1812,6 +1836,267 @@ type TerminalExited struct {
 	Terminal string `json:"terminal"`
 	// The shell's exit code; absent when it was killed by a signal.
 	Code *int64 `json:"code,omitempty"`
+}
+
+// LiveFrameMessage: App → daemon → clients, no reply: what an app shows while the agent drives it (Kit's tab), for the user to watch. The daemon sets `session` to the session whose call to the app runs or ran last and passes the frame to the clients following that session. Never part of a session's log: the agent doesn't see it.
+type LiveFrameMessage struct {
+	Payload LiveFrame `json:"payload"`
+}
+
+func (LiveFrameMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v LiveFrameMessage) MarshalJSON() ([]byte, error) {
+	type plain LiveFrameMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"live.frame", plain(v)})
+}
+
+type LiveFrame struct {
+	App string `json:"app"`
+	// What is shown, named by the app (a tab); input for it names it too.
+	Stream string `json:"stream"`
+	// Set by the daemon on the way to clients.
+	Session *string `json:"session,omitempty"`
+	// The picture, a JPEG, base64.
+	Data string `json:"data"`
+	// The size of what is shown in CSS pixels, which live.input's positions are in.
+	Width  int64   `json:"width"`
+	Height int64   `json:"height"`
+	URL    *string `json:"url,omitempty"`
+	Title  *string `json:"title,omitempty"`
+	// The user holds it (live.control take): the agent's calls wait.
+	Controlled *bool `json:"controlled,omitempty"`
+}
+
+// LiveEndMessage: App → daemon → clients, no reply: the stream stopped (the agent left the app alone for a while, or the tab closed).
+type LiveEndMessage struct {
+	Payload LiveEnd `json:"payload"`
+}
+
+func (LiveEndMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v LiveEndMessage) MarshalJSON() ([]byte, error) {
+	type plain LiveEndMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"live.end", plain(v)})
+}
+
+type LiveEnd struct {
+	App     string  `json:"app"`
+	Stream  string  `json:"stream"`
+	Session *string `json:"session,omitempty"`
+}
+
+// LiveControlMessage: Client → daemon → app: the user takes over what a stream shows (take true) or hands it back. Acked by the daemon once passed on; bus.error not_found when the stream isn't live.
+type LiveControlMessage struct {
+	ID      *string     `json:"id,omitempty"`
+	Payload LiveControl `json:"payload"`
+}
+
+func (LiveControlMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v LiveControlMessage) MarshalJSON() ([]byte, error) {
+	type plain LiveControlMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"live.control", plain(v)})
+}
+
+type LiveControl struct {
+	App    string `json:"app"`
+	Stream string `json:"stream"`
+	Take   bool   `json:"take"`
+}
+
+// LiveInputMessage: Client → daemon → app, no reply: the user's input into a stream they took over, in the frame's CSS pixels.
+type LiveInputMessage struct {
+	Payload LiveInput `json:"payload"`
+}
+
+func (LiveInputMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v LiveInputMessage) MarshalJSON() ([]byte, error) {
+	type plain LiveInputMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"live.input", plain(v)})
+}
+
+type LiveInput struct {
+	App    string      `json:"app"`
+	Stream string      `json:"stream"`
+	Events []LiveEvent `json:"events"`
+}
+
+// LiveEvent
+// Value is one of: LivePointer, LiveWheel, LiveKey, LiveText, UnknownLiveEvent.
+type LiveEvent struct {
+	Value LiveEventVariant
+}
+
+// LiveEventVariant is implemented by every LiveEvent variant.
+type LiveEventVariant interface {
+	isLiveEvent()
+}
+
+// UnknownLiveEvent holds a variant this version doesn't know. It re-encodes unchanged.
+type UnknownLiveEvent struct {
+	Tag string
+	Raw json.RawMessage
+}
+
+func (UnknownLiveEvent) isLiveEvent() {}
+
+// MarshalJSON returns the original JSON.
+func (v UnknownLiveEvent) MarshalJSON() ([]byte, error) {
+	return v.Raw, nil
+}
+
+// MarshalJSON encodes the variant, including its tag.
+func (u LiveEvent) MarshalJSON() ([]byte, error) {
+	if u.Value == nil {
+		return nil, errors.New("protocol: LiveEvent has no value")
+	}
+	return json.Marshal(u.Value)
+}
+
+// UnmarshalJSON picks the variant from the "type" field.
+func (u *LiveEvent) UnmarshalJSON(data []byte) error {
+	var head struct {
+		Tag *string `json:"type"`
+	}
+	if err := json.Unmarshal(data, &head); err != nil {
+		return err
+	}
+	if head.Tag == nil {
+		return errors.New("protocol: LiveEvent is missing \"type\"")
+	}
+	switch *head.Tag {
+	case "pointer":
+		var v LivePointer
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "wheel":
+		var v LiveWheel
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "key":
+		var v LiveKey
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "text":
+		var v LiveText
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	default:
+		u.Value = UnknownLiveEvent{Tag: *head.Tag, Raw: append(json.RawMessage(nil), data...)}
+	}
+	return nil
+}
+
+type LivePointerAction string
+
+const (
+	LivePointerActionDown LivePointerAction = "down"
+	LivePointerActionMove LivePointerAction = "move"
+	LivePointerActionUp   LivePointerAction = "up"
+)
+
+// LivePointer: A press, a move or a release of the primary pointer (a finger, the mouse).
+type LivePointer struct {
+	Action LivePointerAction `json:"action"`
+	X      float64           `json:"x"`
+	Y      float64           `json:"y"`
+	// 0 primary (the default), 1 middle, 2 secondary.
+	Button *int64 `json:"button,omitempty"`
+}
+
+func (LivePointer) isLiveEvent() {}
+
+// MarshalJSON adds the "type" tag.
+func (v LivePointer) MarshalJSON() ([]byte, error) {
+	type plain LivePointer
+	return json.Marshal(struct {
+		Tag string `json:"type"`
+		plain
+	}{"pointer", plain(v)})
+}
+
+// LiveWheel: A scroll at a point, in CSS pixels.
+type LiveWheel struct {
+	X  float64 `json:"x"`
+	Y  float64 `json:"y"`
+	Dx float64 `json:"dx"`
+	Dy float64 `json:"dy"`
+}
+
+func (LiveWheel) isLiveEvent() {}
+
+// MarshalJSON adds the "type" tag.
+func (v LiveWheel) MarshalJSON() ([]byte, error) {
+	type plain LiveWheel
+	return json.Marshal(struct {
+		Tag string `json:"type"`
+		plain
+	}{"wheel", plain(v)})
+}
+
+type LiveKeyAction string
+
+const (
+	LiveKeyActionDown LiveKeyAction = "down"
+	LiveKeyActionUp   LiveKeyAction = "up"
+)
+
+// LiveKey: A key pressed or released, as WebDriver names it: a character, or a special key's code point (Enter \uE007, Backspace \uE003, Tab \uE004, arrows \uE012–\uE015).
+type LiveKey struct {
+	Action LiveKeyAction `json:"action"`
+	Key    string        `json:"key"`
+}
+
+func (LiveKey) isLiveEvent() {}
+
+// MarshalJSON adds the "type" tag.
+func (v LiveKey) MarshalJSON() ([]byte, error) {
+	type plain LiveKey
+	return json.Marshal(struct {
+		Tag string `json:"type"`
+		plain
+	}{"key", plain(v)})
+}
+
+// LiveText: Text typed at once (a phone keyboard's word), entered as its characters.
+type LiveText struct {
+	Text string `json:"text"`
+}
+
+func (LiveText) isLiveEvent() {}
+
+// MarshalJSON adds the "type" tag.
+func (v LiveText) MarshalJSON() ([]byte, error) {
+	type plain LiveText
+	return json.Marshal(struct {
+		Tag string `json:"type"`
+		plain
+	}{"text", plain(v)})
 }
 
 // FileChangedMessage: Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client.

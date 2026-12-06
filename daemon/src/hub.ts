@@ -20,6 +20,7 @@ import type { Logger } from "./log.ts";
 import { NotFoundError, type SessionManager } from "./sessions.ts";
 import type { SessionStore } from "./store.ts";
 import type { Terminals } from "./terminals.ts";
+import type { LiveRelay } from "./live.ts";
 import type { ConnectorRegistry } from "./gateway/registry.ts";
 import { parseViewKey, type ViewManager, viewKey } from "./view/views.ts";
 import { BadRequestError, type FocusManager } from "./focus.ts";
@@ -71,6 +72,8 @@ export interface HubParts {
   terminals?: Terminals;
   /** Whether clients on the remote listener may use them too (config.json remote.terminals). */
   remoteTerminals?: boolean;
+  /** What apps show while the agent drives them, for the user (live.*). */
+  live?: LiveRelay<Client>;
 }
 
 /** What a command can do with the client that ran it. */
@@ -230,6 +233,9 @@ export class Hub {
           pending.resolve(undefined);
         }
         void this.parts.connectors?.disconnect(client);
+        for (const end of this.parts.live?.disconnect(client) ?? []) {
+          this.toFollowers(end.session, { topic: "live.end", payload: end });
+        }
         for (const session of followedBy(client)) this.releaseIfUnused(session);
       },
     };
@@ -308,6 +314,14 @@ export class Hub {
       }
     }
     return false;
+  }
+
+  /** Sends to every client following `session` (subscribed, or with one of its views open). */
+  private toFollowers(session: string | undefined, envelope: Envelope): void {
+    if (session === undefined) return;
+    for (const client of this.clients) {
+      if (followedBy(client).has(session)) this.send(client, envelope);
+    }
   }
 
   /** Tells every client a session is gone; a session.changed still pending for it is dropped. */
@@ -645,6 +659,10 @@ export class Hub {
         const snapshot = this.parts.views.get(session, agent).snapshot(tail);
         client.views.add(viewKey(session, agent));
         this.send(client, { topic: "view.snapshot", id: msg.id, payload: snapshot });
+        // What an app shows live for this session right now, without waiting for its next frame.
+        for (const frame of this.parts.live?.current(session) ?? []) {
+          this.send(client, { topic: "live.frame", payload: frame });
+        }
         // Opened: whatever it finished is seen.
         if (agent === undefined && this.store.markSeen(session)) this.sessionChanged(session);
         return;
@@ -819,6 +837,35 @@ export class Hub {
         this.terminalsFor(client).close(msg.payload.terminal);
         this.send(client, { topic: "bus.ack", id: msg.id });
         return;
+      case "live.frame": {
+        const live = this.requireLive();
+        if (!this.parts.connectors?.appsOf(client).includes(msg.payload.app)) {
+          throw new BadRequestError(`${msg.payload.app} isn't registered on this connection`);
+        }
+        const { sent, moved } = live.frame(client, msg.payload);
+        if (moved) this.toFollowers(moved.session, { topic: "live.end", payload: moved });
+        if (sent) this.toFollowers(sent.session, { topic: "live.frame", payload: sent });
+        return;
+      }
+      case "live.end": {
+        const end = this.requireLive().end(msg.payload);
+        if (end) this.toFollowers(end.session, { topic: "live.end", payload: end });
+        return;
+      }
+      case "live.control":
+      case "live.input": {
+        const owner = this.requireLive().ownerOf(msg.payload);
+        if (!owner || !this.clients.has(owner)) {
+          throw new NotFoundError(`${msg.payload.app} isn't showing ${msg.payload.stream} live`);
+        }
+        if (msg.topic === "live.control") {
+          this.send(owner, { topic: "live.control", payload: msg.payload });
+          if (msg.id !== undefined) this.send(client, { topic: "bus.ack", id: msg.id });
+        } else {
+          this.send(owner, { topic: "live.input", payload: msg.payload });
+        }
+        return;
+      }
       case "terminal.info":
       case "terminal.list_result":
       case "terminal.attached":
@@ -865,6 +912,11 @@ export class Hub {
       );
     }
     return terminals;
+  }
+
+  private requireLive(): LiveRelay<Client> {
+    if (!this.parts.live) throw new BadRequestError("this daemon doesn't relay live views");
+    return this.parts.live;
   }
 
   private requireAssets(): AssetStore {

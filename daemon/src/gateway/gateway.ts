@@ -41,6 +41,8 @@ export interface GatewayOptions {
    * A call with no session (a bus client's) sees them all.
    */
   visible?: (app: string, session: string | undefined) => boolean;
+  /** An agent in `session` is about to call one of `app`'s tools (what it shows live is that session's). */
+  called?: (app: string, session: string | undefined) => void;
   /** Stores a result a guest gets as text with [result:ref], so views can draw it. */
   recordResult?: (session: string, result: ToolResult) => void;
   /** The file behind an asset:// handle, named in results for guests. */
@@ -376,6 +378,7 @@ export class Gateway {
     }
     const problem = this.validate(connector, tool, args);
     if (problem !== undefined) return text(problem, true);
+    this.options.called?.(app, session);
     try {
       return await live.upstream.call(toolName, args, signal);
     } catch (err) {

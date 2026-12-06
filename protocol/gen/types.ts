@@ -63,7 +63,11 @@ export type Envelope =
   | TerminalResizeMessage
   | TerminalCloseMessage
   | TerminalOutputMessage
-  | TerminalExitedMessage;
+  | TerminalExitedMessage
+  | LiveFrameMessage
+  | LiveEndMessage
+  | LiveControlMessage
+  | LiveInputMessage;
 
 export type EnvelopeTag = Envelope["topic"];
 
@@ -814,6 +818,106 @@ export interface TerminalExited {
   terminal: string;
   /** The shell's exit code; absent when it was killed by a signal. */
   code?: number;
+}
+
+/** App → daemon → clients, no reply: what an app shows while the agent drives it (Kit's tab), for the user to watch. The daemon sets `session` to the session whose call to the app runs or ran last and passes the frame to the clients following that session. Never part of a session's log: the agent doesn't see it. */
+export interface LiveFrameMessage {
+  topic: "live.frame";
+  payload: LiveFrame;
+}
+
+export interface LiveFrame {
+  app: string;
+  /** What is shown, named by the app (a tab); input for it names it too. */
+  stream: string;
+  /** Set by the daemon on the way to clients. */
+  session?: string;
+  /** The picture, a JPEG, base64. */
+  data: string;
+  /** The size of what is shown in CSS pixels, which live.input's positions are in. */
+  width: number;
+  height: number;
+  url?: string;
+  title?: string;
+  /** The user holds it (live.control take): the agent's calls wait. */
+  controlled?: boolean;
+}
+
+/** App → daemon → clients, no reply: the stream stopped (the agent left the app alone for a while, or the tab closed). */
+export interface LiveEndMessage {
+  topic: "live.end";
+  payload: LiveEnd;
+}
+
+export interface LiveEnd {
+  app: string;
+  stream: string;
+  session?: string;
+}
+
+/** Client → daemon → app: the user takes over what a stream shows (take true) or hands it back. Acked by the daemon once passed on; bus.error not_found when the stream isn't live. */
+export interface LiveControlMessage {
+  topic: "live.control";
+  id?: string;
+  payload: LiveControl;
+}
+
+export interface LiveControl {
+  app: string;
+  stream: string;
+  take: boolean;
+}
+
+/** Client → daemon → app, no reply: the user's input into a stream they took over, in the frame's CSS pixels. */
+export interface LiveInputMessage {
+  topic: "live.input";
+  payload: LiveInput;
+}
+
+export interface LiveInput {
+  app: string;
+  stream: string;
+  events: LiveEvent[];
+}
+
+export type LiveEvent = LivePointer | LiveWheel | LiveKey | LiveText;
+
+export type LiveEventTag = LiveEvent["type"];
+
+export type LivePointerAction = "down" | "move" | "up";
+
+/** A press, a move or a release of the primary pointer (a finger, the mouse). */
+export interface LivePointer {
+  type: "pointer";
+  action: LivePointerAction;
+  x: number;
+  y: number;
+  /** 0 primary (the default), 1 middle, 2 secondary. */
+  button?: number;
+}
+
+/** A scroll at a point, in CSS pixels. */
+export interface LiveWheel {
+  type: "wheel";
+  x: number;
+  y: number;
+  dx: number;
+  dy: number;
+}
+
+export type LiveKeyAction = "down" | "up";
+
+/** A key pressed or released, as WebDriver names it: a character, or a special key's code point (Enter \uE007, Backspace \uE003, Tab \uE004, arrows \uE012–\uE015). */
+export interface LiveKey {
+  type: "key";
+  action: LiveKeyAction;
+  key: string;
+}
+
+/** Text typed at once (a phone keyboard's word), entered as its characters. */
+export interface LiveText {
+  type: "text";
+  text: string;
 }
 
 /** Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client. */

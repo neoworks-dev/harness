@@ -195,6 +195,18 @@
         },
         {
           "$ref": "#/$defs/TerminalExitedMessage"
+        },
+        {
+          "$ref": "#/$defs/LiveFrameMessage"
+        },
+        {
+          "$ref": "#/$defs/LiveEndMessage"
+        },
+        {
+          "$ref": "#/$defs/LiveControlMessage"
+        },
+        {
+          "$ref": "#/$defs/LiveInputMessage"
         }
       ],
       "discriminator": {
@@ -1980,6 +1992,264 @@
         }
       },
       "required": ["terminal"],
+      "additionalProperties": false
+    },
+    "LiveFrameMessage": {
+      "description": "App → daemon → clients, no reply: what an app shows while the agent drives it (Kit's tab), for the user to watch. The daemon sets `session` to the session whose call to the app runs or ran last and passes the frame to the clients following that session. Never part of a session's log: the agent doesn't see it.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "live.frame"
+        },
+        "payload": {
+          "$ref": "#/$defs/LiveFrame"
+        }
+      },
+      "required": ["topic", "payload"],
+      "additionalProperties": false
+    },
+    "LiveFrame": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string",
+          "description": "What is shown, named by the app (a tab); input for it names it too."
+        },
+        "session": {
+          "type": "string",
+          "description": "Set by the daemon on the way to clients."
+        },
+        "data": {
+          "type": "string",
+          "description": "The picture, a JPEG, base64."
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The size of what is shown in CSS pixels, which live.input's positions are in."
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "url": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "controlled": {
+          "type": "boolean",
+          "description": "The user holds it (live.control take): the agent's calls wait."
+        }
+      },
+      "required": ["app", "stream", "data", "width", "height"],
+      "additionalProperties": false
+    },
+    "LiveEndMessage": {
+      "description": "App → daemon → clients, no reply: the stream stopped (the agent left the app alone for a while, or the tab closed).",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "live.end"
+        },
+        "payload": {
+          "$ref": "#/$defs/LiveEnd"
+        }
+      },
+      "required": ["topic", "payload"],
+      "additionalProperties": false
+    },
+    "LiveEnd": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        },
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": ["app", "stream"],
+      "additionalProperties": false
+    },
+    "LiveControlMessage": {
+      "description": "Client → daemon → app: the user takes over what a stream shows (take true) or hands it back. Acked by the daemon once passed on; bus.error not_found when the stream isn't live.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "live.control"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/LiveControl"
+        }
+      },
+      "required": ["topic", "payload"],
+      "additionalProperties": false
+    },
+    "LiveControl": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        },
+        "take": {
+          "type": "boolean"
+        }
+      },
+      "required": ["app", "stream", "take"],
+      "additionalProperties": false
+    },
+    "LiveInputMessage": {
+      "description": "Client → daemon → app, no reply: the user's input into a stream they took over, in the frame's CSS pixels.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "live.input"
+        },
+        "payload": {
+          "$ref": "#/$defs/LiveInput"
+        }
+      },
+      "required": ["topic", "payload"],
+      "additionalProperties": false
+    },
+    "LiveInput": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "stream": {
+          "type": "string"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LiveEvent"
+          }
+        }
+      },
+      "required": ["app", "stream", "events"],
+      "additionalProperties": false
+    },
+    "LiveEvent": {
+      "type": "object",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/LivePointer"
+        },
+        {
+          "$ref": "#/$defs/LiveWheel"
+        },
+        {
+          "$ref": "#/$defs/LiveKey"
+        },
+        {
+          "$ref": "#/$defs/LiveText"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "type"
+      }
+    },
+    "LivePointerAction": {
+      "type": "string",
+      "enum": ["down", "move", "up"]
+    },
+    "LivePointer": {
+      "description": "A press, a move or a release of the primary pointer (a finger, the mouse).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "pointer"
+        },
+        "action": {
+          "$ref": "#/$defs/LivePointerAction"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "button": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "0 primary (the default), 1 middle, 2 secondary."
+        }
+      },
+      "required": ["type", "action", "x", "y"],
+      "additionalProperties": false
+    },
+    "LiveWheel": {
+      "description": "A scroll at a point, in CSS pixels.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "wheel"
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "dx": {
+          "type": "number"
+        },
+        "dy": {
+          "type": "number"
+        }
+      },
+      "required": ["type", "x", "y", "dx", "dy"],
+      "additionalProperties": false
+    },
+    "LiveKeyAction": {
+      "type": "string",
+      "enum": ["down", "up"]
+    },
+    "LiveKey": {
+      "description": "A key pressed or released, as WebDriver names it: a character, or a special key's code point (Enter \\uE007, Backspace \\uE003, Tab \\uE004, arrows \\uE012–\\uE015).",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "key"
+        },
+        "action": {
+          "$ref": "#/$defs/LiveKeyAction"
+        },
+        "key": {
+          "type": "string"
+        }
+      },
+      "required": ["type", "action", "key"],
+      "additionalProperties": false
+    },
+    "LiveText": {
+      "description": "Text typed at once (a phone keyboard's word), entered as its characters.",
+      "type": "object",
+      "properties": {
+        "type": {
+          "const": "text"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["type", "text"],
       "additionalProperties": false
     },
     "FileChangedMessage": {

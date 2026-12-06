@@ -47,7 +47,8 @@ import { UiLint } from "./ui-lint.ts";
 import { secretWaitMs, Settings } from "./settings.ts";
 import { SessionSummaries } from "./summaries.ts";
 import { type ConnectUpstream, connectMcp } from "./gateway/upstream.ts";
-import { Hub, PROTOCOL_VERSION } from "./hub.ts";
+import { type Client, Hub, PROTOCOL_VERSION } from "./hub.ts";
+import { LiveRelay } from "./live.ts";
 import type { Logger } from "./log.ts";
 import type { DaemonPaths } from "./paths.ts";
 import type { RemoteListen } from "./remote.ts";
@@ -434,8 +435,10 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     delegate.stopBackground(session);
   });
   const todos = new Todos(store);
+  const live = new LiveRelay<Client>();
   const gateway = new Gateway(connectors, {
     log,
+    called: (app, session) => live.called(app, session),
     visible: (app, session) => toolFolders.visible(app, session),
     // A subagent changes the list as itself, the session's agent as its harness.
     todos: (session, guest, args) => todosTool(todos, session, guest ?? harnessOf(session), args),
@@ -562,6 +565,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       harnesses: () => harnesses.list(),
       terminals,
       remoteTerminals: options.remote?.terminals !== false,
+      live,
     },
   );
   // The agent's write/edit results carry diffs; each one means a file changed on disk.

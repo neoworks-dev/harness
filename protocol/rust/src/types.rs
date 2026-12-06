@@ -84,6 +84,10 @@ pub enum Envelope {
     TerminalCloseMessage(TerminalCloseMessage),
     TerminalOutputMessage(TerminalOutputMessage),
     TerminalExitedMessage(TerminalExitedMessage),
+    LiveFrameMessage(LiveFrameMessage),
+    LiveEndMessage(LiveEndMessage),
+    LiveControlMessage(LiveControlMessage),
+    LiveInputMessage(LiveInputMessage),
     /// A variant this version doesn't know; re-serializes unchanged.
     Unknown(serde_json::Value),
 }
@@ -342,6 +346,22 @@ impl Serialize for Envelope {
                 "terminal.exited",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
+            Envelope::LiveFrameMessage(v) => (
+                "live.frame",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::LiveEndMessage(v) => (
+                "live.end",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::LiveControlMessage(v) => (
+                "live.control",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::LiveInputMessage(v) => (
+                "live.input",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
             Envelope::Unknown(v) => return v.serialize(serializer),
         };
         with_tag("topic", tag, value).serialize(serializer)
@@ -544,6 +564,18 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "terminal.exited" => serde_json::from_value(value)
                 .map(Envelope::TerminalExitedMessage)
+                .map_err(D::Error::custom),
+            "live.frame" => serde_json::from_value(value)
+                .map(Envelope::LiveFrameMessage)
+                .map_err(D::Error::custom),
+            "live.end" => serde_json::from_value(value)
+                .map(Envelope::LiveEndMessage)
+                .map_err(D::Error::custom),
+            "live.control" => serde_json::from_value(value)
+                .map(Envelope::LiveControlMessage)
+                .map_err(D::Error::custom),
+            "live.input" => serde_json::from_value(value)
+                .map(Envelope::LiveInputMessage)
                 .map_err(D::Error::custom),
             _ => Ok(Envelope::Unknown(value)),
         }
@@ -925,6 +957,30 @@ impl From<TerminalOutputMessage> for Envelope {
 impl From<TerminalExitedMessage> for Envelope {
     fn from(v: TerminalExitedMessage) -> Self {
         Envelope::TerminalExitedMessage(v)
+    }
+}
+
+impl From<LiveFrameMessage> for Envelope {
+    fn from(v: LiveFrameMessage) -> Self {
+        Envelope::LiveFrameMessage(v)
+    }
+}
+
+impl From<LiveEndMessage> for Envelope {
+    fn from(v: LiveEndMessage) -> Self {
+        Envelope::LiveEndMessage(v)
+    }
+}
+
+impl From<LiveControlMessage> for Envelope {
+    fn from(v: LiveControlMessage) -> Self {
+        Envelope::LiveControlMessage(v)
+    }
+}
+
+impl From<LiveInputMessage> for Envelope {
+    fn from(v: LiveInputMessage) -> Self {
+        Envelope::LiveInputMessage(v)
     }
 }
 
@@ -2085,6 +2141,243 @@ pub struct TerminalExited {
     /// The shell's exit code; absent when it was killed by a signal.
     #[serde(rename = "code", default, skip_serializing_if = "Option::is_none")]
     pub code: Option<i64>,
+}
+
+/// App → daemon → clients, no reply: what an app shows while the agent drives it (Kit's tab), for the user to watch. The daemon sets `session` to the session whose call to the app runs or ran last and passes the frame to the clients following that session. Never part of a session's log: the agent doesn't see it.
+/// Tagged `topic: "live.frame"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveFrameMessage {
+    #[serde(rename = "payload")]
+    pub payload: LiveFrame,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveFrame {
+    #[serde(rename = "app")]
+    pub app: String,
+    /// What is shown, named by the app (a tab); input for it names it too.
+    #[serde(rename = "stream")]
+    pub stream: String,
+    /// Set by the daemon on the way to clients.
+    #[serde(rename = "session", default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The picture, a JPEG, base64.
+    #[serde(rename = "data")]
+    pub data: String,
+    /// The size of what is shown in CSS pixels, which live.input's positions are in.
+    #[serde(rename = "width")]
+    pub width: i64,
+    #[serde(rename = "height")]
+    pub height: i64,
+    #[serde(rename = "url", default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(rename = "title", default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// The user holds it (live.control take): the agent's calls wait.
+    #[serde(
+        rename = "controlled",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub controlled: Option<bool>,
+}
+
+/// App → daemon → clients, no reply: the stream stopped (the agent left the app alone for a while, or the tab closed).
+/// Tagged `topic: "live.end"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveEndMessage {
+    #[serde(rename = "payload")]
+    pub payload: LiveEnd,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveEnd {
+    #[serde(rename = "app")]
+    pub app: String,
+    #[serde(rename = "stream")]
+    pub stream: String,
+    #[serde(rename = "session", default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+/// Client → daemon → app: the user takes over what a stream shows (take true) or hands it back. Acked by the daemon once passed on; bus.error not_found when the stream isn't live.
+/// Tagged `topic: "live.control"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveControlMessage {
+    #[serde(rename = "id", default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(rename = "payload")]
+    pub payload: LiveControl,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveControl {
+    #[serde(rename = "app")]
+    pub app: String,
+    #[serde(rename = "stream")]
+    pub stream: String,
+    #[serde(rename = "take")]
+    pub take: bool,
+}
+
+/// Client → daemon → app, no reply: the user's input into a stream they took over, in the frame's CSS pixels.
+/// Tagged `topic: "live.input"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveInputMessage {
+    #[serde(rename = "payload")]
+    pub payload: LiveInput,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveInput {
+    #[serde(rename = "app")]
+    pub app: String,
+    #[serde(rename = "stream")]
+    pub stream: String,
+    #[serde(rename = "events")]
+    pub events: Vec<LiveEvent>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum LiveEvent {
+    LivePointer(LivePointer),
+    LiveWheel(LiveWheel),
+    LiveKey(LiveKey),
+    LiveText(LiveText),
+    /// A variant this version doesn't know; re-serializes unchanged.
+    Unknown(serde_json::Value),
+}
+
+impl Serialize for LiveEvent {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let (tag, value) = match self {
+            LiveEvent::LivePointer(v) => (
+                "pointer",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            LiveEvent::LiveWheel(v) => {
+                ("wheel", serde_json::to_value(v).map_err(S::Error::custom)?)
+            }
+            LiveEvent::LiveKey(v) => ("key", serde_json::to_value(v).map_err(S::Error::custom)?),
+            LiveEvent::LiveText(v) => ("text", serde_json::to_value(v).map_err(S::Error::custom)?),
+            LiveEvent::Unknown(v) => return v.serialize(serializer),
+        };
+        with_tag("type", tag, value).serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for LiveEvent {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = serde_json::Value::deserialize(deserializer)?;
+        let tag = value
+            .get("type")
+            .and_then(|t| t.as_str())
+            .ok_or_else(|| D::Error::missing_field("type"))?;
+        match tag {
+            "pointer" => serde_json::from_value(value)
+                .map(LiveEvent::LivePointer)
+                .map_err(D::Error::custom),
+            "wheel" => serde_json::from_value(value)
+                .map(LiveEvent::LiveWheel)
+                .map_err(D::Error::custom),
+            "key" => serde_json::from_value(value)
+                .map(LiveEvent::LiveKey)
+                .map_err(D::Error::custom),
+            "text" => serde_json::from_value(value)
+                .map(LiveEvent::LiveText)
+                .map_err(D::Error::custom),
+            _ => Ok(LiveEvent::Unknown(value)),
+        }
+    }
+}
+
+impl From<LivePointer> for LiveEvent {
+    fn from(v: LivePointer) -> Self {
+        LiveEvent::LivePointer(v)
+    }
+}
+
+impl From<LiveWheel> for LiveEvent {
+    fn from(v: LiveWheel) -> Self {
+        LiveEvent::LiveWheel(v)
+    }
+}
+
+impl From<LiveKey> for LiveEvent {
+    fn from(v: LiveKey) -> Self {
+        LiveEvent::LiveKey(v)
+    }
+}
+
+impl From<LiveText> for LiveEvent {
+    fn from(v: LiveText) -> Self {
+        LiveEvent::LiveText(v)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LivePointerAction {
+    #[serde(rename = "down")]
+    Down,
+    #[serde(rename = "move")]
+    Move,
+    #[serde(rename = "up")]
+    Up,
+}
+
+/// A press, a move or a release of the primary pointer (a finger, the mouse).
+/// Tagged `type: "pointer"` inside [`LiveEvent`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LivePointer {
+    #[serde(rename = "action")]
+    pub action: LivePointerAction,
+    #[serde(rename = "x")]
+    pub x: f64,
+    #[serde(rename = "y")]
+    pub y: f64,
+    /// 0 primary (the default), 1 middle, 2 secondary.
+    #[serde(rename = "button", default, skip_serializing_if = "Option::is_none")]
+    pub button: Option<i64>,
+}
+
+/// A scroll at a point, in CSS pixels.
+/// Tagged `type: "wheel"` inside [`LiveEvent`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveWheel {
+    #[serde(rename = "x")]
+    pub x: f64,
+    #[serde(rename = "y")]
+    pub y: f64,
+    #[serde(rename = "dx")]
+    pub dx: f64,
+    #[serde(rename = "dy")]
+    pub dy: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum LiveKeyAction {
+    #[serde(rename = "down")]
+    Down,
+    #[serde(rename = "up")]
+    Up,
+}
+
+/// A key pressed or released, as WebDriver names it: a character, or a special key's code point (Enter \uE007, Backspace \uE003, Tab \uE004, arrows \uE012–\uE015).
+/// Tagged `type: "key"` inside [`LiveEvent`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveKey {
+    #[serde(rename = "action")]
+    pub action: LiveKeyAction,
+    #[serde(rename = "key")]
+    pub key: String,
+}
+
+/// Text typed at once (a phone keyboard's word), entered as its characters.
+/// Tagged `type: "text"` inside [`LiveEvent`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveText {
+    #[serde(rename = "text")]
+    pub text: String,
 }
 
 /// Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client.
