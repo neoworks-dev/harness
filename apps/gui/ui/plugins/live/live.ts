@@ -77,7 +77,8 @@ export function typed(before: string, after: string): LiveEvent[] {
   while (common < before.length && common < after.length && before[common] === after[common])
     common++;
   const events: LiveEvent[] = [];
-  for (let i = common; i < before.length; i++) events.push(...press(KEYS.Backspace!));
+  const backspace = KEYS.Backspace ?? "";
+  for (let i = common; i < before.length; i++) events.push(...press(backspace));
   const added = after.slice(common);
   if (added !== "") events.push({ type: "text", text: added });
   return events;
