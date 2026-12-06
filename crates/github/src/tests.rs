@@ -85,12 +85,22 @@ fn parses_a_pull_request_with_reviews_checks_and_files() {
 #[test]
 fn checks_know_their_link_their_job_and_their_times() {
     let d = parse_detail(Kind::Pr, PR_31).unwrap();
-    let failed = d.checks.iter().find(|c| c.state == CheckState::Fail).unwrap();
+    let failed = d
+        .checks
+        .iter()
+        .find(|c| c.state == CheckState::Fail)
+        .unwrap();
     assert_eq!(failed.job, 7001);
     assert_eq!(failed.finished_ms - failed.started_ms, 200_000);
     let deploy = d.checks.iter().find(|c| c.name == "ci/deploy").unwrap();
-    assert_eq!((deploy.job, deploy.url.as_str()), (0, "https://deploy.example.com/31"));
-    assert_eq!(job_of("https://github.com/o/r/actions/runs/1/job/22?pr=3"), 22);
+    assert_eq!(
+        (deploy.job, deploy.url.as_str()),
+        (0, "https://deploy.example.com/31")
+    );
+    assert_eq!(
+        job_of("https://github.com/o/r/actions/runs/1/job/22?pr=3"),
+        22
+    );
     assert_eq!(job_of("https://github.com/o/r/runs/22"), 0);
     assert_eq!(job_of("https://example.com/o/r/actions/runs/1/job/22"), 0);
 }
@@ -110,12 +120,32 @@ fn a_job_log_and_a_file_are_read_only_asks_in_one_shape() {
     let no = |a: &[&str]| !is_read_only(&a.iter().map(|s| s.to_string()).collect::<Vec<_>>());
     assert!(no(&["run", "rerun", "700"]));
     assert!(no(&["run", "cancel", "700"]));
-    assert!(no(&["run", "view", "--job", "7001", "-R", "acme/site", "--log", "--web"]));
-    assert!(no(&["run", "view", "--job", "1;2", "-R", "acme/site", "--log"]));
+    assert!(no(&[
+        "run",
+        "view",
+        "--job",
+        "7001",
+        "-R",
+        "acme/site",
+        "--log",
+        "--web"
+    ]));
+    assert!(no(&[
+        "run",
+        "view",
+        "--job",
+        "1;2",
+        "-R",
+        "acme/site",
+        "--log"
+    ]));
     assert!(no(&["run", "download", "700"]));
     // Everything in a path is encoded: no query, no walking up.
     let args = gh::file_args("acme/site", "a b/../x?ref=evil#", "abc123");
-    assert_eq!(args[1], "repos/acme/site/contents/a%20b/%2E%2E/x%3Fref%3Devil%23?ref=abc123");
+    assert_eq!(
+        args[1],
+        "repos/acme/site/contents/a%20b/%2E%2E/x%3Fref%3Devil%23?ref=abc123"
+    );
     assert!(is_read_only(&args));
 }
 
@@ -127,9 +157,24 @@ fn a_file_at_a_commit_is_its_text_or_says_why_not() {
             Ok(self.0.to_string())
         }
     }
-    let text = fetch::file_at(&One(HEADER_CSS_AT_HEAD), Path::new("."), "acme/site", "src/header.css", "abc123");
-    assert_eq!(text.unwrap(), "header {\n  position: sticky;\n  scrollbar-gutter: stable;\n}\n");
-    let big = fetch::file_at(&One(r#"{"encoding":"none","content":""}"#), Path::new("."), "a/b", "f", "s");
+    let text = fetch::file_at(
+        &One(HEADER_CSS_AT_HEAD),
+        Path::new("."),
+        "acme/site",
+        "src/header.css",
+        "abc123",
+    );
+    assert_eq!(
+        text.unwrap(),
+        "header {\n  position: sticky;\n  scrollbar-gutter: stable;\n}\n"
+    );
+    let big = fetch::file_at(
+        &One(r#"{"encoding":"none","content":""}"#),
+        Path::new("."),
+        "a/b",
+        "f",
+        "s",
+    );
     assert!(big.unwrap_err().message().contains("too big"));
 }
 
@@ -339,7 +384,10 @@ fn labels_and_people_parse_leniently() {
         r#"[{"name":"bug","color":"d73a4a","description":"Broken"},{"name":"odd","color":"zz"},{"color":"fff"}]"#,
     );
     assert_eq!(labels.len(), 2);
-    assert_eq!((labels[0].rgb, labels[0].description.as_str()), (0xd73a4a, "Broken"));
+    assert_eq!(
+        (labels[0].rgb, labels[0].description.as_str()),
+        (0xd73a4a, "Broken")
+    );
     assert_eq!(labels[1].rgb, 0x808080);
     let people = parse_people(r#"[{"login":"moritz","avatar_url":"https://x/y.png"},{"id":1}]"#);
     assert_eq!(people.len(), 1);
@@ -376,24 +424,67 @@ fn only_the_apps_own_writes_are_allowed() {
         s(&["issue", "comment", "x", "-R", "a/b", "--body-file", "-"]),
         s(&["issue", "close", "7", "-R", "a/b", "--reason", "whatever"]),
         s(&["issue", "comment", "7", "-R", "--web", "--body-file", "-"]),
-        s(&["api", "-X", "DELETE", "repos/a/b/issues/7/reactions", "-f", "content=heart"]),
+        s(&[
+            "api",
+            "-X",
+            "DELETE",
+            "repos/a/b/issues/7/reactions",
+            "-f",
+            "content=heart",
+        ]),
         s(&["api", "-X", "DELETE", "repos/a/b/issues/7"]),
         s(&["api", "-X", "DELETE", "repos/a/b/issues/comments/7"]),
         s(&["api", "-X", "DELETE", "repos/a/b/issues/7/reactions"]),
         s(&["api", "-X", "DELETE", "repos/a/b/issues/7/reactions/x"]),
         s(&["api", "-X", "DELETE", "repos/a/b/releases/7/reactions/1"]),
-        s(&["api", "-X", "POST", "repos/a/b/issues/7/reactions", "-f", "content=bomb"]),
+        s(&[
+            "api",
+            "-X",
+            "POST",
+            "repos/a/b/issues/7/reactions",
+            "-f",
+            "content=bomb",
+        ]),
         s(&["api", "-X", "POST", "repos/a/b/issues", "-f", "title=x"]),
-        s(&["api", "-X", "POST", "repos/a/b/pulls/7/reviews", "--input", "-"]),
-        s(&["api", "-X", "POST", "repos/a/b/pulls/x/comments", "--input", "-"]),
-        s(&["api", "-X", "POST", "repos/a/b/pulls/7/comments/1/replies", "--input", "-"]),
+        s(&[
+            "api",
+            "-X",
+            "POST",
+            "repos/a/b/pulls/7/reviews",
+            "--input",
+            "-",
+        ]),
+        s(&[
+            "api",
+            "-X",
+            "POST",
+            "repos/a/b/pulls/x/comments",
+            "--input",
+            "-",
+        ]),
+        s(&[
+            "api",
+            "-X",
+            "POST",
+            "repos/a/b/pulls/7/comments/1/replies",
+            "--input",
+            "-",
+        ]),
         s(&["api", "graphql"]),
     ] {
         assert!(!gh::is_allowed_write(&args), "{args:?}");
     }
     assert_eq!(
         gh::close_args(Kind::Issue, "a/b", 7, gh::CloseReason::NotPlanned),
-        s(&["issue", "close", "7", "-R", "a/b", "--reason", "not planned"])
+        s(&[
+            "issue",
+            "close",
+            "7",
+            "-R",
+            "a/b",
+            "--reason",
+            "not planned"
+        ])
     );
 }
 
@@ -407,7 +498,10 @@ fn reactions_and_the_comment_number_are_read_from_the_view() {
     let d = parse_detail(Kind::Issue, json).unwrap();
     assert_eq!(d.state_reason, "not planned");
     assert_eq!(d.reactions.len(), 1, "a kind nobody used is left out");
-    assert_eq!((d.reactions[0].content.as_str(), d.reactions[0].count), ("HEART", 2));
+    assert_eq!(
+        (d.reactions[0].content.as_str(), d.reactions[0].count),
+        ("HEART", 2)
+    );
     assert_eq!(d.comments[0].id, 4242);
     assert!(d.comments[0].reactions[0].mine);
 }
@@ -428,15 +522,46 @@ fn edits_are_built_and_allowed_only_in_the_shapes_the_app_makes() {
     assert_eq!(
         issue,
         s(&[
-            "issue", "edit", "7", "-R", "a/b", "--add-assignee", "@me", "--add-assignee", "bob",
-            "--remove-label", "help wanted", "--remove-milestone", "--type", "Bug", "--parent",
-            "3", "--add-blocked-by", "4"
+            "issue",
+            "edit",
+            "7",
+            "-R",
+            "a/b",
+            "--add-assignee",
+            "@me",
+            "--add-assignee",
+            "bob",
+            "--remove-label",
+            "help wanted",
+            "--remove-milestone",
+            "--type",
+            "Bug",
+            "--parent",
+            "3",
+            "--add-blocked-by",
+            "4"
         ])
     );
     assert!(gh::is_allowed_write(&issue));
     // A pull request has no type, parent or blocking: they are left out.
     let pr = gh::edit_args(Kind::Pr, "a/b", 7, &changes);
-    assert_eq!(pr, s(&["pr", "edit", "7", "-R", "a/b", "--add-assignee", "@me", "--add-assignee", "bob", "--remove-label", "help wanted", "--remove-milestone"]));
+    assert_eq!(
+        pr,
+        s(&[
+            "pr",
+            "edit",
+            "7",
+            "-R",
+            "a/b",
+            "--add-assignee",
+            "@me",
+            "--add-assignee",
+            "bob",
+            "--remove-label",
+            "help wanted",
+            "--remove-milestone"
+        ])
+    );
     assert!(gh::is_allowed_write(&pr));
     assert!(gh::is_allowed_write(&gh::field_values_write_args("a/b", 7)));
     for bad in [
@@ -446,8 +571,22 @@ fn edits_are_built_and_allowed_only_in_the_shapes_the_app_makes() {
         s(&["issue", "edit", "7", "-R", "a/b", "--parent", "x"]),
         s(&["pr", "edit", "7", "-R", "a/b", "--type", "Bug"]),
         s(&["issue", "edit", "x", "-R", "a/b", "--add-label", "y"]),
-        s(&["api", "-X", "POST", "repos/a/b/issues/7/issue-field-values", "-f", "x=y"]),
-        s(&["api", "-X", "POST", "repos/a/b/issues/7/labels", "--input", "-"]),
+        s(&[
+            "api",
+            "-X",
+            "POST",
+            "repos/a/b/issues/7/issue-field-values",
+            "-f",
+            "x=y",
+        ]),
+        s(&[
+            "api",
+            "-X",
+            "POST",
+            "repos/a/b/issues/7/labels",
+            "--input",
+            "-",
+        ]),
     ] {
         assert!(!gh::is_allowed_write(&bad), "{bad:?}");
     }
@@ -472,19 +611,34 @@ fn what_is_set_on_an_item_and_what_the_organization_offers_are_parsed() {
     let d = parse_detail(Kind::Issue, json).unwrap();
     assert_eq!(d.assignees, ["bob", "bot"]);
     assert_eq!((d.milestone.as_str(), d.issue_type.as_str()), ("v1", "Bug"));
-    assert_eq!((d.projects, d.parent, d.blocked_by, d.blocking), (vec!["Roadmap".to_string()], 3, vec![4, 5], vec![6]));
+    assert_eq!(
+        (d.projects, d.parent, d.blocked_by, d.blocking),
+        (vec!["Roadmap".to_string()], 3, vec![4, 5], vec![6])
+    );
     let fields = parse_org_fields(
         r#"[{"id":1,"name":"Priority","data_type":"single_select","options":[{"name":"High"}]},{"name":"nope"}]"#,
     );
     assert_eq!(fields.len(), 1);
-    assert_eq!((fields[0].id, fields[0].options.clone()), (1, vec!["High".to_string()]));
+    assert_eq!(
+        (fields[0].id, fields[0].options.clone()),
+        (1, vec!["High".to_string()])
+    );
     assert_eq!(parse_names(r#"[{"name":"Bug"},{"id":2}]"#, "name"), ["Bug"]);
     let values = parse_field_values(
         r#"[{"issue_field_name":"Priority","single_select_option":{"name":"High"}},
             {"issue_field_name":"Target date","value":"2026-12-01"},{"issue_field_name":"Empty"}]"#,
     );
-    assert_eq!(values, [("Priority".into(), "High".into()), ("Target date".into(), "2026-12-01".into())]);
-    assert_eq!(parse_projects(r#"{"projects":[{"title":"Roadmap"}]}"#), ["Roadmap"]);
+    assert_eq!(
+        values,
+        [
+            ("Priority".into(), "High".into()),
+            ("Target date".into(), "2026-12-01".into())
+        ]
+    );
+    assert_eq!(
+        parse_projects(r#"{"projects":[{"title":"Roadmap"}]}"#),
+        ["Roadmap"]
+    );
 }
 
 #[test]
@@ -508,8 +662,22 @@ fn text_edits_are_allowed_as_the_app_makes_them() {
     let s = |a: &[&str]| a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
     for bad in [
         s(&["api", "-X", "PATCH", "repos/a/b/issues/7", "--input", "-"]),
-        s(&["api", "-X", "PATCH", "repos/a/b/issues/comments/x", "--input", "-"]),
-        s(&["api", "-X", "PATCH", "repos/a/b/issues/comments/1", "-f", "body=x"]),
+        s(&[
+            "api",
+            "-X",
+            "PATCH",
+            "repos/a/b/issues/comments/x",
+            "--input",
+            "-",
+        ]),
+        s(&[
+            "api",
+            "-X",
+            "PATCH",
+            "repos/a/b/issues/comments/1",
+            "-f",
+            "body=x",
+        ]),
         s(&["issue", "edit", "7", "-R", "a/b", "--body", "x"]),
     ] {
         assert!(!gh::is_allowed_write(&bad), "{bad:?}");

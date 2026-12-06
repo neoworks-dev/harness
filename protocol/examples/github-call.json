@@ -1,0 +1,9 @@
+{
+  "topic": "github.call",
+  "id": "45",
+  "payload": {
+    "cwd": "/home/user/site",
+    "command": "issue",
+    "args": { "repo": "acme/site", "number": 12 }
+  }
+}

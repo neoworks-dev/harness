@@ -27,7 +27,7 @@ The UI language, [neoui](docs/neoui.md), and the search engines, [websearch](../
 ## Running it
 
 ```sh
-task build                 # bin/neo, bin/neo-term, bin/neo-gui
+task build                 # bin/neo, bin/neo-term, bin/neo-gui, bin/neo-github
 bin/neo                  # in a terminal: starts the daemon if needed, then opens the terminal app (neo-term)
 bin/neo gui              # the desktop app (apps/gui) in its own window, terminal stays free: [--session ID | --new]
 bin/neo web              # the same app in your default browser (needs task gui:web once): [--session ID | --new]
@@ -57,6 +57,7 @@ In `attach`: Ctrl-C cancels the running turn (exits when idle), Ctrl-D exits, `/
 | `NEO_ROOT`                          | repo found above the `neo` binary (for `neo up`)            |
 | `NEO_TERM`                          | `neo-term` next to `neo`, else on `PATH`                    |
 | `NEO_GUI`                           | `neo-gui` next to `neo`, else on `PATH`                     |
+| `NEO_GITHUB_BIN`                    | `bin/neo-github` of the repo, else on `PATH` (daemon)       |
 | `NEO_MODEL`                         | `deepseek/deepseek-flash` (`provider/model-id`)             |
 | `NEO_IMAGES`                        | `1`/`0`: the model takes images (default: pi's registry)    |
 | `NEO_THINKING`                      | `off` (`minimal`…`xhigh`)                                   |
@@ -135,5 +136,5 @@ Every pane draws the same thing: the daemon turns session events into view items
 ```sh
 task check      # install, codegen check, format check, lint, typecheck, test, build — everything
 task codegen    # regenerate protocol types after editing protocol/schemas
-task build      # builds bin/neo, bin/neo-term and bin/neo-gui
+task build      # builds bin/neo, bin/neo-term, bin/neo-gui and bin/neo-github
 ```

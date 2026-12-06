@@ -44,6 +44,8 @@ export type Envelope =
   | AssetInfoMessage
   | SpeechTranscribeMessage
   | SpeechTextMessage
+  | GithubCallMessage
+  | GithubResultMessage
   | FileChangedMessage
   | AppContextMessage
   | SessionChangedMessage
@@ -588,6 +590,34 @@ export interface SpeechTextMessage {
 export interface SpeechText {
   /** What was said, as text; empty when nothing was. */
   text: string;
+}
+
+/** Client → daemon: runs a GitHub command in a repository on the daemon's machine, with the user's gh (docs/github.md has the commands). Replied to with github.result; bus.error bad_request with a message that starts with the failure's kind (GhMissing, NotRepo, NotAuth, GhFailed, BadArgs) and a colon. gh goes over the network: allow 30 s. */
+export interface GithubCallMessage {
+  topic: "github.call";
+  id: string;
+  payload: GithubCall;
+}
+
+export interface GithubCall {
+  /** Absolute directory of the repository, on the daemon's machine. */
+  cwd: string;
+  /** The command: issues, pr, comment… (docs/github.md). */
+  command: string;
+  /** The command's arguments, an object (docs/github.md); none for a command that takes none. */
+  args?: unknown;
+}
+
+/** Daemon → client: reply to github.call. */
+export interface GithubResultMessage {
+  topic: "github.result";
+  id: string;
+  payload: GithubResult;
+}
+
+export interface GithubResult {
+  /** What the command answers (docs/github.md): null for the ones that write. */
+  value: unknown;
 }
 
 /** Daemon → client: reply to asset.put / asset.get / asset.fetch. */

@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -305,6 +305,18 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "speech.text":
 		var v SpeechTextMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "github.call":
+		var v GithubCallMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "github.result":
+		var v GithubResultMessage
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -1396,6 +1408,54 @@ func (v SpeechTextMessage) MarshalJSON() ([]byte, error) {
 type SpeechText struct {
 	// What was said, as text; empty when nothing was.
 	Text string `json:"text"`
+}
+
+// GithubCallMessage: Client → daemon: runs a GitHub command in a repository on the daemon's machine, with the user's gh (docs/github.md has the commands). Replied to with github.result; bus.error bad_request with a message that starts with the failure's kind (GhMissing, NotRepo, NotAuth, GhFailed, BadArgs) and a colon. gh goes over the network: allow 30 s.
+type GithubCallMessage struct {
+	ID      string     `json:"id"`
+	Payload GithubCall `json:"payload"`
+}
+
+func (GithubCallMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v GithubCallMessage) MarshalJSON() ([]byte, error) {
+	type plain GithubCallMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"github.call", plain(v)})
+}
+
+type GithubCall struct {
+	// Absolute directory of the repository, on the daemon's machine.
+	Cwd string `json:"cwd"`
+	// The command: issues, pr, comment… (docs/github.md).
+	Command string `json:"command"`
+	// The command's arguments, an object (docs/github.md); none for a command that takes none.
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+// GithubResultMessage: Daemon → client: reply to github.call.
+type GithubResultMessage struct {
+	ID      string       `json:"id"`
+	Payload GithubResult `json:"payload"`
+}
+
+func (GithubResultMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v GithubResultMessage) MarshalJSON() ([]byte, error) {
+	type plain GithubResultMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"github.result", plain(v)})
+}
+
+type GithubResult struct {
+	// What the command answers (docs/github.md): null for the ones that write.
+	Value json.RawMessage `json:"value"`
 }
 
 // AssetInfoMessage: Daemon → client: reply to asset.put / asset.get / asset.fetch.

@@ -43,8 +43,15 @@ pub trait Gh: Send + Sync {
     /// Runs one of the few commands that write ([`is_allowed_write`]), as the user `gh` is
     /// logged in as, with `input` on its stdin. Only what the user asked for in the app, one
     /// action at a time. Refuses by default.
-    fn write(&self, _cwd: &Path, _args: &[String], _input: Option<&str>) -> Result<String, GhError> {
-        Err(GhError::Other("writing to GitHub is not available here".into()))
+    fn write(
+        &self,
+        _cwd: &Path,
+        _args: &[String],
+        _input: Option<&str>,
+    ) -> Result<String, GhError> {
+        Err(GhError::Other(
+            "writing to GitHub is not available here".into(),
+        ))
     }
 }
 
@@ -100,7 +107,9 @@ impl Gh for GhCli {
 
     fn write(&self, cwd: &Path, args: &[String], input: Option<&str>) -> Result<String, GhError> {
         if !is_allowed_write(args) {
-            return Err(GhError::Other("refusing a gh command that is not one of the app's".into()));
+            return Err(GhError::Other(
+                "refusing a gh command that is not one of the app's".into(),
+            ));
         }
         GhCli::exec(cwd, args, input)
     }
@@ -147,9 +156,15 @@ pub fn is_read_only(args: &[String]) -> bool {
         ["issue", "list" | "view", ..] => true,
         ["pr", "list" | "view" | "diff" | "checks", ..] => true,
         // A job's log, and nothing else of `run` (no rerun, cancel, download).
-        ["run", "view", "--job", job, "-R", _, "--log" | "--log-failed"] => {
-            !job.is_empty() && job.bytes().all(|b| b.is_ascii_digit())
-        }
+        [
+            "run",
+            "view",
+            "--job",
+            job,
+            "-R",
+            _,
+            "--log" | "--log-failed",
+        ] => !job.is_empty() && job.bytes().all(|b| b.is_ascii_digit()),
         ["api", path] => {
             path.starts_with("repos/") && !path.starts_with('-')
                 || *path == "user"
@@ -282,9 +297,17 @@ pub fn is_allowed_write(args: &[String]) -> bool {
         ["issue", "close", num, "-R", r, "--reason", why] => {
             number(num) && repo(r) && matches!(*why, "completed" | "not planned")
         }
-        ["issue", "close", num, "-R", r, "--reason", "duplicate", "--duplicate-of", of] => {
-            number(num) && repo(r) && number(of)
-        }
+        [
+            "issue",
+            "close",
+            num,
+            "-R",
+            r,
+            "--reason",
+            "duplicate",
+            "--duplicate-of",
+            of,
+        ] => number(num) && repo(r) && number(of),
         ["pr", "close", num, "-R", r] => number(num) && repo(r),
         ["issue" | "pr", "edit", num, "-R", r, "--body-file", "-"] => number(num) && repo(r),
         ["api", "-X", "PATCH", path, "--input", "-"] => {
@@ -299,9 +322,7 @@ pub fn is_allowed_write(args: &[String]) -> bool {
             let parts: Vec<&str> = path.split('/').collect();
             match parts.as_slice() {
                 ["repos", o, n, "issues", i, "issue-field-values"]
-                | ["repos", o, n, "pulls", i, "comments"] => {
-                    repo(&format!("{o}/{n}")) && number(i)
-                }
+                | ["repos", o, n, "pulls", i, "comments"] => repo(&format!("{o}/{n}")) && number(i),
                 _ => false,
             }
         }
@@ -328,9 +349,16 @@ fn reactions_path_ok(
 ) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     let (head, tail) = match parts.as_slice() {
-        ["repos", o, n, "issues", "comments", id, "reactions", rest @ ..] => {
-            ((format!("{o}/{n}"), *id), rest)
-        }
+        [
+            "repos",
+            o,
+            n,
+            "issues",
+            "comments",
+            id,
+            "reactions",
+            rest @ ..,
+        ] => ((format!("{o}/{n}"), *id), rest),
         ["repos", o, n, "issues", id, "reactions", rest @ ..] => ((format!("{o}/{n}"), *id), rest),
         _ => return false,
     };
@@ -486,24 +514,31 @@ pub fn issue_types_args(owner: &str) -> Vec<String> {
 
 /// The open milestones of the repository (REST).
 pub fn milestones_args(repo: &str) -> Vec<String> {
-    vec!["api".into(), format!("repos/{repo}/milestones?per_page=100")]
+    vec![
+        "api".into(),
+        format!("repos/{repo}/milestones?per_page=100"),
+    ]
 }
 
 /// What the issue fields of an issue are set to (REST).
 pub fn field_values_args(repo: &str, number: u64) -> Vec<String> {
-    vec!["api".into(), format!("repos/{repo}/issues/{number}/issue-field-values")]
+    vec![
+        "api".into(),
+        format!("repos/{repo}/issues/{number}/issue-field-values"),
+    ]
 }
 
 /// The projects of an owner (needs gh's `project` scope).
 pub fn projects_args(owner: &str) -> Vec<String> {
-    strings(&["project", "list", "--owner", owner, "--format", "json", "--limit", "100"])
+    strings(&[
+        "project", "list", "--owner", owner, "--format", "json", "--limit", "100",
+    ])
 }
 
 /// Whether the flags after `issue edit N -R repo` are ones [`edit_args`] makes.
 fn edit_flags_ok(kind: &str, flags: &[&str]) -> bool {
-    let text = |s: &str| {
-        !s.is_empty() && s.chars().count() <= 200 && !s.chars().any(char::is_control)
-    };
+    let text =
+        |s: &str| !s.is_empty() && s.chars().count() <= 200 && !s.chars().any(char::is_control);
     let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
     let mut i = 0;
     while i < flags.len() {
@@ -522,8 +557,13 @@ fn edit_flags_ok(kind: &str, flags: &[&str]) -> bool {
             "--add-assignee" | "--remove-assignee" | "--add-label" | "--remove-label"
             | "--milestone" | "--add-project" | "--remove-project" | "--title" => text(value),
             "--type" if issue => text(value),
-            "--parent" | "--add-sub-issue" | "--remove-sub-issue" | "--add-blocked-by"
-            | "--remove-blocked-by" | "--add-blocking" | "--remove-blocking"
+            "--parent"
+            | "--add-sub-issue"
+            | "--remove-sub-issue"
+            | "--add-blocked-by"
+            | "--remove-blocked-by"
+            | "--add-blocking"
+            | "--remove-blocking"
                 if issue =>
             {
                 number(value)
@@ -601,7 +641,11 @@ pub fn people_args(repo: &str) -> Vec<String> {
 pub fn job_log_args(repo: &str, job: u64, failed: bool) -> Vec<String> {
     let mut args = strings(&["run", "view", "--job"]);
     args.push(job.to_string());
-    args.extend(strings(&["-R", repo, if failed { "--log-failed" } else { "--log" }]));
+    args.extend(strings(&[
+        "-R",
+        repo,
+        if failed { "--log-failed" } else { "--log" },
+    ]));
     args
 }
 
@@ -624,7 +668,11 @@ pub fn file_args(repo: &str, path: &str, sha: &str) -> Vec<String> {
     let path: Vec<String> = path.split('/').map(encode).collect();
     vec![
         "api".into(),
-        format!("repos/{repo}/contents/{}?ref={}", path.join("/"), encode(sha)),
+        format!(
+            "repos/{repo}/contents/{}?ref={}",
+            path.join("/"),
+            encode(sha)
+        ),
     ]
 }
 

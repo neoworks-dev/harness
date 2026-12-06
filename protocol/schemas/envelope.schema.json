@@ -137,6 +137,12 @@
           "$ref": "#/$defs/SpeechTextMessage"
         },
         {
+          "$ref": "#/$defs/GithubCallMessage"
+        },
+        {
+          "$ref": "#/$defs/GithubResultMessage"
+        },
+        {
           "$ref": "#/$defs/FileChangedMessage"
         },
         {
@@ -1433,6 +1439,68 @@
         }
       },
       "required": ["text"],
+      "additionalProperties": false
+    },
+    "GithubCallMessage": {
+      "description": "Client → daemon: runs a GitHub command in a repository on the daemon's machine, with the user's gh (docs/github.md has the commands). Replied to with github.result; bus.error bad_request with a message that starts with the failure's kind (GhMissing, NotRepo, NotAuth, GhFailed, BadArgs) and a colon. gh goes over the network: allow 30 s.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "github.call"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/GithubCall"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "GithubCall": {
+      "type": "object",
+      "properties": {
+        "cwd": {
+          "type": "string",
+          "description": "Absolute directory of the repository, on the daemon's machine."
+        },
+        "command": {
+          "type": "string",
+          "description": "The command: issues, pr, comment… (docs/github.md)."
+        },
+        "args": {
+          "description": "The command's arguments, an object (docs/github.md); none for a command that takes none."
+        }
+      },
+      "required": ["cwd", "command"],
+      "additionalProperties": false
+    },
+    "GithubResultMessage": {
+      "description": "Daemon → client: reply to github.call.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "github.result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/GithubResult"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "GithubResult": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "description": "What the command answers (docs/github.md): null for the ones that write."
+        }
+      },
+      "required": ["value"],
       "additionalProperties": false
     },
     "AssetInfoMessage": {

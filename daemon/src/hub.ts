@@ -15,6 +15,7 @@ import type {
 } from "@neoworks-dev/neo-protocol/types";
 import { validateEnvelope } from "@neoworks-dev/neo-protocol/validate";
 import type { AssetStore } from "./assets.ts";
+import type { GithubRun } from "./github.ts";
 import type { Logger } from "./log.ts";
 import { NotFoundError, type SessionManager } from "./sessions.ts";
 import type { SessionStore } from "./store.ts";
@@ -47,6 +48,8 @@ export interface HubParts {
   assets?: AssetStore;
   /** Writes out what the user said (speech.transcribe); rejects with BadRequestError. */
   transcribe?: (audio: SpeechAudio) => Promise<string>;
+  /** Runs a GitHub command for a client (github.call); rejects with BadRequestError. */
+  github?: GithubRun;
   /** Runs a ui.action; rejects with NotFoundError/BadRequestError for impossible ones. */
   action?: (action: UiAction, from: string) => Promise<void>;
   /**
@@ -731,6 +734,17 @@ export class Hub {
         );
         return;
       }
+      case "github.call": {
+        const { github } = this.parts;
+        if (!github) throw new BadRequestError("this daemon has no GitHub");
+        const { id } = msg;
+        this.settle(
+          client,
+          id,
+          github(msg.payload).then((value) => ({ topic: "github.result", id, payload: { value } })),
+        );
+        return;
+      }
       case "secret.answer": {
         // Never log or echo msg.payload.value: not here, not in an error.
         const { id, value } = msg.payload;
@@ -813,6 +827,7 @@ export class Hub {
       case "theme":
       case "user.settings":
       case "speech.text":
+      case "github.result":
         this.fail(
           client,
           "id" in msg ? msg.id : undefined,

@@ -36,6 +36,7 @@ tasks:
       - task: build:neo
       - task: build:term
       - task: build:gui
+      - task: build:github
 
   build:neo:
     desc: The CLI and daemon launcher (bin/neo)
@@ -47,6 +48,13 @@ tasks:
     cmds:
       - cargo build --release -p neo-term
       - cp target/release/neo-term bin/neo-term.tmp && mv bin/neo-term.tmp bin/neo-term
+
+  build:github:
+    desc: What the daemon runs for GitHub over the bus (bin/neo-github)
+    cmds:
+      - cargo build --release -p neo-github --bin neo-github
+      - mkdir -p bin
+      - cp target/release/neo-github bin/neo-github.tmp && mv bin/neo-github.tmp bin/neo-github
 
   build:gui:
     desc: The desktop app (bin/neo-gui) and its UI bundle

@@ -323,7 +323,11 @@ pub fn parse_detail(kind: Kind, text: &str) -> Result<Detail, String> {
             .iter()
             .map(|r| {
                 let who = &r["requestedReviewer"];
-                let login = if who["login"].is_null() { &r["login"] } else { &who["login"] };
+                let login = if who["login"].is_null() {
+                    &r["login"]
+                } else {
+                    &who["login"]
+                };
                 let name = if login.is_null() { &r["name"] } else { login };
                 sane_line(str_of(name))
             })
@@ -394,6 +398,7 @@ pub fn parse_review_comments(text: &str) -> Vec<ReviewComment> {
 
 /// An issue field the organization defines (`Priority`), with the options of a single select.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct OrgField {
     pub id: u64,
     pub name: String,

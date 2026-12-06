@@ -53,6 +53,7 @@ import type { DaemonPaths } from "./paths.ts";
 import type { RemoteListen } from "./remote.ts";
 import { type BusServer, type DaemonInfoFile, startServer } from "./server.ts";
 import { SessionManager } from "./sessions.ts";
+import { createGithub } from "./github.ts";
 import { createTranscriber } from "./speech.ts";
 import { SessionStore } from "./store.ts";
 import type { ShowDontTellSetting } from "./told.ts";
@@ -549,6 +550,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       },
       assets,
       transcribe: createTranscriber({ accounts: { authPath, piAuthPath } }),
+      github: createGithub(),
       action: (action, from) => actions.run(action, from),
       command: (session, text, context) => commands.run(session, text, context),
       expand: (session, text) => {

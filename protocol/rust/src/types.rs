@@ -64,6 +64,8 @@ pub enum Envelope {
     AssetInfoMessage(AssetInfoMessage),
     SpeechTranscribeMessage(SpeechTranscribeMessage),
     SpeechTextMessage(SpeechTextMessage),
+    GithubCallMessage(GithubCallMessage),
+    GithubResultMessage(GithubResultMessage),
     FileChangedMessage(FileChangedMessage),
     AppContextMessage(AppContextMessage),
     SessionChangedMessage(SessionChangedMessage),
@@ -256,6 +258,14 @@ impl Serialize for Envelope {
             ),
             Envelope::SpeechTextMessage(v) => (
                 "speech.text",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::GithubCallMessage(v) => (
+                "github.call",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::GithubResultMessage(v) => (
+                "github.result",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::FileChangedMessage(v) => (
@@ -464,6 +474,12 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "speech.text" => serde_json::from_value(value)
                 .map(Envelope::SpeechTextMessage)
+                .map_err(D::Error::custom),
+            "github.call" => serde_json::from_value(value)
+                .map(Envelope::GithubCallMessage)
+                .map_err(D::Error::custom),
+            "github.result" => serde_json::from_value(value)
+                .map(Envelope::GithubResultMessage)
                 .map_err(D::Error::custom),
             "file.changed" => serde_json::from_value(value)
                 .map(Envelope::FileChangedMessage)
@@ -773,6 +789,18 @@ impl From<SpeechTranscribeMessage> for Envelope {
 impl From<SpeechTextMessage> for Envelope {
     fn from(v: SpeechTextMessage) -> Self {
         Envelope::SpeechTextMessage(v)
+    }
+}
+
+impl From<GithubCallMessage> for Envelope {
+    fn from(v: GithubCallMessage) -> Self {
+        Envelope::GithubCallMessage(v)
+    }
+}
+
+impl From<GithubResultMessage> for Envelope {
+    fn from(v: GithubResultMessage) -> Self {
+        Envelope::GithubResultMessage(v)
     }
 }
 
@@ -1704,6 +1732,46 @@ pub struct SpeechText {
     /// What was said, as text; empty when nothing was.
     #[serde(rename = "text")]
     pub text: String,
+}
+
+/// Client → daemon: runs a GitHub command in a repository on the daemon's machine, with the user's gh (docs/github.md has the commands). Replied to with github.result; bus.error bad_request with a message that starts with the failure's kind (GhMissing, NotRepo, NotAuth, GhFailed, BadArgs) and a colon. gh goes over the network: allow 30 s.
+/// Tagged `topic: "github.call"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GithubCallMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: GithubCall,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GithubCall {
+    /// Absolute directory of the repository, on the daemon's machine.
+    #[serde(rename = "cwd")]
+    pub cwd: String,
+    /// The command: issues, pr, comment… (docs/github.md).
+    #[serde(rename = "command")]
+    pub command: String,
+    /// The command's arguments, an object (docs/github.md); none for a command that takes none.
+    #[serde(rename = "args", default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<serde_json::Value>,
+}
+
+/// Daemon → client: reply to github.call.
+/// Tagged `topic: "github.result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GithubResultMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: GithubResult,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GithubResult {
+    /// What the command answers (docs/github.md): null for the ones that write.
+    #[serde(rename = "value")]
+    pub value: serde_json::Value,
 }
 
 /// Daemon → client: reply to asset.put / asset.get / asset.fetch.

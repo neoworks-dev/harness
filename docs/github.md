@@ -19,38 +19,38 @@ A failure is `bus.error` `bad_request` whose message starts with its kind: `GhMi
 
 ## Commands
 
-Every command but `repo` takes `repo` (`owner/name`). `kind` is `"issue"` or `"pr"`. Names in camelCase; values as in `crates/github/src/model.rs` (serialized camelCase).
+Every command but `repo`, `issue_types`, `org_fields` and `projects` takes `repo` (`owner/name`); those three take only `owner` (`set_field` takes both). `kind` is `"issue"` or `"pr"`. Names in camelCase; values as in `crates/github/src/model.rs` (serialized camelCase).
 
 ### Reading
 
-| command        | args                                     | value                                                                                  |
-| -------------- | ---------------------------------------- | -------------------------------------------------------------------------------------- |
-| `repo`         | —                                        | `"owner/name"` of `cwd`                                                                |
-| `issues`/`prs` | `all?: bool` (closed too), `query?: str` | `Summary[]`                                                                            |
-| `issue`/`pr`   | `number`                                 | `Detail` (a PR's with `reviewComments`, `checks`, `files`, `headSha`, `base`, `head`)  |
-| `pr_diff`      | `number`                                 | the unified diff, a string                                                             |
-| `labels`       | —                                        | `Label[]`                                                                              |
-| `people`       | —                                        | `Person[]` (who can be assigned)                                                       |
-| `milestones`   | —                                        | `string[]`                                                                             |
-| `issue_types`  | `owner`                                  | `string[]`                                                                             |
-| `org_fields`   | `owner`                                  | `OrgField[]` (`id`, `name`, `dataType`, `options`)                                     |
-| `field_values` | `number`                                 | `[name, value][]`: the issue's organization fields                                     |
-| `projects`     | `owner`                                  | `string[]`                                                                             |
-| `file_at`      | `ref`, `path`                            | the file's text at that commit or branch                                               |
-| `job_log`      | `job`, `failed?: bool`                   | a check job's log, a string                                                            |
+| command        | args                                     | value                                                                                 |
+| -------------- | ---------------------------------------- | ------------------------------------------------------------------------------------- |
+| `repo`         | —                                        | `"owner/name"` of `cwd`                                                               |
+| `issues`/`prs` | `all?: bool` (closed too), `query?: str` | `Summary[]`                                                                           |
+| `issue`/`pr`   | `number`                                 | `Detail` (a PR's with `reviewComments`, `checks`, `files`, `headSha`, `base`, `head`) |
+| `pr_diff`      | `number`                                 | the unified diff, a string                                                            |
+| `labels`       | —                                        | `Label[]`                                                                             |
+| `people`       | —                                        | `Person[]` (who can be assigned)                                                      |
+| `milestones`   | —                                        | `string[]`                                                                            |
+| `issue_types`  | `owner`                                  | `string[]`                                                                            |
+| `org_fields`   | `owner`                                  | `OrgField[]` (`id`, `name`, `dataType`, `options`)                                    |
+| `field_values` | `number`                                 | `[name, value][]`: the issue's organization fields                                    |
+| `projects`     | `owner`                                  | `string[]`                                                                            |
+| `file_at`      | `ref`, `path`                            | the file's text at that commit or branch                                              |
+| `job_log`      | `job`, `failed?: bool`                   | a check job's log, a string                                                           |
 
 ### Writing
 
 Each answers `null`, except `react` (whether the reaction is on now).
 
-| command          | args                                                                                                                                                              |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `comment`        | `kind`, `number`, `body`                                                                                                                                          |
-| `close`          | `kind`, `number`, `reason?: "completed" \| "not planned" \| "duplicate"`, `duplicateOf?: number`                                                                  |
-| `reopen`         | `kind`, `number`                                                                                                                                                  |
-| `react`          | `number` (the item) or `comment` (a comment's `id`), `content` (`+1`, `heart`, …)                                                                                 |
+| command          | args                                                                                                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `comment`        | `kind`, `number`, `body`                                                                                                                                                                   |
+| `close`          | `kind`, `number`, `reason?: "completed" \| "not planned" \| "duplicate"`, `duplicateOf?: number`                                                                                           |
+| `reopen`         | `kind`, `number`                                                                                                                                                                           |
+| `react`          | `number` (the item) or `comment` (a comment's `id`), `content` (`+1`, `heart`, …)                                                                                                          |
 | `edit`           | `kind`, `number`, any of: `title`, `addLabels`, `removeLabels`, `addAssignees`, `removeAssignees`, `milestone` / `issueType` (a name, or `null` to clear), `addProjects`, `removeProjects` |
-| `edit_body`      | `kind`, `number`, `body`                                                                                                                                          |
-| `edit_comment`   | `id`, `body`                                                                                                                                                      |
-| `review_comment` | `number`, `sha` (the PR's `headSha`), `path`, `start`, `end` (lines of the new version, or of the old one with `old: true`), `body`                               |
-| `set_field`      | `number`, `owner`, `field` (an `OrgField`'s `id`), `value`                                                                                                        |
+| `edit_body`      | `kind`, `number`, `body`                                                                                                                                                                   |
+| `edit_comment`   | `id`, `body`                                                                                                                                                                               |
+| `review_comment` | `number`, `sha` (the PR's `headSha`), `path`, `start`, `end` (lines of the new version, or of the old one with `old: true`), `body`                                                        |
+| `set_field`      | `number`, `owner`, `field` (an `OrgField`'s `id`), `value`                                                                                                                                 |

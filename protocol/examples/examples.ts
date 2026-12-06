@@ -834,6 +834,20 @@ export const examples: Record<string, Envelope> = {
       },
     },
   },
+  "github-call": {
+    topic: "github.call",
+    id: "45",
+    payload: {
+      cwd: "/home/user/site",
+      command: "issue",
+      args: { repo: "acme/site", number: 12 },
+    },
+  },
+  "github-result": {
+    topic: "github.result",
+    id: "45",
+    payload: { value: { number: 12, title: "Header jumps on scroll", state: "open" } },
+  },
   "terminal-open": {
     topic: "terminal.open",
     id: "40",

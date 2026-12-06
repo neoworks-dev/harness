@@ -81,13 +81,7 @@ pub fn close(
         .map(drop)
 }
 
-pub fn reopen(
-    gh: &dyn Gh,
-    cwd: &Path,
-    kind: Kind,
-    repo: &str,
-    number: u64,
-) -> Result<(), GhError> {
+pub fn reopen(gh: &dyn Gh, cwd: &Path, kind: Kind, repo: &str, number: u64) -> Result<(), GhError> {
     gh.write(cwd, &gh::reopen_args(kind, repo, number), None)
         .map(drop)
 }
@@ -192,8 +186,12 @@ pub fn review_comment(
         json["start_line"] = c.start.into();
         json["start_side"] = side.into();
     }
-    gh.write(cwd, &gh::review_comment_args(repo, number), Some(&json.to_string()))
-        .map(drop)
+    gh.write(
+        cwd,
+        &gh::review_comment_args(repo, number),
+        Some(&json.to_string()),
+    )
+    .map(drop)
 }
 
 /// Sets one issue field to a value (the name of an option for a single select).
@@ -206,7 +204,9 @@ pub fn set_field(
     value: &str,
 ) -> Result<(), GhError> {
     let value = if field.data_type == "number" {
-        value.parse::<f64>().map_or(serde_json::json!(value), |n| serde_json::json!(n))
+        value
+            .parse::<f64>()
+            .map_or(serde_json::json!(value), |n| serde_json::json!(n))
     } else {
         serde_json::json!(value)
     };
@@ -221,22 +221,32 @@ pub fn set_field(
 
 /// The issue fields the organization offers.
 pub fn org_fields(gh: &dyn Gh, cwd: &Path, owner: &str) -> Result<Vec<model::OrgField>, GhError> {
-    Ok(model::parse_org_fields(&gh.run(cwd, &gh::org_fields_args(owner))?))
+    Ok(model::parse_org_fields(
+        &gh.run(cwd, &gh::org_fields_args(owner))?,
+    ))
 }
 
 /// The issue types the organization offers.
 pub fn issue_types(gh: &dyn Gh, cwd: &Path, owner: &str) -> Result<Vec<String>, GhError> {
-    Ok(model::parse_names(&gh.run(cwd, &gh::issue_types_args(owner))?, "name"))
+    Ok(model::parse_names(
+        &gh.run(cwd, &gh::issue_types_args(owner))?,
+        "name",
+    ))
 }
 
 /// The open milestones of the repository.
 pub fn milestones(gh: &dyn Gh, cwd: &Path, repo: &str) -> Result<Vec<String>, GhError> {
-    Ok(model::parse_names(&gh.run(cwd, &gh::milestones_args(repo))?, "title"))
+    Ok(model::parse_names(
+        &gh.run(cwd, &gh::milestones_args(repo))?,
+        "title",
+    ))
 }
 
 /// The projects of the owner.
 pub fn projects(gh: &dyn Gh, cwd: &Path, owner: &str) -> Result<Vec<String>, GhError> {
-    Ok(model::parse_projects(&gh.run(cwd, &gh::projects_args(owner))?))
+    Ok(model::parse_projects(
+        &gh.run(cwd, &gh::projects_args(owner))?,
+    ))
 }
 
 /// What the issue fields of an issue are set to.
