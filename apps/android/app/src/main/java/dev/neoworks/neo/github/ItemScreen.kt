@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -44,6 +45,7 @@ import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.fill.CheckCircle
 import com.adamglin.phosphoricons.fill.XCircle
 import com.adamglin.phosphoricons.regular.ArrowRight
+import com.adamglin.phosphoricons.regular.PencilSimple
 import com.adamglin.phosphoricons.regular.Circle
 import com.adamglin.phosphoricons.regular.CircleNotch
 import com.adamglin.phosphoricons.regular.MinusCircle
@@ -68,6 +70,8 @@ fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(0) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var closing by rememberSaveable { mutableStateOf(false) }
+    // The text being rewritten: the description, or a comment.
+    var editing by remember { mutableStateOf<Editing?>(null) }
     val detail = state.detail
     val pr = viewModel.kind == Kind.Pr
 
@@ -98,7 +102,7 @@ fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when {
                     detail != null && tab == 1 -> ReviewFiles(viewModel, state, detail)
-                    detail != null -> Conversation(viewModel, state, detail, onClose = { closing = true })
+                    detail != null -> Conversation(viewModel, state, detail, onClose = { closing = true }, onEdit = { editing = it })
                     state.error != null -> GhFailure(state.error!!, { viewModel.refresh() })
                     else -> LoadingSpinner(Modifier.align(Alignment.Center), color = colors.muted)
                 }
@@ -113,6 +117,15 @@ fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
             SettingsSheet(viewModel, state, detail) { settings = false }
         }
     }
+    editing?.let { edit ->
+        ModalBottomSheet(onDismissRequest = { editing = null }, containerColor = colors.canvas) {
+            EditSheet(edit, state.busy, onCancel = { editing = null }) { text ->
+                val done: (Boolean) -> Unit = { ok -> if (ok) editing = null }
+                val comment = edit.comment
+                if (comment == null) viewModel.editBody(text, done) else viewModel.editComment(comment, text, done)
+            }
+        }
+    }
     if (closing && detail != null) {
         ModalBottomSheet(onDismissRequest = { closing = false }, containerColor = colors.canvas) {
             CloseSheet(pr, detail.open, onPick = { reason ->
@@ -124,7 +137,13 @@ fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun Conversation(viewModel: GithubItemViewModel, state: ItemState, detail: Detail, onClose: () -> Unit) {
+private fun Conversation(
+    viewModel: GithubItemViewModel,
+    state: ItemState,
+    detail: Detail,
+    onClose: () -> Unit,
+    onEdit: (Editing) -> Unit,
+) {
     val colors = NeoTheme.colors
     val now = remember(detail) { System.currentTimeMillis() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -139,7 +158,12 @@ private fun Conversation(viewModel: GithubItemViewModel, state: ItemState, detai
                 items(detail.reviews.size, key = { "review:$it" }) { i -> ReviewRow(detail.reviews[i], now) }
             }
         }
-        item(key = "body-h") { GhSection("Description") }
+        item(key = "body-h") {
+            Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.Bottom) {
+                GhSection("Description", Modifier.weight(1f))
+                IconButton(PhosphorIcons.Regular.PencilSimple, "Edit the description", { onEdit(Editing(null, detail.body)) }, enabled = !state.busy)
+            }
+        }
         item(key = "body") {
             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 if (detail.body.isBlank()) {
@@ -154,7 +178,10 @@ private fun Conversation(viewModel: GithubItemViewModel, state: ItemState, detai
             item(key = "none") { Text("No comments yet.", Modifier.padding(horizontal = 16.dp), style = NeoTypography.BodySmall, color = colors.faint) }
         }
         items(detail.comments.size, key = { "c:${detail.comments[it].id}:$it" }) { i ->
-            CommentCard(detail.comments[i].author, detail.comments[i].atMs, now, detail.comments[i].body, detail.comments[i].reactions)
+            val c = detail.comments[i]
+            // A comment without an id (none in its link) can't be named to edit.
+            val edit = if (c.id > 0 && !state.busy) ({ onEdit(Editing(c.id, c.body)) }) else null
+            CommentCard(c.author, c.atMs, now, c.body, c.reactions, onEdit = edit)
         }
         item(key = "actions") {
             Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp)) {
@@ -300,7 +327,16 @@ private fun ReviewRow(review: Review, now: Long) {
 
 /** A comment: who and when over its text, a hairline above, flat across the width. */
 @Composable
-fun CommentCard(author: String, atMs: Long, now: Long, body: String, reactions: List<Reaction> = emptyList(), tag: String? = null) {
+fun CommentCard(
+    author: String,
+    atMs: Long,
+    now: Long,
+    body: String,
+    reactions: List<Reaction> = emptyList(),
+    tag: String? = null,
+    /** Shows a pencil that opens the comment to rewrite; null for none. */
+    onEdit: (() -> Unit)? = null,
+) {
     val colors = NeoTheme.colors
     Column(Modifier.fillMaxWidth()) {
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
@@ -309,6 +345,10 @@ fun CommentCard(author: String, atMs: Long, now: Long, body: String, reactions: 
                 Text(author, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold))
                 Text(since(atMs, now), style = NeoTypography.Caption, color = colors.faint)
                 if (tag != null) Text(tag, style = NeoTypography.Caption, color = colors.warning)
+                if (onEdit != null) {
+                    Spacer(Modifier.weight(1f))
+                    IconButton(PhosphorIcons.Regular.PencilSimple, "Edit the comment", onEdit, size = ButtonSize.Small, iconSize = 16.dp)
+                }
             }
             Markdown(body)
             if (reactions.isNotEmpty()) {
@@ -318,6 +358,35 @@ fun CommentCard(author: String, atMs: Long, now: Long, body: String, reactions: 
                     color = colors.muted,
                 )
             }
+        }
+    }
+}
+
+/** What is being rewritten: a comment by its [comment] id, or the description when that is null. */
+data class Editing(val comment: Long?, val text: String)
+
+/** The text to rewrite, in a field as tall as the sheet allows; Save sends it when it changed. */
+@Composable
+private fun EditSheet(edit: Editing, busy: Boolean, onCancel: () -> Unit, onSave: (String) -> Unit) {
+    var text by rememberSaveable(edit) { mutableStateOf(edit.text) }
+    Column(
+        Modifier.fillMaxWidth().imePadding().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            if (edit.comment == null) "Edit the description" else "Edit the comment",
+            style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold),
+        )
+        Box(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+            GhField(text, { text = it }, "Markdown", minHeight = 160)
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+            Button(onClick = onCancel, variant = ButtonVariant.Ghost) { Text("Cancel") }
+            Button(
+                onClick = { onSave(text) },
+                variant = ButtonVariant.Primary,
+                enabled = !busy && text != edit.text,
+            ) { Text("Save") }
         }
     }
 }

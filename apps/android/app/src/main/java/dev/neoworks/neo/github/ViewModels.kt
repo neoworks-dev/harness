@@ -260,6 +260,16 @@ class GithubItemViewModel(
 
     fun reopen() = write { repo -> client.write(cwd, "reopen", reopenArgs(repo, kind, number)) }
 
+    /** The description rewritten. */
+    fun editBody(body: String, done: (Boolean) -> Unit) = write(done) { repo ->
+        client.write(cwd, "edit_body", editBodyArgs(repo, kind, number, body))
+    }
+
+    /** A comment rewritten; GitHub refuses one the user may not edit, and the notice says so. */
+    fun editComment(id: Long, body: String, done: (Boolean) -> Unit) = write(done) { repo ->
+        client.write(cwd, "edit_comment", editCommentArgs(repo, id, body))
+    }
+
     /** A comment on lines of the pull request's diff, on the commit the page was read at. */
     fun reviewComment(target: LineTarget, body: String, done: (Boolean) -> Unit) {
         val sha = _state.value.detail?.headSha.orEmpty()

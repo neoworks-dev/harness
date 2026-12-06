@@ -34,6 +34,21 @@ fun commentArgs(repo: String, kind: Kind, number: Long, body: String): JsonObjec
     put("body", body)
 }
 
+/** `edit_body`: the issue's or pull request's description replaced by [body]. */
+fun editBodyArgs(repo: String, kind: Kind, number: Long, body: String): JsonObject = buildJsonObject {
+    put("repo", repo)
+    put("kind", kind.wire)
+    put("number", number)
+    put("body", body)
+}
+
+/** `edit_comment`: the comment [id] (the number in its link) replaced by [body]. */
+fun editCommentArgs(repo: String, id: Long, body: String): JsonObject = buildJsonObject {
+    put("repo", repo)
+    put("id", id)
+    put("body", body)
+}
+
 /** Why an issue is closed; [wire] is what `close` takes. */
 enum class CloseReason(val wire: String) {
     Completed("completed"),

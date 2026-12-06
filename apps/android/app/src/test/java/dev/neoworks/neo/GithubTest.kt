@@ -12,6 +12,8 @@ import dev.neoworks.neo.github.ReviewComment
 import dev.neoworks.neo.github.Summary
 import dev.neoworks.neo.github.closeArgs
 import dev.neoworks.neo.github.editArgs
+import dev.neoworks.neo.github.editBodyArgs
+import dev.neoworks.neo.github.editCommentArgs
 import dev.neoworks.neo.github.fieldChanges
 import dev.neoworks.neo.github.githubError
 import dev.neoworks.neo.github.listArgs
@@ -197,6 +199,18 @@ class GithubTest {
     fun closeTakesAReasonOnlyForAnIssue() {
         assertEquals("not planned", closeArgs("a/b", Kind.Issue, 3, CloseReason.NotPlanned)["reason"]!!.jsonPrimitive.content)
         assertNull(closeArgs("a/b", Kind.Pr, 3, CloseReason.Completed)["reason"])
+    }
+
+    @Test
+    fun editingTheDescriptionNamesTheItemAndEditingACommentNamesTheComment() {
+        val body = editBodyArgs("a/b", Kind.Pr, 31, "new text")
+        assertEquals(setOf("repo", "kind", "number", "body"), body.keys)
+        assertEquals("pr", body["kind"]!!.jsonPrimitive.content)
+        assertEquals(31, body["number"]!!.jsonPrimitive.int)
+        val comment = editCommentArgs("a/b", 9001, "better")
+        assertEquals(setOf("repo", "id", "body"), comment.keys)
+        assertEquals(9001, comment["id"]!!.jsonPrimitive.int)
+        assertEquals("better", comment["body"]!!.jsonPrimitive.content)
     }
 
     @Test
