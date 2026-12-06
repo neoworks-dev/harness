@@ -60,9 +60,17 @@ describe("in the chat", () => {
     expect(items.map((i) => [i.kind, i.state, i.label])).toEqual([
       ["tool", "done", "message: claude d_1 → main"],
       ["tool", "done", "message: main → claude d_1"],
+      ["notice", undefined, undefined],
       ["tool", "done", "reply: claude d_1 → main"],
     ]);
     expect(items[0]?.component).toMatchObject({ type: "text" });
+  });
+
+  test("a subagent handing its work back is marked in the chat", () => {
+    const items = feed([started, reply]).snapshot().items;
+    expect(items.map((i) => i.kind)).toEqual(["notice", "tool"]);
+    // The notice names who came back.
+    expect(JSON.stringify(items[0]?.component)).toContain("claude d_1");
   });
 
   test("the turn a message starts shows as its row, not as something the user said", () => {

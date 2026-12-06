@@ -438,6 +438,14 @@ export class SessionView {
           (f) => f !== undefined && this.asked.has(f),
         );
         if (from !== undefined) return this.answered(from, event.text);
+        // A subagent handing its work back is an event in the chat, not just one more row.
+        if (event.reply === true) {
+          const back = this.notice(
+            `r${seq}`,
+            `${partyLabel(event.from, event.fromAgent)} came back`,
+          );
+          return [back, this.messageOp(event, seq)];
+        }
         return [this.messageOp(event, seq)];
       }
       case "user_message": {
