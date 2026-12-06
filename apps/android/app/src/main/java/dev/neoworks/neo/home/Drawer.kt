@@ -26,13 +26,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
-import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import com.adamglin.phosphoricons.regular.Copy
+import com.adamglin.phosphoricons.regular.PushPin
 import androidx.compose.runtime.Composable
 import com.adamglin.phosphoricons.regular.PushPinSlash
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -263,42 +267,54 @@ private fun LazyListScope.rows(
     }
 }
 
-/** A chat in the sidebar; swiped right (or long-pressed) it is pinned or unpinned, and springs back. */
+/**
+ * A chat in the sidebar; long-pressed, a small menu: pin or unpin, its repository on GitHub, its
+ * id. (No swipe: a sideways drag on the sidebar moves the sidebar.)
+ */
 @Composable
 private fun ChatRow(row: SessionRow, pinned: Boolean, selected: Boolean, now: Long, showProject: Boolean, actions: DrawerActions) {
-    val colors = NeoTheme.colors
-    val haptics = LocalHapticFeedback.current
-    val swipe = rememberSwipeToDismissBoxState(
-        confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.StartToEnd) {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+    val clipboard = LocalClipboardManager.current
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        ChatRowContent(row, pinned, selected, now, showProject, actions, onMenu = { menu = true })
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            MenuItem(if (pinned) "Unpin" else "Pin", if (pinned) PhosphorIcons.Regular.PushPinSlash else PhosphorIcons.Regular.PushPin) {
+                menu = false
                 actions.togglePin(row.info.id)
             }
-            false
-        },
-        positionalThreshold = { it * 0.35f },
-    )
-    SwipeToDismissBox(
-        state = swipe,
-        enableDismissFromEndToStart = false,
-        backgroundContent = {
-            Row(
-                Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp)).background(colors.successSoft).padding(start = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(if (pinned) PhosphorIcons.Regular.PushPinSlash else PhosphorIcons.Fill.PushPin, null, size = 16.dp, tint = colors.success)
-                Text(if (pinned) "Unpin" else "Pin", style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium), color = colors.success)
+            MenuItem("Open in GitHub", PhosphorIcons.Regular.GithubLogo) {
+                menu = false
+                actions.openGithub(row.info.cwd)
             }
-        },
-    ) {
-        ChatRowContent(row, pinned, selected, now, showProject, actions)
+            MenuItem("Copy session id", PhosphorIcons.Regular.Copy) {
+                menu = false
+                clipboard.setText(AnnotatedString(row.info.id))
+            }
+        }
     }
+}
+
+@Composable
+private fun MenuItem(label: String, icon: ImageVector, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(label, style = NeoTypography.Body) },
+        leadingIcon = { Icon(icon, null, size = 18.dp, tint = NeoTheme.colors.muted) },
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp),
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRowContent(row: SessionRow, pinned: Boolean, selected: Boolean, now: Long, showProject: Boolean, actions: DrawerActions) {
+private fun ChatRowContent(
+    row: SessionRow,
+    pinned: Boolean,
+    selected: Boolean,
+    now: Long,
+    showProject: Boolean,
+    actions: DrawerActions,
+    onMenu: () -> Unit,
+) {
     val colors = NeoTheme.colors
     val haptics = LocalHapticFeedback.current
     val session = row.info
@@ -314,7 +330,7 @@ private fun ChatRowContent(row: SessionRow, pinned: Boolean, selected: Boolean, 
                 onClick = { actions.openChat(session.id) },
                 onLongClick = {
                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    actions.togglePin(session.id)
+                    onMenu()
                 },
             )
             .padding(horizontal = 12.dp, vertical = 9.dp),
