@@ -28,6 +28,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.neoworks.neo.NeoApp
+import dev.neoworks.neo.github.GithubItemScreen
+import dev.neoworks.neo.github.GithubItemViewModel
+import dev.neoworks.neo.github.GithubListViewModel
+import dev.neoworks.neo.github.GithubScreen
+import dev.neoworks.neo.github.Kind
 import dev.neoworks.neo.session.AgentScreen
 import dev.neoworks.neo.session.SessionScreen
 import dev.neoworks.neo.session.SessionViewModel
@@ -47,6 +52,10 @@ private fun pageIn(forward: Boolean): EnterTransition =
 private fun pageOut(forward: Boolean): ExitTransition =
     fadeOut(tween(160)) +
         slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { width -> (if (forward) -width else width) / 8 }
+
+/** A repository's GitHub page (by the folder of a chat), or with a kind and number one issue or pull request of it. */
+private fun githubRoute(cwd: String, kind: Kind? = null, number: Long? = null): String =
+    if (kind == null || number == null) "github/${Uri.encode(cwd)}" else "github/${Uri.encode(cwd)}/${kind.wire}/$number"
 
 private fun NavHostController.show(route: String) {
     navigate(route) {
@@ -80,6 +89,8 @@ fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> U
     val lists = remember(sessions, pinned, project, minute) { sidebar(sessions, pinned, project, minute) }
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.arguments?.getString("id")
+    // The repository the drawer's GitHub row opens: the picked project's, else the open chat's.
+    val githubCwd = project ?: current?.let { id -> sessions.firstOrNull { it.id == id }?.cwd }
 
     fun closeDrawer() = scope.launch { drawer.close() }
     val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
@@ -120,6 +131,10 @@ fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> U
                 nav.show("new")
                 closeDrawer()
             }
+            override fun openGithub(cwd: String) {
+                nav.show(githubRoute(cwd))
+                closeDrawer()
+            }
             override fun pair() {
                 closeDrawer()
                 onPair()
@@ -131,7 +146,7 @@ fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> U
 
     SwipeDrawer(
         state = drawer,
-        drawerContent = { Drawer(lists, connection, project, pinned, current, actions) },
+        drawerContent = { Drawer(lists, connection, project, pinned, current, githubCwd, actions) },
     ) {
         // Pages come in from the side a little as they fade in, and the one below eases back.
         NavHost(
@@ -150,6 +165,8 @@ fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> U
                 SessionScreen(
                     viewModel = viewModel(key = id, factory = SessionViewModel.factory(app, id, withCommands = true)),
                     onMenu = openDrawer,
+                    // On top of its chat: back returns to it.
+                    onOpenGithub = { cwd -> nav.navigate(githubRoute(cwd)) },
                     onOpenAgent = { run ->
                         val child = run.subagent.child
                         if (child != null) {
@@ -172,6 +189,23 @@ fun HomeScreen(app: NeoApp, open: String?, onOpened: () -> Unit, onPair: () -> U
                     viewModel = viewModel(key = "$id#$agent", factory = SessionViewModel.factory(app, id, agent = agent)),
                     parent = viewModel(viewModelStoreOwner = chatEntry, key = id, factory = SessionViewModel.factory(app, id, withCommands = true)),
                     subagentId = sub,
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            composable("github/{cwd}") { backStackEntry ->
+                val cwd = backStackEntry.arguments?.getString("cwd") ?: return@composable
+                GithubScreen(
+                    viewModel = viewModel(key = "gh:$cwd", factory = GithubListViewModel.factory(app, cwd)),
+                    onBack = { nav.popBackStack() },
+                    onOpen = { kind, number -> nav.navigate(githubRoute(cwd, kind, number)) },
+                )
+            }
+            composable("github/{cwd}/{kind}/{number}") { backStackEntry ->
+                val cwd = backStackEntry.arguments?.getString("cwd") ?: return@composable
+                val kind = if (backStackEntry.arguments?.getString("kind") == "pr") Kind.Pr else Kind.Issue
+                val number = backStackEntry.arguments?.getString("number")?.toLongOrNull() ?: return@composable
+                GithubItemScreen(
+                    viewModel = viewModel(key = "gh:$cwd:${kind.wire}:$number", factory = GithubItemViewModel.factory(app, cwd, kind, number)),
                     onBack = { nav.popBackStack() },
                 )
             }

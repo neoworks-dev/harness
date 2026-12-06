@@ -1,0 +1,393 @@
+// One issue or pull request. The conversation: title, state, what is set on it, a pull request's
+// checks and reviews, the description and the comments, with a box to comment under it and close
+// or reopen. A pull request has a second tab, Files, to review the diff (ReviewScreen.kt). The
+// sliders button opens the settings sheet (SettingsSheet.kt).
+package dev.neoworks.neo.github
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.fill.CheckCircle
+import com.adamglin.phosphoricons.fill.XCircle
+import com.adamglin.phosphoricons.regular.ArrowRight
+import com.adamglin.phosphoricons.regular.Circle
+import com.adamglin.phosphoricons.regular.CircleNotch
+import com.adamglin.phosphoricons.regular.MinusCircle
+import com.adamglin.phosphoricons.regular.PaperPlaneRight
+import com.adamglin.phosphoricons.regular.SlidersHorizontal
+import dev.neoworks.ui.Button
+import dev.neoworks.ui.ButtonSize
+import dev.neoworks.ui.ButtonVariant
+import dev.neoworks.ui.Icon
+import dev.neoworks.ui.IconButton
+import dev.neoworks.ui.LoadingSpinner
+import dev.neoworks.ui.NeoTheme
+import dev.neoworks.ui.Text
+import dev.neoworks.ui.tokens.NeoTypography
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val colors = NeoTheme.colors
+    val snackbar = remember { SnackbarHostState() }
+    var tab by rememberSaveable { mutableStateOf(0) }
+    var settings by rememberSaveable { mutableStateOf(false) }
+    var closing by rememberSaveable { mutableStateOf(false) }
+    val detail = state.detail
+    val pr = viewModel.kind == Kind.Pr
+
+    LaunchedEffect(state.notice) {
+        state.notice?.let {
+            snackbar.showSnackbar(it)
+            viewModel.noticeShown()
+        }
+    }
+    LaunchedEffect(tab) { if (tab == 1) viewModel.loadFiles() }
+
+    Box(Modifier.fillMaxSize().background(colors.canvas)) {
+        Column(Modifier.fillMaxSize().imePadding()) {
+            GhTopBar(
+                "${if (pr) "Pull request" else "Issue"} #${viewModel.number}",
+                null,
+                onBack,
+            ) {
+                if (state.busy) LoadingSpinner(size = 18.dp, color = colors.muted)
+                IconButton(PhosphorIcons.Regular.SlidersHorizontal, "Settings", { settings = true }, enabled = detail != null)
+            }
+            if (pr) {
+                Row(Modifier.fillMaxWidth()) {
+                    Tab("Conversation", tab == 0, Modifier.weight(1f)) { tab = 0 }
+                    Tab(detail?.files?.size?.let { "Files · $it" } ?: "Files", tab == 1, Modifier.weight(1f)) { tab = 1 }
+                }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when {
+                    detail != null && tab == 1 -> ReviewFiles(viewModel, state, detail)
+                    detail != null -> Conversation(viewModel, state, detail, onClose = { closing = true })
+                    state.error != null -> GhFailure(state.error!!, { viewModel.refresh() })
+                    else -> LoadingSpinner(Modifier.align(Alignment.Center), color = colors.muted)
+                }
+            }
+            if (detail != null && tab == 0) Composer(state.busy) { body, done -> viewModel.comment(body, done) }
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
+    }
+
+    if (settings && detail != null) {
+        ModalBottomSheet(onDismissRequest = { settings = false }, containerColor = colors.canvas) {
+            SettingsSheet(viewModel, state, detail) { settings = false }
+        }
+    }
+    if (closing && detail != null) {
+        ModalBottomSheet(onDismissRequest = { closing = false }, containerColor = colors.canvas) {
+            CloseSheet(pr, detail.open, onPick = { reason ->
+                closing = false
+                if (detail.open) viewModel.close(reason) else viewModel.reopen()
+            })
+        }
+    }
+}
+
+@Composable
+private fun Conversation(viewModel: GithubItemViewModel, state: ItemState, detail: Detail, onClose: () -> Unit) {
+    val colors = NeoTheme.colors
+    val now = remember(detail) { System.currentTimeMillis() }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item(key = "head") { Head(detail, state.labelColors, now) }
+        if (detail.isPr) {
+            if (detail.checks.isNotEmpty()) {
+                item(key = "checks-h") { GhSection("Checks") }
+                items(detail.checks, key = { "check:${it.name}:${it.job}" }) { CheckRow(it) }
+            }
+            if (detail.reviews.isNotEmpty()) {
+                item(key = "reviews-h") { GhSection("Reviews") }
+                items(detail.reviews.size, key = { "review:$it" }) { i -> ReviewRow(detail.reviews[i], now) }
+            }
+        }
+        item(key = "body-h") { GhSection("Description") }
+        item(key = "body") {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                if (detail.body.isBlank()) {
+                    Text("No description.", style = NeoTypography.BodySmall, color = colors.faint)
+                } else {
+                    Markdown(detail.body)
+                }
+            }
+        }
+        item(key = "comments-h") { GhSection(if (detail.comments.isEmpty()) "Comments" else "Comments · ${detail.comments.size}") }
+        if (detail.comments.isEmpty()) {
+            item(key = "none") { Text("No comments yet.", Modifier.padding(horizontal = 16.dp), style = NeoTypography.BodySmall, color = colors.faint) }
+        }
+        items(detail.comments.size, key = { "c:${detail.comments[it].id}:$it" }) { i ->
+            CommentCard(detail.comments[i].author, detail.comments[i].atMs, now, detail.comments[i].body, detail.comments[i].reactions)
+        }
+        item(key = "actions") {
+            Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp)) {
+                Button(
+                    onClick = onClose,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                    variant = if (detail.open) ButtonVariant.Danger else ButtonVariant.Surface,
+                    enabled = !state.busy,
+                ) {
+                    Text(
+                        when {
+                            !detail.open -> "Reopen ${if (detail.isPr) "pull request" else "issue"}"
+                            detail.isPr -> "Close pull request"
+                            else -> "Close issue"
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Title, state, who and when, and what is set on it. */
+@Composable
+private fun Head(detail: Detail, labelColors: Map<String, Long>, now: Long) {
+    val colors = NeoTheme.colors
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(detail.title, style = NeoTypography.Title.copy(fontWeight = FontWeight.Medium))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatePill(detail.state, detail.isPr)
+            Text(
+                listOfNotNull(
+                    detail.author.takeIf { it.isNotEmpty() },
+                    "opened ${since(detail.createdMs, now)}",
+                    detail.stateReason.takeIf { it.isNotEmpty() && !detail.open },
+                ).joinToString(" · "),
+                Modifier.weight(1f),
+                style = NeoTypography.Caption,
+                color = colors.muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (detail.isPr) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(detail.head, Modifier.weight(1f, fill = false), style = branch(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(PhosphorIcons.Regular.ArrowRight, null, size = 12.dp, tint = colors.faint)
+                Text(detail.base, Modifier.weight(1f, fill = false), style = branch(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("+${detail.additions}", style = NeoTypography.Caption, color = colors.success)
+                Text("−${detail.deletions}", style = NeoTypography.Caption, color = colors.danger)
+            }
+        }
+        LabelRow(detail.labels, labelColors)
+        Properties(detail)
+    }
+}
+
+@Composable
+private fun branch() = NeoTypography.Caption.copy(fontFamily = NeoTheme.fontFamilies.mono, color = NeoTheme.colors.muted)
+
+/** What is set on it besides labels: one line each, the ones that are. */
+@Composable
+private fun Properties(detail: Detail) {
+    val colors = NeoTheme.colors
+    val lines = listOfNotNull(
+        "Assignees" to detail.assignees.joinToString(", ").takeIf { it.isNotEmpty() },
+        "Reviewers" to detail.reviewers.joinToString(", ").takeIf { it.isNotEmpty() },
+        "Type" to detail.issueType.takeIf { it.isNotEmpty() },
+        "Milestone" to detail.milestone.takeIf { it.isNotEmpty() },
+        "Projects" to detail.projects.joinToString(", ").takeIf { it.isNotEmpty() },
+        "Parent" to detail.parent.takeIf { it > 0 }?.let { "#$it" },
+        "Blocked by" to detail.blockedBy.joinToString(", ") { "#$it" }.takeIf { it.isNotEmpty() },
+        "Blocking" to detail.blocking.joinToString(", ") { "#$it" }.takeIf { it.isNotEmpty() },
+    ).mapNotNull { (key, value) -> value?.let { key to it } }
+    if (lines.isEmpty()) return
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        lines.forEach { (key, value) ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(key, Modifier.heightIn(min = 22.dp).padding(end = 0.dp), style = NeoTypography.Caption, color = colors.faint)
+                Text(value, Modifier.weight(1f), style = NeoTypography.Caption, color = colors.text)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CheckRow(check: Check) {
+    val colors = NeoTheme.colors
+    val (icon, tint) = checkLook(check.state)
+    val open = dev.neoworks.neo.ui.render.rememberUrlOpener()
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable(enabled = check.url.isNotEmpty()) { open(check.url) }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(icon, check.state, size = 20.dp, tint = tint)
+        Text(check.name, Modifier.weight(1f), style = NeoTypography.BodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(
+            when (check.state) {
+                "pass" -> "Passed"
+                "fail" -> "Failed"
+                "skipped" -> "Skipped"
+                else -> "Running"
+            },
+            style = NeoTypography.Caption,
+            color = colors.muted,
+        )
+    }
+}
+
+@Composable
+private fun checkLook(state: String): Pair<ImageVector, Color> {
+    val colors = NeoTheme.colors
+    return when (state) {
+        "pass" -> PhosphorIcons.Fill.CheckCircle to colors.success
+        "fail" -> PhosphorIcons.Fill.XCircle to colors.danger
+        "skipped" -> PhosphorIcons.Regular.MinusCircle to colors.faint
+        else -> PhosphorIcons.Regular.CircleNotch to colors.warning
+    }
+}
+
+@Composable
+private fun ReviewRow(review: Review, now: Long) {
+    val colors = NeoTheme.colors
+    val (word, tint) = when (review.state) {
+        "APPROVED" -> "approved" to colors.success
+        "CHANGES_REQUESTED" -> "requested changes" to colors.danger
+        "DISMISSED" -> "review dismissed" to colors.faint
+        "PENDING" -> "pending review" to colors.faint
+        else -> "reviewed" to colors.muted
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(review.author, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold))
+            Text(word, style = NeoTypography.BodySmall, color = tint)
+            Text(since(review.atMs, now), style = NeoTypography.Caption, color = colors.faint)
+        }
+        if (review.body.isNotBlank()) Markdown(review.body)
+    }
+}
+
+/** A comment: who and when over its text, a hairline above, flat across the width. */
+@Composable
+fun CommentCard(author: String, atMs: Long, now: Long, body: String, reactions: List<Reaction> = emptyList(), tag: String? = null) {
+    val colors = NeoTheme.colors
+    Column(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(author, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold))
+                Text(since(atMs, now), style = NeoTypography.Caption, color = colors.faint)
+                if (tag != null) Text(tag, style = NeoTypography.Caption, color = colors.warning)
+            }
+            Markdown(body)
+            if (reactions.isNotEmpty()) {
+                Text(
+                    reactions.joinToString("   ") { "${emojiOf(it.content)} ${it.count}" },
+                    style = NeoTypography.Caption,
+                    color = colors.muted,
+                )
+            }
+        }
+    }
+}
+
+/** GitHub's word for a reaction as its emoji. */
+fun emojiOf(content: String): String = when (content) {
+    "THUMBS_UP" -> "👍"
+    "THUMBS_DOWN" -> "👎"
+    "LAUGH" -> "😄"
+    "HOORAY" -> "🎉"
+    "CONFUSED" -> "😕"
+    "HEART" -> "❤️"
+    "ROCKET" -> "🚀"
+    "EYES" -> "👀"
+    else -> "•"
+}
+
+/** The comment box under the conversation; [onSend] gets the text and clears the box when it worked. */
+@Composable
+private fun Composer(busy: Boolean, onSend: (String, (Boolean) -> Unit) -> Unit) {
+    val colors = NeoTheme.colors
+    var text by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().background(colors.canvas).navigationBarsPadding()) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+        Row(
+            Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(Modifier.weight(1f).heightIn(max = 160.dp)) {
+                GhField(text, { text = it }, "Comment")
+            }
+            IconButton(
+                PhosphorIcons.Regular.PaperPlaneRight,
+                "Send the comment",
+                { onSend(text.trim()) { ok -> if (ok) text = "" } },
+                variant = ButtonVariant.Primary,
+                enabled = text.isNotBlank() && !busy,
+            )
+        }
+    }
+}
+
+/** Close an issue as done or as not planned, close a pull request, or reopen. */
+@Composable
+private fun CloseSheet(pr: Boolean, open: Boolean, onPick: (CloseReason?) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(bottom = 32.dp)) {
+        when {
+            !open -> SheetRow("Reopen") { onPick(null) }
+            pr -> SheetRow("Close pull request") { onPick(null) }
+            else -> {
+                SheetRow("Close as completed") { onPick(CloseReason.Completed) }
+                SheetRow("Close as not planned") { onPick(CloseReason.NotPlanned) }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SheetRow(text: String, selected: Boolean = false, onClick: () -> Unit) {
+    val colors = NeoTheme.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            Modifier.weight(1f),
+            style = NeoTypography.Body.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+            color = if (selected) colors.accent else colors.text,
+        )
+    }
+}

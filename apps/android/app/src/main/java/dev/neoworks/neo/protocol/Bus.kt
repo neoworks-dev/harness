@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -181,6 +182,8 @@ sealed interface Incoming {
     data class SpeechText(val id: String, val text: String) : Incoming
     /** Reply to session.unqueue: the user's queued inputs, taken back out, oldest first. */
     data class Unqueued(val id: String, val inputs: List<WaitingInput>) : Incoming
+    /** Reply to github.call: the command's answer (docs/github.md). */
+    data class GithubResult(val id: String, val value: JsonElement) : Incoming
     /** A harness's slash commands, from session.events. */
     data class Commands(val session: String, val harness: String, val commands: List<SlashCommand>) : Incoming
     /** A subagent started (session.events); [ts] Unix ms. */
@@ -204,6 +207,7 @@ sealed interface Incoming {
             is Settings -> id
             is SpeechText -> id
             is Unqueued -> id
+            is GithubResult -> id
             is Other -> id
             else -> null
         }
@@ -238,6 +242,7 @@ sealed interface Incoming {
                 "session.settings_result" -> Settings(id ?: return null, decode(SettingsPayload.serializer()).harnesses)
                 "speech.text" -> SpeechText(id ?: return null, decode(SpeechTextPayload.serializer()).text)
                 "session.unqueued" -> Unqueued(id ?: return null, decode(UnqueuedPayload.serializer()).inputs)
+                "github.result" -> GithubResult(id ?: return null, (payload as? JsonObject)?.get("value") ?: JsonNull)
                 "session.events" -> {
                     val record = decode(EventRecord.serializer())
                     val event = record.event
@@ -389,6 +394,16 @@ object Outgoing {
         "edits_reverted", "user_note", "show_dont_tell", "notice", "subagent_started", "subagent_ended",
         "agent_message", "commands_available", "todos", "context_cleared", "surface_opened", "surface_closed",
     )
+
+    /**
+     * One GitHub command run by the daemon with `gh` in [cwd] (docs/github.md); replied to with
+     * github.result, or bus.error whose message starts with the failure's kind.
+     */
+    fun githubCall(id: String, cwd: String, command: String, args: JsonObject): JsonObject = frame("github.call", id) {
+        put("cwd", cwd)
+        put("command", command)
+        put("args", args)
+    }
 
     /** The agents a session can run on; replied to with harnesses.list_result. */
     fun harnessesList(id: String): JsonObject = buildJsonObject {

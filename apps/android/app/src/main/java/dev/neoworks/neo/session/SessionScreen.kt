@@ -65,6 +65,7 @@ import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.bold.Question
 import com.adamglin.phosphoricons.bold.X
 import com.adamglin.phosphoricons.regular.GitDiff
+import com.adamglin.phosphoricons.regular.GithubLogo
 import com.adamglin.phosphoricons.regular.List
 import com.adamglin.phosphoricons.regular.SlidersHorizontal
 import com.adamglin.phosphoricons.regular.Brain
@@ -102,7 +103,13 @@ import kotlinx.coroutines.launch
 /** One session as a chat: the newest at the bottom, the composer under it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit, onOpenAgent: (SubagentRun) -> Unit = {}) {
+fun SessionScreen(
+    viewModel: SessionViewModel,
+    onMenu: () -> Unit,
+    onOpenAgent: (SubagentRun) -> Unit = {},
+    /** Opens the GitHub page of the folder the chat works in. */
+    onOpenGithub: (cwd: String) -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // No notifications for the session the user is looking at.
     dev.neoworks.neo.notify.ForegroundSession(state.id)
@@ -141,6 +148,7 @@ fun SessionScreen(viewModel: SessionViewModel, onMenu: () -> Unit, onOpenAgent: 
                 onPanels = { showPanels = true },
                 changed = (info?.added ?: 0) + (info?.removed ?: 0) > 0,
                 onChanges = { showChanges = true },
+                onGithub = info?.cwd?.let { cwd -> { onOpenGithub(cwd) } },
                 onSettings = { showSettings = true },
             )
             OfflineStrip(state.connection, state.reconnect, viewModel::reconnectNow)
@@ -214,6 +222,8 @@ private fun TopBar(
     onPanels: () -> Unit,
     changed: Boolean,
     onChanges: () -> Unit,
+    /** Opens the chat's repository on GitHub; null while the chat's folder isn't known. */
+    onGithub: (() -> Unit)?,
     onSettings: () -> Unit,
 ) {
     val colors = NeoTheme.colors
@@ -248,13 +258,14 @@ private fun TopBar(
             }
             // Offline is the strip under the bar; then nothing here is live.
             if (running && !offline) {
-                StatusBadge(tone = StatusTone.Green) {
-                    LoadingSpinner(size = 10.dp, thickness = 1.5f, color = colors.success)
-                    Text("Working")
+                // Just the spinner: the bar holds up to four buttons, and the title needs the room.
+                StatusBadge(tone = StatusTone.Green, modifier = Modifier.padding(vertical = 3.dp)) {
+                    LoadingSpinner(size = 14.dp, thickness = 1.8f, color = colors.success, label = "Working")
                 }
             }
             if (panels) IconButton(PhosphorIcons.Regular.SquaresFour, "Panels", onPanels)
             if (changed) IconButton(PhosphorIcons.Regular.GitDiff, "Changed files", onChanges)
+            if (onGithub != null) IconButton(PhosphorIcons.Regular.GithubLogo, "GitHub", onGithub)
             IconButton(PhosphorIcons.Regular.SlidersHorizontal, "Agent and model", onSettings)
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))

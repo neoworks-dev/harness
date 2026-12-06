@@ -56,6 +56,7 @@ import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.CaretUp
 import com.adamglin.phosphoricons.regular.ChatsCircle
 import com.adamglin.phosphoricons.regular.Folder
+import com.adamglin.phosphoricons.regular.GithubLogo
 import com.adamglin.phosphoricons.regular.NotePencil
 import com.adamglin.phosphoricons.regular.QrCode
 import com.adamglin.phosphoricons.regular.Tray
@@ -78,6 +79,8 @@ interface DrawerActions {
     fun openChat(id: String)
     fun openInbox()
     fun openOverview()
+    /** The GitHub page of the repository in [cwd]. */
+    fun openGithub(cwd: String)
     fun newChat()
     fun pair()
     fun pickProject(cwd: String?)
@@ -91,6 +94,8 @@ fun Drawer(
     project: String?,
     pinned: Set<String>,
     current: String?,
+    /** The folder whose GitHub the drawer opens: the picked project's, else the open chat's; null for none. */
+    githubCwd: String?,
     actions: DrawerActions,
 ) {
     val colors = NeoTheme.colors
@@ -116,6 +121,11 @@ fun Drawer(
                 NavRow(PhosphorIcons.Regular.Tray, "Inbox", badge = lists.asking.takeIf { it > 0 }, onClick = actions::openInbox)
             }
             item(key = "all") { NavRow(PhosphorIcons.Regular.ChatsCircle, "All chats", onClick = actions::openOverview) }
+            if (githubCwd != null) {
+                item(key = "github") {
+                    NavRow(PhosphorIcons.Regular.GithubLogo, "GitHub · ${projectName(githubCwd)}", onClick = { actions.openGithub(githubCwd) })
+                }
+            }
 
             item(key = "project") {
                 ProjectPicker(project, lists.projects, picking, onToggle = { picking = !picking }) {

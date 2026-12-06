@@ -9,6 +9,7 @@ import dev.neoworks.neo.bus.BusClient
 import dev.neoworks.neo.bus.ViewLeases
 import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.bus.NetworkWatcher
+import dev.neoworks.neo.github.GithubClient
 import dev.neoworks.neo.notify.Notifications
 import dev.neoworks.neo.notify.SessionNotifier
 import dev.neoworks.neo.pairing.Pairing
@@ -41,6 +42,9 @@ class NeoApp : Application() {
     /** Images from the desktop, pictures to it. */
     lateinit var assets: Assets
         private set
+    /** GitHub through the daemon: issues and pull requests of a chat's repository. */
+    lateinit var github: GithubClient
+        private set
     /** Who follows which session's view, so one closing doesn't unsubscribe the others. */
     val viewLeases = ViewLeases()
     /** Pinned chats, the last one open, the project picked: kept on the phone. */
@@ -56,6 +60,7 @@ class NeoApp : Application() {
         bus = BusClient()
         pairings = PairingStore(this)
         assets = Assets(bus, pairings)
+        github = GithubClient(bus)
         places = Places(this)
         sessionStore = SessionStore()
         sessionSync = SessionSync(bus, sessionStore, scope)
