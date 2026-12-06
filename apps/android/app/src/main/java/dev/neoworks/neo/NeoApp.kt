@@ -14,7 +14,12 @@ import dev.neoworks.neo.github.GithubClient
 import dev.neoworks.neo.github.GithubPrefetch
 import dev.neoworks.neo.github.SqliteStore
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import dev.neoworks.neo.glance.SessionsTile
+import dev.neoworks.neo.glance.SessionsWidget
+import dev.neoworks.neo.glance.overviewOf
 import dev.neoworks.neo.notify.Notifications
 import dev.neoworks.neo.notify.SessionNotifier
 import dev.neoworks.neo.pairing.Pairing
@@ -76,6 +81,15 @@ class NeoApp : Application() {
         Notifications.createChannels(this)
         notifier = SessionNotifier(this, sessionStore, bus, viewLeases, scope)
         network = NetworkWatcher(this, bus).also { it.start() }
+
+        // The tile and the widget show what runs and waits: redrawn when that changes, not on every
+        // preview line of a running chat.
+        scope.launch {
+            sessionStore.sessions.map { overviewOf(it, limit = 8) }.distinctUntilChanged().collect {
+                SessionsTile.refresh(this@NeoApp)
+                runCatching { SessionsWidget.refresh(this@NeoApp) }
+            }
+        }
 
         // The service runs while the bus is trying to be connected, and not when it is off or refused.
         scope.launch { bus.state.collect { syncService(it) } }

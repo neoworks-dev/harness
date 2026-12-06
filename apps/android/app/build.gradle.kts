@@ -62,6 +62,8 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
     implementation(libs.okhttp)
+    // The home screen widget (glance/).
+    implementation(libs.androidx.glance.appwidget)
     // QR scanning for pairing, without Google's ML Kit.
     implementation(libs.zxing.android.embedded)
     implementation(libs.kotlinx.serialization.json)
