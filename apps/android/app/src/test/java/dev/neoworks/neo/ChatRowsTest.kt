@@ -30,11 +30,11 @@ class ChatRowsTest {
     }
 
     @Test
-    fun toolsAndThoughtsBetweenMessagesFoldIntoOneRow() {
+    fun toolsBetweenMessagesFoldIntoOneRowAndAThoughtIsItsOwn() {
         val rows = chatRows(
             listOf(item("u", "user"), item("t1", "thought"), item("a", "tool"), item("b", "tool"), item("r", "agent"), item("c", "tool")),
         )
-        assertEquals(listOf("u", "[t1+a+b]", "r", "[c]"), shape(rows))
+        assertEquals(listOf("u", "t1", "[a+b]", "r", "[c]"), shape(rows))
     }
 
     @Test
@@ -54,7 +54,7 @@ class ChatRowsTest {
     @Test
     fun aRunKeepsItsKeyAsItGrowsAndSaysWhatItDoesNow() {
         val first = chatRows(listOf(item("a", "tool", "done"))).single() as ChatRow.Steps
-        val grown = chatRows(listOf(item("a", "tool", "done"), item("t", "thought"), item("b", "tool", "running"))).single() as ChatRow.Steps
+        val grown = chatRows(listOf(item("a", "tool", "done"), item("b", "tool", "running"))).single() as ChatRow.Steps
         assertEquals(first.key, grown.key)
         assertEquals("b", grown.headline.ref)
         assertEquals(2, grown.tools)

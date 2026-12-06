@@ -353,6 +353,8 @@ private fun ChatItem(item: ViewItem, viewModel: SessionViewModel, imageUrl: susp
             "user" -> UserItem(item)
             "notice" -> NoticeItem(item)
             "tool" -> AskItem(item, env.note)
+            // Written out like a reply, a shade quieter so the answer stands out.
+            "thought" -> CompositionLocalProvider(LocalContentColor provides NeoTheme.colors.muted) { AgentItem(item) }
             else -> AgentItem(item)
         }
     }

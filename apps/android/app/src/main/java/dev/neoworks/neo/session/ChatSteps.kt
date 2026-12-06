@@ -1,7 +1,8 @@
-// The agent's work in the chat. Tool calls and thoughts are quiet lines, not cards: a run of them
-// is a header over a step per line along a thin rule (open from the start, the header folds it),
-// and a step opens into what it did (an edit's diff is open from the start). A question for the user (a permission request or a choice) stands apart: what is asked,
-// its command or diff, a note, and its options as full-width buttons.
+// The agent's work in the chat. Tool calls are quiet lines, not cards: a run of them is a header
+// over a step per line (open from the start, the header folds it), and a step opens into what it
+// did (an edit's diff is open from the start). A question for the user (a permission request or a
+// choice) stands apart: what is asked, its command or diff, a note, and its options as full-width
+// buttons.
 package dev.neoworks.neo.session
 
 import androidx.compose.animation.animateContentSize
@@ -48,7 +49,6 @@ import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.bold.X
-import com.adamglin.phosphoricons.regular.Brain
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.CaretRight
 import com.adamglin.phosphoricons.regular.FileText
@@ -148,7 +148,6 @@ private fun summary(items: List<ViewItem>): String {
     val counts = linkedMapOf<String, Int>()
     for (item in items) {
         val kind = when (stepKind(item)) {
-            StepKind.Thought -> "thought"
             StepKind.Read -> "read"
             StepKind.Edit -> "edit"
             StepKind.Search -> "search"
@@ -164,10 +163,9 @@ private fun summary(items: List<ViewItem>): String {
     }
 }
 
-private enum class StepKind { Thought, Read, Edit, Search, Web, Plan, Command }
+private enum class StepKind { Read, Edit, Search, Web, Plan, Command }
 
 private fun stepKind(item: ViewItem): StepKind {
-    if (item.kind == "thought") return StepKind.Thought
     val label = (item.label ?: "").substringAfter(": ").lowercase()
     return when {
         label.startsWith("read") || label.startsWith("view") || label.startsWith("list") -> StepKind.Read
@@ -181,7 +179,6 @@ private fun stepKind(item: ViewItem): StepKind {
 }
 
 private fun stepIcon(kind: StepKind): ImageVector = when (kind) {
-    StepKind.Thought -> PhosphorIcons.Regular.Brain
     StepKind.Read -> PhosphorIcons.Regular.FileText
     StepKind.Edit -> PhosphorIcons.Regular.PencilSimple
     StepKind.Search -> PhosphorIcons.Regular.MagnifyingGlass
@@ -192,14 +189,12 @@ private fun stepIcon(kind: StepKind): ImageVector = when (kind) {
 
 /** What a step did in words: a command's description, else its title with paths cut to their ends. */
 internal fun stepTitle(item: ViewItem): String = when {
-    item.kind == "thought" -> "Thinking"
     item.description != null -> item.description
     else -> shortenPaths(item.label ?: item.command ?: "Tool")
 }
 
-/** The command under a step's title, or the first line of a thought. */
+/** The command under a step's title. */
 internal fun stepDetail(item: ViewItem): String? = when {
-    item.kind == "thought" -> item.component.plainText().lineSequence().firstOrNull { it.isNotBlank() }
     item.command != null && (item.description != null || item.label != null) -> item.command
     else -> null
 }
@@ -209,14 +204,12 @@ internal fun stepDetail(item: ViewItem): String? = when {
 private fun StepLine(item: ViewItem, viewModel: SessionViewModel, imageUrl: suspend (String) -> String?) {
     val colors = NeoTheme.colors
     val kind = stepKind(item)
-    // An edit shows its diff at once; a command's output and a thought wait for a tap.
+    // An edit shows its diff at once; a command's output waits for a tap.
     var open by rememberSaveable(item.ref) { mutableStateOf(kind == StepKind.Edit) }
     val env = rememberItemEnv(item.ref, viewModel, imageUrl)
     val syntax = syntaxColors()
     val detail = stepDetail(item)
-    val shownDetail = remember(detail, kind, syntax) {
-        detail?.let { if (kind == StepKind.Thought) AnnotatedString(it) else highlight(it, Lang.Shell, syntax) }
-    }
+    val shownDetail = remember(detail, syntax) { detail?.let { highlight(it, Lang.Shell, syntax) } }
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { open = !open }.padding(vertical = 5.dp),
@@ -243,7 +236,7 @@ private fun StepLine(item: ViewItem, viewModel: SessionViewModel, imageUrl: susp
                     BasicText(
                         shownDetail,
                         style = NeoTypography.Caption.copy(
-                            fontFamily = if (kind == StepKind.Thought) NeoTheme.fontFamilies.sans else NeoTheme.fontFamilies.mono,
+                            fontFamily = NeoTheme.fontFamilies.mono,
                             color = colors.faint,
                         ),
                         maxLines = if (open) 12 else 1,
@@ -256,11 +249,7 @@ private fun StepLine(item: ViewItem, viewModel: SessionViewModel, imageUrl: susp
             // What it ran or wrote, full width and unboxed: the content itself, not a quote.
             Box(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
                 CompositionLocalProvider(LocalRenderEnv provides env.env, LocalFlatCode provides true) {
-                    if (item.kind == "thought") {
-                        CompositionLocalProvider(LocalContentColor provides colors.muted) { RenderComponent(item.component) }
-                    } else {
-                        RenderComponent(item.component)
-                    }
+                    RenderComponent(item.component)
                 }
             }
         }

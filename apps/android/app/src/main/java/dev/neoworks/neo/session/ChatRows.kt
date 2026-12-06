@@ -1,6 +1,7 @@
-// The chat's rows for a phone: a run of tool calls and thoughts between two messages folds into
-// one "steps" row, so a turn of forty reads and edits is one line until it is opened. A question
-// for the user (a permission request or a choice) is never folded: it is its own row.
+// The chat's rows for a phone: a run of tool calls between two messages or thoughts folds into
+// one "steps" row, so a turn of forty reads and edits is one line until it is opened. A thought is
+// its own row, its text written out. A question for the user (a permission request or a choice)
+// is never folded: it is its own row.
 package dev.neoworks.neo.session
 
 import dev.neoworks.neo.protocol.ViewItem
@@ -34,9 +35,8 @@ fun shortenPaths(text: String): String = PATH.replace(text) { match ->
     if (parts.size <= 2) match.value else "…/" + parts.takeLast(2).joinToString("/")
 }
 
-/** Whether an item folds into a run of steps. */
-fun isStep(item: ViewItem): Boolean =
-    item.kind == "thought" || (item.kind == "tool" && !item.component.asksUser())
+/** Whether an item folds into a run of steps: a tool call. A thought is text, shown like a reply. */
+fun isStep(item: ViewItem): Boolean = item.kind == "tool" && !item.component.asksUser()
 
 /** [items] oldest first as rows, oldest first. */
 fun chatRows(items: List<ViewItem>): List<ChatRow> {
