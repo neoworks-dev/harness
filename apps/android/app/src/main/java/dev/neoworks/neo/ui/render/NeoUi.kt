@@ -1,8 +1,9 @@
 // neoui (docs/neoui.md): the evaluated library components drawn natively. The daemon has parsed and
 // evaluated the program; this draws UiNodes, keeps what is purely visual (selected tab, open
 // accordion, what is typed in a field) and sends what the user does: neoui.input and neoui.press.
-// Phone first: a Grid is one column, a row wraps, tables scroll sideways. What isn't drawn here
-// (charts, shapes, the dev components…) is a compact dump of its props, its child nodes still drawn.
+// Phone first: a Grid is one column, a row wraps, tables scroll sideways. The Dev components are in
+// DevNodes.kt, charts and shapes in Charts.kt; anything else (an app's own component) is a compact
+// dump of its props, its child nodes still drawn.
 package dev.neoworks.neo.ui.render
 
 import androidx.compose.foundation.BorderStroke
@@ -168,13 +169,15 @@ private fun JsonElement?.display(): String? = when (this) {
     else -> null
 }
 
-private fun UiNode.str(name: String): String? = props[name].display()
-private fun UiNode.bool(name: String): Boolean? = (props[name] as? JsonPrimitive)?.booleanOrNull
-private fun UiNode.num(name: String): Double? = (props[name] as? JsonPrimitive)?.doubleOrNull
-private fun UiNode.strings(name: String): List<String> = (props[name] as? JsonArray)?.mapNotNull { it.display() }.orEmpty()
+internal fun UiNode.str(name: String): String? = props[name].display()
+internal fun UiNode.bool(name: String): Boolean? = (props[name] as? JsonPrimitive)?.booleanOrNull
+internal fun UiNode.num(name: String): Double? = (props[name] as? JsonPrimitive)?.doubleOrNull
+internal fun UiNode.strings(name: String): List<String> = (props[name] as? JsonArray)?.mapNotNull { it.display() }.orEmpty()
+internal fun UiNode.numbers(name: String): List<Double> =
+    (props[name] as? JsonArray)?.map { (it as? JsonPrimitive)?.doubleOrNull ?: 0.0 }.orEmpty()
 
 /** The node or nodes a prop holds. */
-private fun UiNode.nodes(name: String): List<UiNode> = when (val p = props[name]) {
+internal fun UiNode.nodes(name: String): List<UiNode> = when (val p = props[name]) {
     is JsonArray -> p.mapNotNull { UiNode.of(it) }
     is JsonObject -> listOfNotNull(UiNode.of(p))
     else -> emptyList()
@@ -188,13 +191,14 @@ private fun cellText(el: JsonElement): String {
     return node.str("label") ?: node.str("text") ?: node.str("title") ?: ""
 }
 
-/** Runs of two or more Metrics are drawn as one strip; every other node stands alone. */
+/** Runs of two or more Metrics are drawn as one strip, Shapes side by side as one picture; every other node stands alone. */
 internal fun groupMetrics(nodes: List<UiNode>): List<List<UiNode>> {
     val groups = ArrayList<List<UiNode>>()
     var i = 0
     while (i < nodes.size) {
         var j = i
-        if (nodes[i].component == "Metric") while (j < nodes.size && nodes[j].component == "Metric") j++
+        val kind = nodes[i].component
+        if (kind == "Metric" || kind == "Shape") while (j < nodes.size && nodes[j].component == kind) j++
         if (j - i >= 2) {
             groups += nodes.subList(i, j)
             i = j
@@ -212,7 +216,13 @@ internal fun groupMetrics(nodes: List<UiNode>): List<List<UiNode>> {
 private fun UiColumn(nodes: List<UiNode>, spacing: Dp = 8.dp, modifier: Modifier = Modifier) {
     val groups = remember(nodes) { groupMetrics(nodes) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(spacing)) {
-        groups.forEach { group -> if (group.size > 1) MetricStrip(group) else UiNodeView(group[0]) }
+        groups.forEach { group ->
+            when {
+                group[0].component == "Shape" -> ShapesView(group)
+                group.size > 1 -> MetricStrip(group)
+                else -> UiNodeView(group[0])
+            }
+        }
     }
 }
 
@@ -275,6 +285,25 @@ fun UiNodeView(node: UiNode, modifier: Modifier = Modifier) {
         "SwitchGroup" -> UiSwitchGroup(node, modifier)
         "Slider" -> UiSlider(node, modifier)
         "DatePicker" -> UiTextField(node, multiline = false, modifier = modifier)
+        "FileTree" -> FileTreeView(node, modifier)
+        "File" -> FileTreeView(node, modifier, listOf(node))
+        "CodeRef" -> CodeRefView(node, modifier)
+        "Commit" -> CommitView(node, modifier)
+        "TestRun" -> TestRunView(node, modifier)
+        "Test" -> TestRow(node, modifier)
+        "StackTrace" -> StackTraceView(node, modifier)
+        "Frame" -> FrameRow(node, modifier)
+        "Issue", "PullRequest" -> GithubItemView(node, modifier)
+        "Checks" -> ChecksView(node, modifier)
+        "Check" -> CheckRow(node, modifier)
+        "Timeline" -> TimelineView(node, modifier)
+        "TimelineItem" -> TimelineView(node, modifier, listOf(node))
+        "BarChart" -> BarChartView(node, modifier)
+        "LineChart" -> LineChartView(node, area = false, modifier)
+        "AreaChart" -> LineChartView(node, area = true, modifier)
+        "PieChart" -> PieChartView(node, modifier)
+        "Sparkline" -> SparklineView(node, modifier)
+        "Shape" -> ShapesView(listOf(node), modifier)
         else -> GenericNode(node, modifier)
     }
 }
@@ -561,7 +590,7 @@ private fun EntityRow(item: UiNode, modifier: Modifier = Modifier) {
 // ---- Small content --------------------------------------------------------------------------
 
 @Composable
-private fun Tag(label: String, tone: String?, modifier: Modifier = Modifier) {
+internal fun Tag(label: String, tone: String?, modifier: Modifier = Modifier) {
     val t = tone ?: "muted"
     Surface(
         modifier,
