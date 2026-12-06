@@ -40,6 +40,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
@@ -99,11 +101,32 @@ class SessionViewModel(
     /** The daemon keeps a subscription per session and agent: a subagent's view leases on its own. */
     private val lease = if (agent == null) id else "$id#$agent"
 
+    /**
+     * What an app shows live for this session (Kit's tab while the agent drives it), decoded; null
+     * when nothing is. Apart from [state]: ten frames a second must not redraw the chat.
+     */
+    private val _live = MutableStateFlow<LiveShot?>(null)
+    val live: StateFlow<LiveShot?> = _live.asStateFlow()
+
     init {
         leases?.take(lease)
         // Collectors first: they must be listening before the first subscribe's snapshot comes.
         viewModelScope.launch {
             bus.incoming.collect { frame -> _state.update { reduce(it, frame) } }
+        }
+        if (agent == null) {
+            viewModelScope.launch(Dispatchers.Default) {
+                // The newest frame wins: one still decoding when the next comes is dropped.
+                bus.incoming.collectLatest { frame ->
+                    when (frame) {
+                        is Incoming.LiveFrameIn -> if (frame.frame.session == id) decodeLive(frame.frame)?.let { _live.value = it }
+                        is Incoming.LiveEnded -> if (frame.session == id && _live.value?.frame?.stream == frame.stream) _live.value = null
+                        else -> Unit
+                    }
+                }
+            }
+            // A dropped connection ends what was live; a stream still running sends its frame again.
+            viewModelScope.launch { bus.state.collect { if (it !is BusState.Connected) _live.value = null } }
         }
         store?.let { store ->
             viewModelScope.launch {
@@ -202,6 +225,18 @@ class SessionViewModel(
     }
 
     fun cancel() = act { Outgoing.sessionCancel(it, id) }
+
+    /** Takes over what is shown live ([take]) or hands it back; the agent's calls to it wait meanwhile. */
+    fun liveControl(take: Boolean) {
+        val shown = _live.value?.frame ?: return
+        act { Outgoing.liveControl(it, shown.app, shown.stream, take) }
+    }
+
+    /** The user's input into what they took over, in the frame's CSS pixels. */
+    fun liveInput(events: JsonArray) {
+        val shown = _live.value?.frame ?: return
+        bus.send(Outgoing.liveInput(shown.app, shown.stream, events))
+    }
 
     /** The user's queued messages, taken back out of the queue to edit, oldest first. */
     suspend fun unqueue(): List<String> {

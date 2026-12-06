@@ -164,6 +164,24 @@ private data class SessionListPayload(val sessions: List<SessionInfo> = emptyLis
 @Serializable
 private data class SessionRemovedPayload(val id: String)
 
+/** A picture of what an app shows live (live.frame): a JPEG, base64, sized in CSS pixels. */
+@Serializable
+data class LiveFrame(
+    val app: String,
+    val stream: String,
+    val session: String? = null,
+    val data: String,
+    val width: Int,
+    val height: Int,
+    val url: String? = null,
+    val title: String? = null,
+    /** The user holds it (taken over): the agent waits. */
+    val controlled: Boolean = false,
+)
+
+@Serializable
+private data class LiveEndPayload(val app: String, val stream: String, val session: String? = null)
+
 // ---- Incoming ------------------------------------------------------------------------------
 
 sealed interface Incoming {
@@ -200,6 +218,10 @@ sealed interface Incoming {
     data class SubagentStarted(val session: String, val ts: Long, val subagent: Subagent) : Incoming
     /** The subagent started under [id] finished, failed or was stopped. */
     data class SubagentEnded(val session: String, val ts: Long, val id: String, val stopReason: String?, val error: String?) : Incoming
+    /** What an app shows live while the agent drives it (Kit's tab), for a session followed. */
+    data class LiveFrameIn(val frame: LiveFrame) : Incoming
+    /** A live stream stopped. */
+    data class LiveEnded(val app: String, val stream: String, val session: String?) : Incoming
     /** Any other topic, or a known one whose payload didn't decode. */
     data class Other(val topic: String, val id: String?, val payload: JsonElement?) : Incoming
 
@@ -256,6 +278,8 @@ sealed interface Incoming {
                 "view.diff_result" -> decode(DiffResultPayload.serializer()).let {
                     DiffResult(id ?: return null, it.session, it.ref, it.path, it.lines)
                 }
+                "live.frame" -> LiveFrameIn(decode(LiveFrame.serializer()))
+                "live.end" -> decode(LiveEndPayload.serializer()).let { LiveEnded(it.app, it.stream, it.session) }
                 "github.result" -> GithubResult(id ?: return null, (payload as? JsonObject)?.get("value") ?: JsonNull)
                 "session.events" -> {
                     val record = decode(EventRecord.serializer())
@@ -391,6 +415,20 @@ object Outgoing {
     }
 
     /** A recording to write out (format: ogg, wav, mp3, flac); replied to with speech.text. */
+    /** Takes over what a live stream shows ([take]), or hands it back. Acked. */
+    fun liveControl(id: String, app: String, stream: String, take: Boolean): JsonObject = frame("live.control", id) {
+        put("app", app)
+        put("stream", stream)
+        put("take", take)
+    }
+
+    /** The user's input into a stream they hold, in the frame's CSS pixels; no reply. */
+    fun liveInput(app: String, stream: String, events: JsonArray): JsonObject = frame("live.input", null) {
+        put("app", app)
+        put("stream", stream)
+        put("events", events)
+    }
+
     fun speechTranscribe(id: String, base64: String, format: String): JsonObject = frame("speech.transcribe", id) {
         put("data", base64)
         put("format", format)

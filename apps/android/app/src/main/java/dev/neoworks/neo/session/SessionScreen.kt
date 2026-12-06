@@ -161,6 +161,8 @@ fun SessionScreen(
                 } else {
                     // A diff or image opened full screen from a row is held here, not by the row.
                     OverlayHost { Chat(state, viewModel, imageUrl) }
+                    // The browser the agent drives, live, while it does.
+                    LiveOverlay(viewModel, Modifier.align(Alignment.TopEnd).padding(12.dp))
                 }
             }
             if (bottom.isNotEmpty()) {
