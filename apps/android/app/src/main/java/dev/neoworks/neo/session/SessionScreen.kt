@@ -81,6 +81,9 @@ import dev.neoworks.neo.protocol.TextComponent
 import dev.neoworks.neo.protocol.ViewItem
 import dev.neoworks.neo.sessions.projectName
 import dev.neoworks.neo.ui.render.LocalRenderEnv
+import dev.neoworks.neo.ui.render.OverlayHost
+import dev.neoworks.ui.GlassBackdrop
+import dev.neoworks.ui.glass
 import dev.neoworks.neo.ui.render.RenderComponent
 import dev.neoworks.neo.ui.render.RenderEnv
 import dev.neoworks.neo.ui.render.plainText
@@ -156,7 +159,8 @@ fun SessionScreen(
                 if (view == null) {
                     LoadingSpinner(Modifier.align(Alignment.Center), color = NeoTheme.colors.muted)
                 } else {
-                    Chat(state, viewModel, imageUrl)
+                    // A diff or image opened full screen from a row is held here, not by the row.
+                    OverlayHost { Chat(state, viewModel, imageUrl) }
                 }
             }
             if (bottom.isNotEmpty()) {
@@ -299,9 +303,10 @@ internal fun Chat(state: SessionState, viewModel: SessionViewModel, imageUrl: su
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
+    // The chat is the backdrop the Latest button's glass blurs.
+    GlassBackdrop(Modifier.fillMaxSize()) { backdrop ->
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().then(backdrop),
             state = listState,
             reverseLayout = true,
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
@@ -324,15 +329,18 @@ internal fun Chat(state: SessionState, viewModel: SessionViewModel, imageUrl: su
         // Under the Latest button, which keeps its taps.
         ChatScrollbar(listState, Modifier.align(Alignment.CenterEnd).padding(vertical = 8.dp)) { follow = false }
         AnimatedVisibility(!follow, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
-            IconButton(
-                PhosphorIcons.Bold.ArrowDown,
-                "Latest",
-                {
-                    follow = true
-                    scope.launch { listState.animateScrollToItem(0) }
-                },
-                variant = ButtonVariant.Surface,
-            )
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .glass(CircleShape)
+                    .clickable(onClickLabel = "Latest") {
+                        follow = true
+                        scope.launch { listState.animateScrollToItem(0) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(PhosphorIcons.Bold.ArrowDown, "Latest", size = 18.dp, tint = NeoTheme.colors.text)
+            }
         }
     }
 }
