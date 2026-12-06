@@ -1,6 +1,6 @@
 // The agent's work in the chat. Tool calls and thoughts are quiet lines, not cards: a run of them
-// is one line that opens into a step per line along a thin rule, and a step opens into what it
-// did. A question for the user (a permission request or a choice) stands apart: what is asked,
+// is a header over a step per line along a thin rule (open from the start, the header folds it),
+// and a step opens into what it did (an edit's diff is open from the start). A question for the user (a permission request or a choice) stands apart: what is asked,
 // its command or diff, a note, and its options as full-width buttons.
 package dev.neoworks.neo.session
 
@@ -96,7 +96,8 @@ internal fun StepsRow(row: ChatRow.Steps, viewModel: SessionViewModel, imageUrl:
         return
     }
     val colors = NeoTheme.colors
-    var open by rememberSaveable(row.key) { mutableStateOf(false) }
+    // Open from the start: what was run and written is the point; the header folds it away.
+    var open by rememberSaveable(row.key) { mutableStateOf(true) }
     val headline = row.headline
     Column(Modifier.fillMaxWidth().animateContentSize()) {
         Row(
@@ -208,9 +209,10 @@ internal fun stepDetail(item: ViewItem): String? = when {
 @Composable
 private fun StepLine(item: ViewItem, viewModel: SessionViewModel, imageUrl: suspend (String) -> String?) {
     val colors = NeoTheme.colors
-    var open by rememberSaveable(item.ref) { mutableStateOf(false) }
-    val env = rememberItemEnv(item.ref, viewModel, imageUrl)
     val kind = stepKind(item)
+    // An edit shows its diff at once; a command's output and a thought wait for a tap.
+    var open by rememberSaveable(item.ref) { mutableStateOf(kind == StepKind.Edit) }
+    val env = rememberItemEnv(item.ref, viewModel, imageUrl)
     val syntax = syntaxColors()
     val detail = stepDetail(item)
     val shownDetail = remember(detail, kind, syntax) {
