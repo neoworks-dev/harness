@@ -11,6 +11,10 @@ import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.bus.NetworkWatcher
 import dev.neoworks.neo.github.GithubCache
 import dev.neoworks.neo.github.GithubClient
+import dev.neoworks.neo.github.GithubPrefetch
+import dev.neoworks.neo.github.SqliteStore
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import dev.neoworks.neo.notify.Notifications
 import dev.neoworks.neo.notify.SessionNotifier
 import dev.neoworks.neo.pairing.Pairing
@@ -46,6 +50,9 @@ class NeoApp : Application() {
     /** GitHub through the daemon: issues and pull requests of a chat's repository. */
     lateinit var github: GithubClient
         private set
+    /** Fills GitHub's cache for the projects ahead of the user. */
+    lateinit var githubPrefetch: GithubPrefetch
+        private set
     /** Who follows which session's view, so one closing doesn't unsubscribe the others. */
     val viewLeases = ViewLeases()
     /** Pinned chats, the last one open, the project picked: kept on the phone. */
@@ -61,7 +68,8 @@ class NeoApp : Application() {
         bus = BusClient()
         pairings = PairingStore(this)
         assets = Assets(bus, pairings)
-        github = GithubClient(bus, GithubCache(java.io.File(cacheDir, "github")))
+        github = GithubClient(bus, GithubCache(SqliteStore(this)))
+        githubPrefetch = GithubPrefetch(github, scope)
         places = Places(this)
         sessionStore = SessionStore()
         sessionSync = SessionSync(bus, sessionStore, scope)
@@ -71,6 +79,16 @@ class NeoApp : Application() {
 
         // The service runs while the bus is trying to be connected, and not when it is off or refused.
         scope.launch { bus.state.collect { syncService(it) } }
+
+        // Each connection, once the chats are known: GitHub of every project, ahead of the user
+        // (a repository prefetched lately is left; a folder that isn't one is skipped).
+        scope.launch {
+            bus.state.collectLatest { state ->
+                if (state !is BusState.Connected) return@collectLatest
+                val sessions = sessionStore.sessions.first { it.isNotEmpty() }
+                githubPrefetch.folders(sessions.filter { it.parent == null }.map { it.cwd.trimEnd('/') })
+            }
+        }
 
         // Coming back to the app after Disconnect (or a start that found nothing to connect to) reconnects.
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {

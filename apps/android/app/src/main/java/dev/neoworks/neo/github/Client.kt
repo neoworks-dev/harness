@@ -55,7 +55,7 @@ fun githubError(message: String): GithubException {
     }
 }
 
-class GithubClient(private val bus: BusClient, private val cache: GithubCache = GithubCache(null)) {
+class GithubClient(private val bus: BusClient, val cache: GithubCache = GithubCache()) {
     private val repos = ConcurrentHashMap<String, String>()
 
     /** Runs [command] in [cwd] and returns its answer as the daemon sent it; a read's is kept (GithubCache). */

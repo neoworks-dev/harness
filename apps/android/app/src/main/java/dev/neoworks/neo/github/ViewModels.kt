@@ -42,7 +42,16 @@ data class ListState(
     val labelColors: Map<String, Long> = emptyMap(),
 )
 
-class GithubListViewModel(private val client: GithubClient, val cwd: String) : ViewModel() {
+class GithubListViewModel(
+    private val client: GithubClient,
+    val cwd: String,
+    /** Opening the page fills the rest of this repository's cache in the background (when due). */
+    prefetch: GithubPrefetch? = null,
+) : ViewModel() {
+    init {
+        prefetch?.folderLater(cwd)
+    }
+
     private val _state = MutableStateFlow(ListState())
     val state: StateFlow<ListState> = _state.asStateFlow()
     private var job: Job? = null
@@ -103,7 +112,7 @@ class GithubListViewModel(private val client: GithubClient, val cwd: String) : V
 
     companion object {
         fun factory(app: NeoApp, cwd: String): ViewModelProvider.Factory =
-            viewModelFactory { initializer { GithubListViewModel(app.github, cwd) } }
+            viewModelFactory { initializer { GithubListViewModel(app.github, cwd, app.githubPrefetch) } }
     }
 }
 

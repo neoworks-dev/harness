@@ -1,13 +1,17 @@
 package dev.neoworks.neo
 
+import dev.neoworks.neo.github.FRESH_MS
 import dev.neoworks.neo.github.GithubCache
+import dev.neoworks.neo.github.MemoryStore
 import dev.neoworks.neo.github.cacheKey
-import java.nio.file.Files
+import dev.neoworks.neo.github.prefetchDue
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GithubCacheTest {
@@ -27,7 +31,7 @@ class GithubCacheTest {
 
     @Test
     fun aReadIsKeptAndAWriteIsNot() {
-        val cache = GithubCache(null)
+        val cache = GithubCache()
         cache.put("/w", "issue", issueArgs, JsonPrimitive("kept"))
         cache.put("/w", "comment", issueArgs, JsonPrimitive("never"))
         assertEquals(JsonPrimitive("kept"), cache.get("/w", "issue", issueArgs))
@@ -36,21 +40,17 @@ class GithubCacheTest {
     }
 
     @Test
-    fun whatWasKeptOutlastsTheAppInItsFiles() {
-        val dir = Files.createTempDirectory("gh-cache").toFile()
-        GithubCache(dir).put("/w", "issue", issueArgs, JsonPrimitive("from before"))
-        assertEquals(JsonPrimitive("from before"), GithubCache(dir).get("/w", "issue", issueArgs))
-        dir.deleteRecursively()
+    fun whatWasKeptOutlastsTheAppInItsStore() {
+        val store = MemoryStore()
+        GithubCache(store).put("/w", "issue", issueArgs, JsonPrimitive("from before"))
+        // A new cache over the same store: the app started again.
+        assertEquals(JsonPrimitive("from before"), GithubCache(store).get("/w", "issue", issueArgs))
     }
 
     @Test
-    fun theOldestFilesGoPastTheLimit() {
-        val dir = Files.createTempDirectory("gh-cache").toFile()
-        val cache = GithubCache(dir)
-        repeat(310) { i ->
-            cache.put("/w", "issue", buildJsonObject { put("number", i) }, JsonPrimitive(i))
-        }
-        assertEquals(300, dir.listFiles()!!.size)
-        dir.deleteRecursively()
+    fun aRepositoryIsPrefetchedAgainOnlyOnceItsLastOneIsOld() {
+        assertTrue(prefetchDue(last = null, now = 0))
+        assertFalse(prefetchDue(last = 1_000, now = 1_000 + FRESH_MS - 1))
+        assertTrue(prefetchDue(last = 1_000, now = 1_000 + FRESH_MS))
     }
 }
