@@ -10,6 +10,9 @@
     <string name="channel_progress">Working</string>
     <string name="channel_progress_description">What a session is doing right now, while it runs.</string>
 
+    <string name="channel_github">GitHub</string>
+    <string name="channel_github_description">Checks on your pull requests, reviews, review requests and mentions.</string>
+
     <string name="connection_connected">Connected to %1$s</string>
     <string name="connection_connecting">Connecting to %1$s…</string>
     <string name="connection_reconnecting">Reconnecting…</string>

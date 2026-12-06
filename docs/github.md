@@ -19,13 +19,14 @@ A failure is `bus.error` `bad_request` whose message starts with its kind: `GhMi
 
 ## Commands
 
-Every command but `repo`, `issue_types`, `org_fields` and `projects` takes `repo` (`owner/name`); those three take only `owner` (`set_field` takes both). `kind` is `"issue"` or `"pr"`. Names in camelCase; values as in `crates/github/src/model.rs` (serialized camelCase).
+Every command but `repo`, `viewer`, `issue_types`, `org_fields` and `projects` takes `repo` (`owner/name`); those three take only `owner` (`set_field` takes both). `kind` is `"issue"` or `"pr"`. Names in camelCase; values as in `crates/github/src/model.rs` (serialized camelCase).
 
 ### Reading
 
 | command        | args                                     | value                                                                                 |
 | -------------- | ---------------------------------------- | ------------------------------------------------------------------------------------- |
 | `repo`         | —                                        | `"owner/name"` of `cwd`                                                               |
+| `viewer`       | —                                        | the login `gh` is logged in as                                                        |
 | `issues`/`prs` | `all?: bool` (closed too), `query?: str` | `Summary[]`                                                                           |
 | `issue`/`pr`   | `number`                                 | `Detail` (a PR's with `reviewComments`, `checks`, `files`, `headSha`, `base`, `head`) |
 | `pr_diff`      | `number`                                 | the unified diff, a string                                                            |

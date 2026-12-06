@@ -1,7 +1,8 @@
 // Fills the GitHub cache ahead of the user: for a repository, its labels, people and milestones,
 // its issues and pull requests (open, and all), each open one's page, and each open pull request's
 // diff. So a page opens at once even the first time, and offline. A repository is done again
-// only once its last prefetch is [FRESH_MS] old, a few calls at a time to go easy on `gh`.
+// only once its last prefetch is [FRESH_MS] old, a few calls at a time to go easy on `gh`. Each
+// page is compared with the one it replaces, for what needs the user (Alerts.kt).
 package dev.neoworks.neo.github
 
 import java.util.concurrent.ConcurrentHashMap
@@ -27,6 +28,8 @@ class GithubPrefetch(
     private val client: GithubClient,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
+    /** What changed on an open item that needs the user (Alerts.kt), with its folder and repository. */
+    private val alert: (cwd: String, repo: String, alert: GithubAlert) -> Unit = { _, _, _ -> },
 ) {
     private val running: MutableSet<String> = ConcurrentHashMap.newKeySet()
     /** Folders that turned out not to be GitHub repositories, not asked again this run. */
@@ -77,8 +80,15 @@ class GithubPrefetch(
         ).awaitAll()
         val issues = quietly { client.list(cwd, repo, Kind.Issue, false, "") }.orEmpty()
         val prs = quietly { client.list(cwd, repo, Kind.Pr, false, "") }.orEmpty()
-        val pages = issues.map { item -> async { quietly { client.detail(cwd, repo, Kind.Issue, item.number) } } } +
-            prs.map { item -> async { quietly { client.detail(cwd, repo, Kind.Pr, item.number) } } } +
+        val me = quietly { client.viewer(cwd) }
+        // A page as the cache had it, then fresh: what changed may need the user.
+        suspend fun page(kind: Kind, number: Long) {
+            val before = client.cachedDetail(cwd, repo, kind, number)
+            val after = quietly { client.detail(cwd, repo, kind, number) } ?: return
+            for (found in alertsOf(before, after, me)) alert(cwd, repo, found)
+        }
+        val pages = issues.map { item -> async { page(Kind.Issue, item.number) } } +
+            prs.map { item -> async { page(Kind.Pr, item.number) } } +
             prs.map { item -> async { quietly { client.prDiff(cwd, repo, item.number) } } }
         pages.awaitAll()
     }

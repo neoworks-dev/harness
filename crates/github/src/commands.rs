@@ -137,6 +137,7 @@ pub fn run(gh: &dyn Gh, cwd: &Path, command: &str, args: &Value) -> Reply {
     let item = || number(args, "number");
     match command {
         "repo" => Ok(json!(fetch::repo(gh, cwd)?)),
+        "viewer" => Ok(json!(fetch::viewer(gh, cwd)?)),
         "issues" | "prs" => {
             let kind = if command == "prs" {
                 Kind::Pr

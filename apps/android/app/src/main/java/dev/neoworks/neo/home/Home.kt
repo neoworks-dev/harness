@@ -28,6 +28,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import dev.neoworks.neo.NeoApp
+import dev.neoworks.neo.GithubItem
 import dev.neoworks.neo.github.GithubItemScreen
 import dev.neoworks.neo.github.GithubItemViewModel
 import dev.neoworks.neo.github.GithubListViewModel
@@ -77,6 +78,9 @@ fun HomeScreen(
     /** Shared from another app: a new chat opens starting with it. */
     share: Shared? = null,
     onShareTaken: () -> Unit = {},
+    /** An issue or pull request to open, from a GitHub notification. */
+    github: GithubItem? = null,
+    onGithubOpened: () -> Unit = {},
 ) {
     val nav = rememberNavController()
     val drawer = rememberSwipeDrawerState()
@@ -121,6 +125,13 @@ fun HomeScreen(
     }
     LaunchedEffect(share) {
         if (share != null) nav.show("new")
+    }
+    LaunchedEffect(github) {
+        val item = github ?: return@LaunchedEffect
+        // Over its list, so back goes to the repository's issues and pull requests.
+        nav.show(githubRoute(item.cwd))
+        nav.navigate(githubRoute(item.cwd, item.kind, item.number))
+        onGithubOpened()
     }
     // Pins and the last chat of sessions the daemon deleted go.
     LaunchedEffect(sessions, loaded) {

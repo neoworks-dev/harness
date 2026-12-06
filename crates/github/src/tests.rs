@@ -18,6 +18,18 @@ fn parses_a_repository() {
 }
 
 #[test]
+fn viewer_is_the_login() {
+    struct User;
+    impl Gh for User {
+        fn run(&self, _cwd: &Path, args: &[String]) -> Result<String, GhError> {
+            assert_eq!(args, gh::viewer_args());
+            Ok(r#"{"login":"octocat","id":1}"#.into())
+        }
+    }
+    assert_eq!(fetch::viewer(&User, Path::new("/w")).unwrap(), "octocat");
+}
+
+#[test]
 fn parses_the_issue_list() {
     let rows = parse_list(Kind::Issue, ISSUES).unwrap();
     assert_eq!(rows.len(), 3);

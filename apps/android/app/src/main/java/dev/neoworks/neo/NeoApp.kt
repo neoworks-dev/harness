@@ -12,6 +12,8 @@ import dev.neoworks.neo.bus.NetworkWatcher
 import dev.neoworks.neo.github.GithubCache
 import dev.neoworks.neo.github.GithubClient
 import dev.neoworks.neo.github.GithubPrefetch
+import dev.neoworks.neo.github.FRESH_MS
+import kotlinx.coroutines.delay
 import dev.neoworks.neo.github.SqliteStore
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -74,7 +76,8 @@ class NeoApp : Application() {
         pairings = PairingStore(this)
         assets = Assets(bus, pairings)
         github = GithubClient(bus, GithubCache(SqliteStore(this)))
-        githubPrefetch = GithubPrefetch(github, scope)
+        // What changed on GitHub that needs the user (checks, reviews, mentions) is a notification.
+        githubPrefetch = GithubPrefetch(github, scope, alert = { cwd, repo, found -> Notifications.github(this, cwd, repo, found) })
         places = Places(this)
         sessionStore = SessionStore()
         sessionSync = SessionSync(bus, sessionStore, scope)
@@ -99,8 +102,14 @@ class NeoApp : Application() {
         scope.launch {
             bus.state.collectLatest { state ->
                 if (state !is BusState.Connected) return@collectLatest
-                val sessions = sessionStore.sessions.first { it.isNotEmpty() }
-                githubPrefetch.folders(sessions.filter { it.parent == null }.map { it.cwd.trimEnd('/') })
+                sessionStore.sessions.first { it.isNotEmpty() }
+                // And again while connected, as each repository's prefetch goes stale: what it finds
+                // changed is what the GitHub notifications say.
+                while (true) {
+                    val sessions = sessionStore.sessions.value
+                    githubPrefetch.folders(sessions.filter { it.parent == null }.map { it.cwd.trimEnd('/') })
+                    delay(FRESH_MS)
+                }
             }
         }
 

@@ -21,12 +21,18 @@ import dev.neoworks.neo.pairing.PairingScreen
 import dev.neoworks.neo.ui.AppTheme
 import dev.neoworks.neo.home.Shared
 import dev.neoworks.neo.home.sharedOf
+import dev.neoworks.neo.github.Kind
 
 /**
  * Intents into the app: a notification opens a session with [EXTRA_SESSION] set to its id; a
  * `neo://pair?…` link (ACTION_VIEW, data) pairs. Both may arrive in onCreate or onNewIntent.
  */
 const val EXTRA_SESSION = "dev.neoworks.neo.SESSION"
+
+/** A GitHub notification opens its issue or pull request: the folder, `issue` or `pr`, and the number. */
+const val EXTRA_GITHUB_CWD = "dev.neoworks.neo.GITHUB_CWD"
+const val EXTRA_GITHUB_KIND = "dev.neoworks.neo.GITHUB_KIND"
+const val EXTRA_GITHUB_NUMBER = "dev.neoworks.neo.GITHUB_NUMBER"
 
 /** Where an intent sends the navigation; handled once, then cleared. */
 internal sealed interface NavCommand {
@@ -37,7 +43,13 @@ internal sealed interface NavCommand {
 
     /** Something shared into the app: a new chat starting with it. */
     class Share(val shared: Shared) : NavCommand
+
+    /** An issue or pull request, from a GitHub notification. */
+    class Github(val item: GithubItem) : NavCommand
 }
+
+/** An issue or pull request to open in the GitHub view. */
+data class GithubItem(val cwd: String, val kind: Kind, val number: Long)
 
 class MainActivity : ComponentActivity() {
     private var command by mutableStateOf<NavCommand?>(null)
@@ -73,6 +85,12 @@ class MainActivity : ComponentActivity() {
         }
         intent.getStringExtra(EXTRA_SESSION)?.let { command = NavCommand.Session(it) }
         sharedOf(intent)?.let { command = NavCommand.Share(it) }
+        val cwd = intent.getStringExtra(EXTRA_GITHUB_CWD)
+        val number = intent.getLongExtra(EXTRA_GITHUB_NUMBER, 0)
+        if (cwd != null && number > 0) {
+            val kind = if (intent.getStringExtra(EXTRA_GITHUB_KIND) == "pr") Kind.Pr else Kind.Issue
+            command = NavCommand.Github(GithubItem(cwd, kind, number))
+        }
     }
 }
 
@@ -88,6 +106,7 @@ private fun NeoNavigation(app: NeoApp, command: NavCommand?, onHandled: () -> Un
     val start = remember { if (app.pairings.load() == null) "pairing" else "home" }
     var open by remember { mutableStateOf<String?>(null) }
     var share by remember { mutableStateOf<Shared?>(null) }
+    var github by remember { mutableStateOf<GithubItem?>(null) }
 
     LaunchedEffect(command) {
         when (command) {
@@ -99,6 +118,10 @@ private fun NeoNavigation(app: NeoApp, command: NavCommand?, onHandled: () -> Un
             is NavCommand.Share -> if (app.pairings.load() != null) {
                 nav.goHome()
                 share = command.shared
+            }
+            is NavCommand.Github -> if (app.pairings.load() != null) {
+                nav.goHome()
+                github = command.item
             }
             null -> return@LaunchedEffect
         }
@@ -121,6 +144,8 @@ private fun NeoNavigation(app: NeoApp, command: NavCommand?, onHandled: () -> Un
                 onOpened = { open = null },
                 share = share,
                 onShareTaken = { share = null },
+                github = github,
+                onGithubOpened = { github = null },
                 onPair = { nav.navigate("pairing") { launchSingleTop = true } },
             )
         }

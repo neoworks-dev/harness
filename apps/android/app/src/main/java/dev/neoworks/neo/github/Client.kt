@@ -134,6 +134,12 @@ class GithubClient(private val bus: BusClient, val cache: GithubCache = GithubCa
     suspend fun labels(cwd: String, repo: String): List<Label> =
         decode(ListSerializer(Label.serializer()), cwd, "labels", args(repo))
 
+    /** Who `gh` is logged in as on the desktop: the user. Asked once a run. */
+    suspend fun viewer(cwd: String): String =
+        viewer ?: decode(String.serializer(), cwd, "viewer", JsonObject(emptyMap())).also { viewer = it }
+
+    @Volatile private var viewer: String? = null
+
     suspend fun people(cwd: String, repo: String): List<Person> =
         decode(ListSerializer(Person.serializer()), cwd, "people", args(repo))
 

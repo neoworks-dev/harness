@@ -15,8 +15,12 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
+import dev.neoworks.neo.EXTRA_GITHUB_CWD
+import dev.neoworks.neo.EXTRA_GITHUB_KIND
+import dev.neoworks.neo.EXTRA_GITHUB_NUMBER
 import dev.neoworks.neo.EXTRA_SESSION
 import dev.neoworks.neo.MainActivity
+import dev.neoworks.neo.github.GithubAlert
 import dev.neoworks.neo.R
 import dev.neoworks.neo.protocol.SessionInfo
 
@@ -25,6 +29,8 @@ object Notifications {
     const val CHANNEL_QUESTIONS = "questions"
     const val CHANNEL_FINISHED = "finished"
     const val CHANNEL_PROGRESS = "progress"
+    const val CHANNEL_GITHUB = "github"
+    private const val GITHUB_ID = 3
     private const val PROGRESS_TAG = "progress"
 
     /** The service's notification id; session notifications use their session id as tag and id 0. */
@@ -55,6 +61,29 @@ object Notifications {
         channel(CHANNEL_QUESTIONS, R.string.channel_questions, R.string.channel_questions_description, NotificationManager.IMPORTANCE_HIGH)
         channel(CHANNEL_FINISHED, R.string.channel_finished, R.string.channel_finished_description, NotificationManager.IMPORTANCE_DEFAULT)
         channel(CHANNEL_PROGRESS, R.string.channel_progress, R.string.channel_progress_description, NotificationManager.IMPORTANCE_LOW)
+        channel(CHANNEL_GITHUB, R.string.channel_github, R.string.channel_github_description, NotificationManager.IMPORTANCE_DEFAULT)
+    }
+
+    /** What changed on GitHub that needs the user; a tap opens the issue or pull request in the app. */
+    fun github(context: Context, cwd: String, repo: String, alert: GithubAlert) {
+        if (!canPost(context)) return
+        val key = "$repo#${alert.number}"
+        val intent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(EXTRA_GITHUB_CWD, cwd)
+            .putExtra(EXTRA_GITHUB_KIND, if (alert.pr) "pr" else "issue")
+            .putExtra(EXTRA_GITHUB_NUMBER, alert.number)
+        val open = PendingIntent.getActivity(context, key.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val note = NotificationCompat.Builder(context, CHANNEL_GITHUB)
+            .setSmallIcon(R.drawable.ic_stat_neo)
+            .setContentTitle(alert.text)
+            .setContentText("#${alert.number} ${alert.title}")
+            .setSubText(repo)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        // One per item: a newer alert on it replaces the older.
+        runCatching { NotificationManagerCompat.from(context).notify(key, GITHUB_ID, note) }
     }
 
     /** Opens the app on a session, or just the app when [session] is null. */

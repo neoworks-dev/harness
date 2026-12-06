@@ -11,6 +11,12 @@ pub fn repo(gh: &dyn Gh, cwd: &Path) -> Result<String, GhError> {
     model::parse_repo(&out).map_err(GhError::Other)
 }
 
+/// The login `gh` acts as: the user, for what concerns them (their pull requests, mentions).
+pub fn viewer(gh: &dyn Gh, cwd: &Path) -> Result<String, GhError> {
+    let out = gh.run(cwd, &gh::viewer_args())?;
+    model::parse_login(&out).ok_or_else(|| GhError::Other("gh did not say who is logged in".into()))
+}
+
 /// The issues or pull requests of `repo`, newest update first. `query` is GitHub search syntax.
 pub fn list(
     gh: &dyn Gh,
