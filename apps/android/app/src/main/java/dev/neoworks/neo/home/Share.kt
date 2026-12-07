@@ -7,8 +7,28 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.IntentCompat
 
-/** Shared text (a link, a passage) and pictures, as the new chat's input starts with them. */
-data class Shared(val text: String, val images: List<Uri>)
+/**
+ * Shared text (a link, a passage) and pictures, as the new chat's input starts with them. [cwd]:
+ * the folder the new chat works in, when the share says (GitHub's page sends its repository's).
+ */
+data class Shared(val text: String, val images: List<Uri> = emptyList(), val cwd: String? = null)
+
+/** What waits to go into a chat's input, by chat: GitHub's page sends there. */
+class Drafts {
+    private val _flow = kotlinx.coroutines.flow.MutableStateFlow<Map<String, Shared>>(emptyMap())
+    val flow: kotlinx.coroutines.flow.StateFlow<Map<String, Shared>> = _flow
+
+    /** Adds to what waits for [session] (sent twice before the chat took it: both). */
+    fun put(session: String, shared: Shared) {
+        val before = _flow.value[session]
+        val next = if (before == null) shared else Shared("${before.text}\n\n${shared.text}", before.images + shared.images)
+        _flow.value = _flow.value + (session to next)
+    }
+
+    fun taken(session: String) {
+        _flow.value = _flow.value - session
+    }
+}
 
 /** The share in [intent] (ACTION_SEND, ACTION_SEND_MULTIPLE), or null when it isn't one or is empty. */
 fun sharedOf(intent: Intent): Shared? {

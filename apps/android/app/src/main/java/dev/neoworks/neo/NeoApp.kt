@@ -62,6 +62,8 @@ class NeoApp : Application() {
         private set
     /** Who follows which session's view, so one closing doesn't unsubscribe the others. */
     val viewLeases = ViewLeases()
+    /** What waits to go into a chat's input (sent from GitHub's page). */
+    val drafts = dev.neoworks.neo.home.Drafts()
     /** Pinned chats, the last one open, the project picked: kept on the phone. */
     lateinit var places: Places
         private set
@@ -88,7 +90,10 @@ class NeoApp : Application() {
         // The tile and the widget show what runs and waits: redrawn when that changes, not on every
         // preview line of a running chat.
         scope.launch {
-            sessionStore.sessions.map { overviewOf(it, limit = 8) }.distinctUntilChanged().collect {
+            sessionStore.sessions.map { sessions ->
+                val overview = overviewOf(sessions, limit = 8)
+                overview.copy(rows = overview.rows.map { it.copy(doing = null) })
+            }.distinctUntilChanged().collect {
                 SessionsTile.refresh(this@NeoApp)
                 runCatching { SessionsWidget.refresh(this@NeoApp) }
             }

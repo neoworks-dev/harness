@@ -118,7 +118,11 @@ fun SessionScreen(
     // No notifications for the session the user is looking at.
     dev.neoworks.neo.notify.ForegroundSession(state.id)
     val context = LocalContext.current
-    val assets = remember { (context.applicationContext as NeoApp).assets }
+    val app = context.applicationContext as NeoApp
+    val assets = remember { app.assets }
+    // Issues and pull requests sent from GitHub's page, for the input.
+    val drafts by app.drafts.flow.collectAsStateWithLifecycle()
+    val draft = drafts[state.id]
     val imageUrl: suspend (String) -> String? = remember(assets) { { src -> assets.imageUrl(src) } }
     val snackbar = remember { SnackbarHostState() }
     var showPanels by remember { mutableStateOf(false) }
@@ -186,6 +190,8 @@ fun SessionScreen(
                 approvals = info?.approvals,
                 onApprovals = { viewModel.send("/approvals $it") },
                 unqueue = viewModel::unqueue,
+                incoming = draft,
+                onIncomingTaken = { app.drafts.taken(state.id) },
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))

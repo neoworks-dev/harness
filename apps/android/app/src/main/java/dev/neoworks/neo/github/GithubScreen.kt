@@ -2,8 +2,14 @@
 // opens the item's page. The repository is the one of the chat it was opened from.
 package dev.neoworks.neo.github
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.adamglin.phosphoricons.regular.PaperPlaneRight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,15 +57,39 @@ import dev.neoworks.ui.NeoTheme
 import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoTypography
 
+/**
+ * [onSend]: the picked items, as the lines a chat's input starts with (see chatRefs). A long press
+ * picks a row; while any is picked, a tap picks or drops one and the bar sends them.
+ */
 @Composable
-fun GithubScreen(viewModel: GithubListViewModel, onBack: () -> Unit, onOpen: (Kind, Long) -> Unit) {
+fun GithubScreen(
+    viewModel: GithubListViewModel,
+    onBack: () -> Unit,
+    onOpen: (Kind, Long) -> Unit,
+    onSend: (String) -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val colors = NeoTheme.colors
     val now = remember(state.items) { System.currentTimeMillis() }
+    var picked by remember(state.kind) { mutableStateOf(listOf<Long>()) }
+    fun toggle(number: Long) {
+        picked = if (number in picked) picked - number else picked + number
+    }
+    BackHandler(enabled = picked.isNotEmpty()) { picked = emptyList() }
 
     Column(Modifier.fillMaxSize().background(colors.canvas)) {
-        GhTopBar("GitHub", state.repo, onBack) {
-            IconButton(PhosphorIcons.Regular.ArrowClockwise, "Refresh", { viewModel.load() })
+        if (picked.isEmpty()) {
+            GhTopBar("GitHub", state.repo, onBack) {
+                IconButton(PhosphorIcons.Regular.ArrowClockwise, "Refresh", { viewModel.load() })
+            }
+        } else {
+            GhTopBar("${picked.size} selected", "Send to the chat", { picked = emptyList() }) {
+                IconButton(PhosphorIcons.Regular.PaperPlaneRight, "Send to chat", {
+                    val titles = state.items.orEmpty().associate { it.number to it.title }
+                    onSend(chatRefs(state.repo, state.kind, picked.map { it to titles[it].orEmpty() }))
+                    picked = emptyList()
+                })
+            }
         }
         Tabs(state.kind, viewModel::setKind)
         Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
@@ -113,7 +143,13 @@ fun GithubScreen(viewModel: GithubListViewModel, onBack: () -> Unit, onOpen: (Ki
                     }
                 }
                 items(items, key = { it.number }) { item ->
-                    ItemRow(state, item, now) { onOpen(state.kind, item.number) }
+                    ItemRow(
+                        state,
+                        item,
+                        now,
+                        picked = item.number in picked,
+                        onLongClick = { toggle(item.number) },
+                    ) { if (picked.isEmpty()) onOpen(state.kind, item.number) else toggle(item.number) }
                     Box(Modifier.padding(start = 52.dp).fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
                 }
             }
@@ -189,11 +225,31 @@ fun Tab(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick:
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ItemRow(state: ListState, item: Summary, now: Long, onClick: () -> Unit) {
+private fun ItemRow(
+    state: ListState,
+    item: Summary,
+    now: Long,
+    picked: Boolean,
+    onLongClick: () -> Unit,
+    onClick: () -> Unit,
+) {
     val colors = NeoTheme.colors
+    val haptics = LocalHapticFeedback.current
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .background(if (picked) colors.accent.copy(alpha = 0.12f) else colors.canvas)
+            .combinedClickable(
+                onLongClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+                onClick = onClick,
+            )
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.padding(top = 1.dp)) { StateMark(item.state, state.kind == Kind.Pr) }

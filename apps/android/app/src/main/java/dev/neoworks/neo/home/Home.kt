@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -106,6 +107,20 @@ fun HomeScreen(
 
     fun closeDrawer() = scope.launch { drawer.close() }
     val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
+    // Sent from GitHub's page: into the input of the chat it was opened over, else of a new chat
+    // in the repository's folder.
+    var sent by remember { mutableStateOf<Shared?>(null) }
+    val sendToChat: (String, String) -> Unit = { cwd, text ->
+        val chat = runCatching { nav.getBackStackEntry("chat/{id}") }.getOrNull()
+        val id = chat?.arguments?.getString("id")
+        if (chat != null && id != null) {
+            app.drafts.put(id, Shared(text))
+            nav.popBackStack(chat.destination.id, inclusive = false)
+        } else {
+            sent = Shared(text, cwd = cwd)
+            nav.show("new")
+        }
+    }
     val openChat: (String) -> Unit = { id ->
         app.places.lastSession = id
         nav.show("chat/${Uri.encode(id)}")
@@ -220,6 +235,7 @@ fun HomeScreen(
                     viewModel = viewModel(key = "gh:$cwd", factory = GithubListViewModel.factory(app, cwd)),
                     onBack = { nav.popBackStack() },
                     onOpen = { kind, number -> nav.navigate(githubRoute(cwd, kind, number)) },
+                    onSend = { text -> sendToChat(cwd, text) },
                 )
             }
             composable("github/{cwd}/{kind}/{number}") { backStackEntry ->
@@ -229,10 +245,20 @@ fun HomeScreen(
                 GithubItemScreen(
                     viewModel = viewModel(key = "gh:$cwd:${kind.wire}:$number", factory = GithubItemViewModel.factory(app, cwd, kind, number)),
                     onBack = { nav.popBackStack() },
+                    onSend = { text -> sendToChat(cwd, text) },
                 )
             }
             composable("inbox") { InboxScreen(onMenu = openDrawer, onOpen = openChat) }
-            composable("new") { NewChatScreen(onMenu = openDrawer, onCreated = openChat, share = share, onShareTaken = onShareTaken) }
+            composable("new") {
+                NewChatScreen(
+                    onMenu = openDrawer,
+                    onCreated = openChat,
+                    share = share ?: sent,
+                    onShareTaken = {
+                        if (share != null) onShareTaken() else sent = null
+                    },
+                )
+            }
         }
     }
 }

@@ -45,6 +45,7 @@ import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.fill.CheckCircle
 import com.adamglin.phosphoricons.fill.XCircle
 import com.adamglin.phosphoricons.regular.ArrowRight
+import com.adamglin.phosphoricons.regular.PaperPlaneRight
 import com.adamglin.phosphoricons.regular.PencilSimple
 import com.adamglin.phosphoricons.regular.Circle
 import com.adamglin.phosphoricons.regular.CircleNotch
@@ -64,7 +65,12 @@ import dev.neoworks.ui.tokens.NeoTypography
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
+fun GithubItemScreen(
+    viewModel: GithubItemViewModel,
+    onBack: () -> Unit,
+    /** The item as the lines a chat's input starts with (see chatRef). */
+    onSend: (String) -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val colors = NeoTheme.colors
     val snackbar = remember { SnackbarHostState() }
@@ -93,6 +99,9 @@ fun GithubItemScreen(viewModel: GithubItemViewModel, onBack: () -> Unit) {
                 onBack,
             ) {
                 if (state.busy) LoadingSpinner(size = 18.dp, color = colors.muted)
+                IconButton(PhosphorIcons.Regular.PaperPlaneRight, "Send to chat", {
+                    if (detail != null) onSend(chatRef(repoOfUrl(detail.url), viewModel.kind, viewModel.number, detail.title))
+                }, enabled = detail != null)
                 IconButton(PhosphorIcons.Regular.SlidersHorizontal, "Settings", { settings = true }, enabled = detail != null)
                 IconButton(PhosphorIcons.Regular.DotsThreeVertical, "More", { closing = true }, enabled = detail != null && !state.busy)
             }

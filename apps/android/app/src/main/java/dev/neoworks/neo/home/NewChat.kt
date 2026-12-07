@@ -86,7 +86,7 @@ fun NewChatScreen(
     val sessions by app.sessionStore.sessions.collectAsStateWithLifecycle()
     val picked by app.places.project.collectAsStateWithLifecycle()
     val projects = remember(sessions) { sidebar(sessions, emptySet(), null).projects }
-    var cwd by rememberSaveable { mutableStateOf(picked ?: projects.firstOrNull()?.cwd ?: "") }
+    var cwd by rememberSaveable { mutableStateOf(share?.cwd ?: picked ?: projects.firstOrNull()?.cwd ?: "") }
     var harness by rememberSaveable { mutableStateOf<String?>(null) }
     var harnesses by remember { mutableStateOf<List<HarnessInfo>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
@@ -100,6 +100,8 @@ fun NewChatScreen(
     }
     // The sessions come after the screen: the first project once there is one.
     LaunchedEffect(projects) { if (cwd.isEmpty()) cwd = picked ?: projects.firstOrNull()?.cwd ?: "" }
+    // A share that says where (an issue from GitHub's page) picks it, on an open screen too.
+    LaunchedEffect(share?.cwd) { share?.cwd?.let { cwd = it } }
 
     val ready = cwd.trim().startsWith("/")
     fun start(text: String, images: List<String>) {
