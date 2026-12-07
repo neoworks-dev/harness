@@ -1074,7 +1074,8 @@ export class SessionView {
     const from = firstChange(stream.blocks, blocks);
     stream.blocks = blocks;
     if (!existing) {
-      const component = kind === "thought" ? text(blocks, { tone: "muted" }) : text(blocks);
+      // A thought reads like a reply, in the same colour: its item's kind says what it is.
+      const component = text(blocks);
       const item: ViewItem = { ref, kind, component };
       if (agent !== undefined) item.label = agent;
       return [...finished, { op: "set", item }];

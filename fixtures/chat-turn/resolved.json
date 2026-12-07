@@ -39,7 +39,6 @@
     "kind": "thought",
     "component": {
       "type": "text",
-      "tone": "muted",
       "blocks": [
         { "type": "paragraph", "spans": [{ "text": "Crop first, then edit Header.tsx." }] }
       ]
