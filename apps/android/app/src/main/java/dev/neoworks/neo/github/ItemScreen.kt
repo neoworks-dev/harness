@@ -98,7 +98,7 @@ fun GithubItemScreen(
                 null,
                 onBack,
             ) {
-                if (state.busy) LoadingSpinner(size = 18.dp, color = colors.muted)
+                if (state.busy || (state.refreshing && detail != null)) LoadingSpinner(size = 18.dp, color = colors.muted)
                 IconButton(PhosphorIcons.Regular.PaperPlaneRight, "Send to chat", {
                     if (detail != null) onSend(chatRef(repoOfUrl(detail.url), viewModel.kind, viewModel.number, detail.title))
                 }, enabled = detail != null)

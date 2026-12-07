@@ -2,8 +2,10 @@ package dev.neoworks.neo
 
 import dev.neoworks.neo.github.FRESH_MS
 import dev.neoworks.neo.github.GithubCache
+import dev.neoworks.neo.github.Label
 import dev.neoworks.neo.github.MemoryStore
 import dev.neoworks.neo.github.cacheKey
+import dev.neoworks.neo.github.colorsOf
 import dev.neoworks.neo.github.prefetchDue
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -45,6 +47,12 @@ class GithubCacheTest {
         GithubCache(store).put("/w", "issue", issueArgs, JsonPrimitive("from before"))
         // A new cache over the same store: the app started again.
         assertEquals(JsonPrimitive("from before"), GithubCache(store).get("/w", "issue", issueArgs))
+    }
+
+    @Test
+    fun theLabelsKeptGiveTheirColoursByName() {
+        val labels = listOf(Label("bug", 0xD73A4A), Label("docs", 0x0075CA))
+        assertEquals(mapOf("bug" to 0xD73A4AL, "docs" to 0x0075CAL), colorsOf(labels))
     }
 
     @Test

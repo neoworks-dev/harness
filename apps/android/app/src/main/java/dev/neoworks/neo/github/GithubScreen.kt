@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -134,23 +135,26 @@ fun GithubScreen(
                     }
                 }
             }
-            else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-                if (state.loading) {
-                    item(key = "loading") {
-                        Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) {
-                            LoadingSpinner(size = 16.dp, color = colors.muted)
-                        }
+            else -> Box(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                    items(items, key = { it.number }) { item ->
+                        ItemRow(
+                            state,
+                            item,
+                            now,
+                            picked = item.number in picked,
+                            onLongClick = { toggle(item.number) },
+                        ) { if (picked.isEmpty()) onOpen(state.kind, item.number) else toggle(item.number) }
+                        Box(Modifier.padding(start = 52.dp).fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
                     }
                 }
-                items(items, key = { it.number }) { item ->
-                    ItemRow(
-                        state,
-                        item,
-                        now,
-                        picked = item.number in picked,
-                        onLongClick = { toggle(item.number) },
-                    ) { if (picked.isEmpty()) onOpen(state.kind, item.number) else toggle(item.number) }
-                    Box(Modifier.padding(start = 52.dp).fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+                // What is shown stays; the refresh is a thin line over its top, not a spinner pushing it down.
+                if (state.loading) {
+                    LinearProgressIndicator(
+                        Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter),
+                        color = colors.accent,
+                        trackColor = colors.canvas,
+                    )
                 }
             }
         }

@@ -26,6 +26,9 @@ import kotlinx.coroutines.withContext
 /** How long typing in the search waits before asking GitHub. */
 private const val SEARCH_DELAY_MS = 500L
 
+/** The labels' colours by name (0xRRGGBB). */
+fun colorsOf(labels: List<Label>): Map<String, Long> = labels.associate { it.name to it.rgb }
+
 // ---- The list ---------------------------------------------------------------------------------
 
 data class ListState(
@@ -48,17 +51,17 @@ data class ListState(
 class GithubListViewModel(
     private val client: GithubClient,
     val cwd: String,
-    /** Opening the page fills the rest of this repository's cache in the background (when due). */
-    prefetch: GithubPrefetch? = null,
+    /**
+     * Opening the page fills the rest of this repository's cache in the background (when due),
+     * once the list is in: its calls would otherwise queue in front of the page's own.
+     */
+    private val prefetch: GithubPrefetch? = null,
 ) : ViewModel() {
-    init {
-        prefetch?.folderLater(cwd)
-    }
-
     private val _state = MutableStateFlow(ListState())
     val state: StateFlow<ListState> = _state.asStateFlow()
     private var job: Job? = null
     private var colorsAsked = false
+    private var prefetched = false
 
     init {
         load()
@@ -87,30 +90,52 @@ class GithubListViewModel(
         job?.cancel()
         _state.update { it.copy(loading = true, error = null) }
         job = viewModelScope.launch {
-            // What this tab and filter showed last time, at once; the fresh list replaces it below.
+            // What this tab and filter showed last time, with the labels' colours, at once; the
+            // fresh list and colours replace them below.
             withContext(Dispatchers.IO) {
                 val now = _state.value
                 val repo = client.cachedRepo(cwd) ?: return@withContext
-                val kept = client.cachedList(cwd, repo, now.kind, now.all, now.query) ?: return@withContext
-                _state.update { if (it.kind == now.kind && it.all == now.all) it.copy(repo = repo, items = kept) else it }
+                val kept = client.cachedList(cwd, repo, now.kind, now.all, now.query)
+                val labels = if (now.labels.isEmpty()) client.cachedLabels(cwd, repo) else null
+                val people = if (now.people.isEmpty()) client.cachedPeople(cwd, repo) else null
+                _state.update { cur ->
+                    var next = cur.copy(repo = repo)
+                    if (labels != null) next = next.copy(labelColors = colorsOf(labels), labels = labels)
+                    if (people != null) next = next.copy(people = people)
+                    val same = cur.kind == now.kind && cur.all == now.all && cur.query == now.query
+                    if (kept != null && same) next = next.copy(items = kept)
+                    next
+                }
             }
             if (wait > 0) delay(wait)
             try {
                 val repo = client.repo(cwd)
+                // The colours go with the list, not after it: two answers of `gh` at once, not in turn.
+                askColors(repo)
                 val now = _state.value
                 val items = client.list(cwd, repo, now.kind, now.all, now.query)
                 _state.update { it.copy(repo = repo, items = items, loading = false) }
-                // The colours only dress the labels: no hurry, and no complaint if they don't come.
-                if (!colorsAsked) {
-                    runCatching { client.labels(cwd, repo) }.onSuccess { labels ->
-                        colorsAsked = true
-                        _state.update { it.copy(labelColors = labels.associate { l -> l.name to l.rgb }, labels = labels) }
-                    }
-                    runCatching { client.people(cwd, repo) }.onSuccess { people -> _state.update { it.copy(people = people) } }
+                if (!prefetched) {
+                    prefetched = true
+                    prefetch?.folderLater(cwd)
                 }
             } catch (e: GithubException) {
                 _state.update { it.copy(items = it.items ?: emptyList(), loading = false, error = e) }
             }
+        }
+    }
+
+    /** The labels and the people, once a run: only they dress the page, so no complaint if they don't come. */
+    private fun askColors(repo: String) {
+        if (colorsAsked) return
+        colorsAsked = true
+        viewModelScope.launch {
+            runCatching { client.labels(cwd, repo) }
+                .onSuccess { labels -> _state.update { it.copy(labelColors = colorsOf(labels), labels = labels) } }
+                .onFailure { colorsAsked = false }
+        }
+        viewModelScope.launch {
+            runCatching { client.people(cwd, repo) }.onSuccess { people -> _state.update { it.copy(people = people) } }
         }
     }
 
@@ -136,6 +161,8 @@ data class SettingsData(
 data class ItemState(
     val detail: Detail? = null,
     val loading: Boolean = true,
+    /** The page is being read again (over what is shown, if anything is). */
+    val refreshing: Boolean = false,
     val error: GithubException? = null,
     /** A write is on its way. */
     val busy: Boolean = false,
@@ -168,18 +195,32 @@ class GithubItemViewModel(
 
     init {
         viewModelScope.launch {
-            // What the page showed last time, at once; the fresh one replaces it, and a failure to
-            // read it then is a notice over the kept page rather than an error in its place.
+            // What the page showed last time, and the labels' colours, at once; the fresh ones
+            // replace them, and a failure to read the page then is a notice over the kept page
+            // rather than an error in its place.
+            data class Kept(val detail: Detail?, val labels: List<Label>?, val people: List<Person>?)
             val kept = withContext(Dispatchers.IO) {
-                client.cachedRepo(cwd)?.let { r -> client.cachedDetail(cwd, r, kind, number) }
+                val r = client.cachedRepo(cwd) ?: return@withContext Kept(null, null, null)
+                Kept(client.cachedDetail(cwd, r, kind, number), client.cachedLabels(cwd, r), client.cachedPeople(cwd, r))
             }
-            if (kept != null) _state.update { it.copy(detail = kept, loading = false) }
-            refresh(quiet = kept != null)
+            _state.update {
+                var next = it
+                if (kept.detail != null) next = next.copy(detail = kept.detail, loading = false)
+                if (kept.labels != null) next = next.copy(labelColors = colorsOf(kept.labels))
+                if (kept.people != null) next = next.copy(people = kept.people)
+                next
+            }
+            // The page and the colours are asked together, not the one after the other.
+            askColors()
+            refresh(quiet = kept.detail != null)
         }
-        // The colours only dress the labels: no complaint if they don't come.
+    }
+
+    /** The colours only dress the labels, and the people only the `@`: no complaint if they don't come. */
+    private fun askColors() {
         viewModelScope.launch {
             runCatching { client.labels(cwd, repo()) }.onSuccess { labels ->
-                _state.update { it.copy(labelColors = labels.associate { l -> l.name to l.rgb }) }
+                _state.update { it.copy(labelColors = colorsOf(labels)) }
             }
         }
         viewModelScope.launch {
@@ -192,12 +233,16 @@ class GithubItemViewModel(
     /** Reads the page again; with [quiet] the page stays as it is meanwhile. */
     fun refresh(quiet: Boolean = false) {
         if (!quiet) _state.update { it.copy(loading = true, error = null) }
+        _state.update { it.copy(refreshing = true) }
         viewModelScope.launch {
             try {
                 val detail = client.detail(cwd, repo(), kind, number)
-                _state.update { it.copy(detail = detail, loading = false, error = null) }
+                _state.update { it.copy(detail = detail, loading = false, refreshing = false, error = null) }
             } catch (e: GithubException) {
-                _state.update { if (quiet && it.detail != null) it.copy(notice = e.friendly) else it.copy(loading = false, error = e) }
+                _state.update {
+                    if (quiet && it.detail != null) it.copy(refreshing = false, notice = e.friendly)
+                    else it.copy(loading = false, refreshing = false, error = e)
+                }
             }
         }
     }

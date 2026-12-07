@@ -9,7 +9,9 @@ import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.NeoJson
 import dev.neoworks.neo.protocol.Outgoing
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
@@ -61,7 +63,8 @@ class GithubClient(private val bus: BusClient, val cache: GithubCache = GithubCa
     /** Runs [command] in [cwd] and returns its answer as the daemon sent it; a read's is kept (GithubCache). */
     suspend fun call(cwd: String, command: String, args: JsonObject = JsonObject(emptyMap())): JsonElement {
         val value = ask(cwd, command, args)
-        cache.put(cwd, command, args, value)
+        // The store is SQLite: not written on the caller's thread, which may be the main one.
+        withContext(Dispatchers.IO) { cache.put(cwd, command, args, value) }
         return value
     }
 
@@ -80,6 +83,13 @@ class GithubClient(private val bus: BusClient, val cache: GithubCache = GithubCa
 
     fun cachedDetail(cwd: String, repo: String, kind: Kind, number: Long): Detail? =
         kept(Detail.serializer(), cwd, kind.wire, numberArgs(repo, number))
+
+    /** The repository's labels, with their colours, as last read: they dress a page from its first paint. */
+    fun cachedLabels(cwd: String, repo: String): List<Label>? =
+        kept(ListSerializer(Label.serializer()), cwd, "labels", args(repo))
+
+    fun cachedPeople(cwd: String, repo: String): List<Person>? =
+        kept(ListSerializer(Person.serializer()), cwd, "people", args(repo))
 
     private suspend fun ask(cwd: String, command: String, args: JsonObject): JsonElement {
         val reply = try {
@@ -113,7 +123,7 @@ class GithubClient(private val bus: BusClient, val cache: GithubCache = GithubCa
     /** `owner/name` of [cwd]'s repository, asked once per folder (and kept across starts: it hardly moves). */
     suspend fun repo(cwd: String): String {
         repos[cwd]?.let { return it }
-        val name = cachedRepo(cwd) ?: decode(String.serializer(), cwd, "repo", JsonObject(emptyMap()))
+        val name = withContext(Dispatchers.IO) { cachedRepo(cwd) } ?: decode(String.serializer(), cwd, "repo", JsonObject(emptyMap()))
         repos[cwd] = name
         return name
     }
