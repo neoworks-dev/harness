@@ -29,6 +29,14 @@ class OverviewTest {
     }
 
     @Test
+    fun theStatusLineSaysWhatAChatDoesOrThatItWaits() {
+        val running = session("r", "running").copy(title = "Fix CI", preview = "\n  Running the tests\nmore")
+        val asking = session("a", asking = 1).copy(title = "Deploy", preview = "Deploying")
+        val rows = overviewOf(listOf(running, asking)).rows
+        assertEquals(listOf("Deploy — waiting for you", "Fix CI — Running the tests"), rows.map { it.line })
+    }
+
+    @Test
     fun nothingRunningSaysSo() {
         assertEquals("Nothing running", overviewOf(listOf(session("a"))).summary)
     }

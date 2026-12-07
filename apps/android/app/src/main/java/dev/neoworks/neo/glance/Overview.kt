@@ -5,8 +5,22 @@ package dev.neoworks.neo.glance
 import dev.neoworks.neo.protocol.SessionInfo
 import dev.neoworks.neo.sessions.projectName
 
-/** One chat as the widget lists it. */
-data class GlanceRow(val id: String, val title: String, val project: String, val waiting: Boolean)
+/** One chat as the widget lists it; [doing]: its latest line (what it works on now), if any. */
+data class GlanceRow(
+    val id: String,
+    val title: String,
+    val project: String,
+    val waiting: Boolean,
+    val doing: String? = null,
+) {
+    /** The status notification's line for it: `Title — what it does`, or that it asks. */
+    val line: String
+        get() = when {
+            waiting -> "$title — waiting for you"
+            doing != null -> "$title — $doing"
+            else -> title
+        }
+}
 
 data class Overview(val running: Int, val waiting: Int, val rows: List<GlanceRow>) {
     /** The tile's line under its name: `2 running · 1 waiting`, or that nothing is. */
@@ -27,7 +41,11 @@ fun overviewOf(sessions: List<SessionInfo>, limit: Int = 5): Overview {
     val waiting = top.filter { (it.asking ?: 0) > 0 }.sortedBy { it.lastActivity }
     val running = top.filter { it.running && (it.asking ?: 0) == 0 }.sortedByDescending { it.lastActivity }
     val rows = (waiting.map { it to true } + running.map { it to false }).take(limit).map { (s, asking) ->
-        GlanceRow(s.id, s.title?.takeIf { it.isNotBlank() } ?: "New chat", projectName(s.cwd), asking)
+        val doing = s.preview?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }?.take(DOING_MAX)
+        GlanceRow(s.id, s.title?.takeIf { it.isNotBlank() } ?: "New chat", projectName(s.cwd), asking, doing)
     }
     return Overview(running.size + waiting.count { it.running }, waiting.size, rows)
 }
+
+/** How much of a chat's latest line the status notification shows. */
+private const val DOING_MAX = 120

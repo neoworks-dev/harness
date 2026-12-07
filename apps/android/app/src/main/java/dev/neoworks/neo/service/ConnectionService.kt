@@ -23,24 +23,38 @@ import dev.neoworks.neo.R
 import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.bus.Reconnect
 import dev.neoworks.neo.notify.Notifications
+import dev.neoworks.neo.glance.Overview
+import dev.neoworks.neo.glance.overviewOf
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.sample
 import kotlinx.coroutines.launch
 
 class ConnectionService : LifecycleService() {
     private val app get() = application as NeoApp
 
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
     override fun onCreate() {
         super.onCreate()
         Notifications.createChannels(this)
         val bus = app.bus
         // Within seconds of startForegroundService; the real status follows from the flows below.
-        enterForeground(notification(bus.state.value, bus.reconnect.value))
+        enterForeground(notification(bus.state.value, bus.reconnect.value, null))
+        // What runs and waits, at most every few seconds: a running chat's line changes all the time.
+        val overview = app.sessionStore.sessions
+            .map { overviewOf(it, limit = STATUS_ROWS) }
+            .distinctUntilChanged()
+            .sample(STATUS_EVERY_MS)
         lifecycleScope.launch {
-            combine(bus.state, bus.reconnect) { state, reconnect -> state to reconnect }.collect { (state, reconnect) ->
+            combine(bus.state, bus.reconnect, overview.onStart { emit(overviewOf(app.sessionStore.sessions.value, STATUS_ROWS)) }) { state, reconnect, o ->
+                Triple(state, reconnect, o)
+            }.collect { (state, reconnect, o) ->
                 if (state is BusState.Disconnected || state is BusState.Failed) {
                     stopSelf()
                 } else {
-                    runCatching { NotificationManagerCompat.from(this@ConnectionService).notify(Notifications.CONNECTION_ID, notification(state, reconnect)) }
+                    runCatching { NotificationManagerCompat.from(this@ConnectionService).notify(Notifications.CONNECTION_ID, notification(state, reconnect, o)) }
                 }
             }
         }
@@ -61,7 +75,11 @@ class ConnectionService : LifecycleService() {
         ServiceCompat.startForeground(this, Notifications.CONNECTION_ID, notification, type)
     }
 
-    private fun notification(state: BusState, reconnect: Reconnect?): Notification {
+    /**
+     * Where the connection stands; connected, what is being worked on: `2 running · 1 waiting`,
+     * a line per chat (what it does now), and a tap opens the one that needs the user most.
+     */
+    private fun notification(state: BusState, reconnect: Reconnect?, overview: Overview?): Notification {
         val host = app.pairings.load()?.let { hostOf(it.url) } ?: ""
         val text = when {
             state is BusState.Connected -> getString(R.string.connection_connected, host)
@@ -69,16 +87,24 @@ class ConnectionService : LifecycleService() {
             reconnect != null -> getString(R.string.connection_reconnecting)
             else -> getString(R.string.connection_connecting, host)
         }
+        val busy = overview?.takeIf { state is BusState.Connected && it.rows.isNotEmpty() }
         val disconnect = PendingIntent.getService(
             this,
             0,
             Intent(this, ConnectionService::class.java).setAction(ACTION_DISCONNECT),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        return NotificationCompat.Builder(this, Notifications.CHANNEL_CONNECTION)
+        val builder = NotificationCompat.Builder(this, Notifications.CHANNEL_CONNECTION)
+        if (busy != null) {
+            val style = NotificationCompat.InboxStyle().setSummaryText(host)
+            busy.rows.forEach { style.addLine(it.line) }
+            builder.setContentTitle(busy.summary).setContentText(busy.rows.first().line).setStyle(style)
+        } else {
+            builder.setContentText(text)
+        }
+        return builder
             .setSmallIcon(R.drawable.ic_stat_neo)
-            .setContentText(text)
-            .setContentIntent(Notifications.openIntent(this, null))
+            .setContentIntent(Notifications.openIntent(this, busy?.target))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -90,6 +116,9 @@ class ConnectionService : LifecycleService() {
 
     companion object {
         private const val ACTION_DISCONNECT = "dev.neoworks.neo.DISCONNECT"
+        /** The chats the status lists (an expanded notification shows about this many lines). */
+        private const val STATUS_ROWS = 6
+        private const val STATUS_EVERY_MS = 3_000L
 
         /** Starts the service; false when the system doesn't allow it right now (app in the background). */
         fun start(context: Context): Boolean = runCatching {
