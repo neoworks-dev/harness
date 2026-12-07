@@ -66,6 +66,7 @@ import com.adamglin.phosphoricons.bold.Question
 import com.adamglin.phosphoricons.bold.X
 import com.adamglin.phosphoricons.regular.GitDiff
 import com.adamglin.phosphoricons.regular.GithubLogo
+import com.adamglin.phosphoricons.regular.TerminalWindow
 import com.adamglin.phosphoricons.regular.List
 import com.adamglin.phosphoricons.regular.SlidersHorizontal
 import com.adamglin.phosphoricons.regular.Brain
@@ -121,6 +122,8 @@ fun SessionScreen(
     onOpenAgent: (SubagentRun) -> Unit = {},
     /** Opens the GitHub page of the folder the chat works in. */
     onOpenGithub: (cwd: String) -> Unit = {},
+    /** Opens the chat's terminals; null where there are none to open. */
+    onOpenTerminal: (() -> Unit)? = null,
     /** Opens another chat (a branch of this one). */
     onOpenChat: (String) -> Unit = {},
 ) {
@@ -168,6 +171,7 @@ fun SessionScreen(
                 changed = (info?.added ?: 0) + (info?.removed ?: 0) > 0,
                 onChanges = { showChanges = true },
                 onGithub = info?.cwd?.let { cwd -> { onOpenGithub(cwd) } },
+                onTerminal = onOpenTerminal,
                 onSettings = { showSettings = true },
             )
             OfflineStrip(state.connection, state.reconnect, viewModel::reconnectNow)
@@ -268,6 +272,8 @@ private fun TopBar(
     onChanges: () -> Unit,
     /** Opens the chat's repository on GitHub; null while the chat's folder isn't known. */
     onGithub: (() -> Unit)?,
+    /** Opens the chat's terminals (the agent's commands, shells on its computer). */
+    onTerminal: (() -> Unit)?,
     onSettings: () -> Unit,
 ) {
     val colors = NeoTheme.colors
@@ -310,6 +316,7 @@ private fun TopBar(
             if (panels) IconButton(PhosphorIcons.Regular.SquaresFour, "Panels", onPanels)
             if (changed) IconButton(PhosphorIcons.Regular.GitDiff, "Changed files", onChanges)
             if (onGithub != null) IconButton(PhosphorIcons.Regular.GithubLogo, "GitHub", onGithub)
+            if (onTerminal != null) IconButton(PhosphorIcons.Regular.TerminalWindow, "Terminal", onTerminal)
             IconButton(PhosphorIcons.Regular.SlidersHorizontal, "Agent and model", onSettings)
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))

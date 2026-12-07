@@ -249,6 +249,29 @@ private data class ChangesPayload(val files: List<SessionChange> = emptyList())
 @Serializable
 private data class ChangeResultPayload(val session: String = "", val path: String = "", val lines: List<DiffLine> = emptyList())
 
+/** A shell on the daemon's machine (terminal.*): its id, where it started, its program and size. */
+@Serializable
+data class TerminalInfo(
+    val terminal: String,
+    val cwd: String = "",
+    val shell: String = "",
+    val cols: Int = 80,
+    val rows: Int = 24,
+    val createdAt: Long = 0,
+)
+
+@Serializable
+private data class TerminalListPayload(val terminals: List<TerminalInfo> = emptyList())
+
+@Serializable
+private data class TerminalAttachedPayload(val terminal: TerminalInfo, val scrollback: String = "")
+
+@Serializable
+private data class TerminalOutputPayload(val terminal: String, val data: String)
+
+@Serializable
+private data class TerminalExitedPayload(val terminal: String, val code: Int? = null)
+
 @Serializable
 private data class BranchedPayload(val session: SessionInfo, val draft: String? = null)
 
@@ -315,6 +338,16 @@ sealed interface Incoming {
     data class LiveFrameIn(val frame: LiveFrame) : Incoming
     /** A live stream stopped. */
     data class LiveEnded(val app: String, val stream: String, val session: String?) : Incoming
+    /** Reply to terminal.open: the shell it started. */
+    data class TerminalOpened(val id: String, val terminal: TerminalInfo) : Incoming
+    /** Reply to terminal.list: the running shells, oldest first. */
+    data class TerminalList(val id: String, val terminals: List<TerminalInfo>) : Incoming
+    /** Reply to terminal.attach: the shell and what it printed last (base64, a bounded tail). */
+    data class TerminalAttached(val id: String, val terminal: TerminalInfo, val scrollback: String) : Incoming
+    /** What an attached shell printed (base64). */
+    data class TerminalOutput(val terminal: String, val data: String) : Incoming
+    /** An attached shell ended; [code] null when a signal ended it. */
+    data class TerminalExited(val terminal: String, val code: Int?) : Incoming
     /** Any other topic, or a known one whose payload didn't decode. */
     data class Other(val topic: String, val id: String?, val payload: JsonElement?) : Incoming
 
@@ -341,6 +374,9 @@ sealed interface Incoming {
             is Branched -> id
             is ChangesResult -> id
             is ChangeResult -> id
+            is TerminalOpened -> id
+            is TerminalList -> id
+            is TerminalAttached -> id
             is Other -> id
             else -> null
         }
@@ -386,6 +422,11 @@ sealed interface Incoming {
                 "session.change_result" -> decode(ChangeResultPayload.serializer()).let { ChangeResult(id ?: return null, it.path, it.lines) }
                 "session.branched" -> decode(BranchedPayload.serializer()).let { Branched(id ?: return null, it.session, it.draft) }
                 "live.frame" -> LiveFrameIn(decode(LiveFrame.serializer()))
+                "terminal.info" -> TerminalOpened(id ?: return null, decode(TerminalInfo.serializer()))
+                "terminal.list_result" -> TerminalList(id ?: return null, decode(TerminalListPayload.serializer()).terminals)
+                "terminal.attached" -> decode(TerminalAttachedPayload.serializer()).let { TerminalAttached(id ?: return null, it.terminal, it.scrollback) }
+                "terminal.output" -> decode(TerminalOutputPayload.serializer()).let { TerminalOutput(it.terminal, it.data) }
+                "terminal.exited" -> decode(TerminalExitedPayload.serializer()).let { TerminalExited(it.terminal, it.code) }
                 "live.end" -> decode(LiveEndPayload.serializer()).let { LiveEnded(it.app, it.stream, it.session) }
                 "github.result" -> GithubResult(id ?: return null, (payload as? JsonObject)?.get("value") ?: JsonNull)
                 "session.events" -> {
@@ -568,6 +609,41 @@ object Outgoing {
         put("session", session)
         put("path", path)
     }
+
+    /** A shell on the daemon's machine in [cwd] (home when null); replied to with terminal.info. */
+    fun terminalOpen(id: String, cwd: String?, cols: Int, rows: Int): JsonObject = frame("terminal.open", id) {
+        cwd?.let { put("cwd", it) }
+        put("cols", cols)
+        put("rows", rows)
+    }
+
+    /** The running shells; replied to with terminal.list_result. */
+    fun terminalList(id: String): JsonObject = buildJsonObject {
+        // No payload: the daemon refuses one.
+        put("topic", "terminal.list")
+        put("id", id)
+    }
+
+    /** Follows a shell: terminal.attached with its scrollback, then terminal.output and terminal.exited. */
+    fun terminalAttach(id: String, terminal: String): JsonObject = frame("terminal.attach", id) { put("terminal", terminal) }
+
+    /** Stops following a shell; it keeps running. */
+    fun terminalDetach(id: String, terminal: String): JsonObject = frame("terminal.detach", id) { put("terminal", terminal) }
+
+    /** What was typed, written to the shell as is. */
+    fun terminalInput(id: String, terminal: String, data: String): JsonObject = frame("terminal.input", id) {
+        put("terminal", terminal)
+        put("data", data)
+    }
+
+    fun terminalResize(id: String, terminal: String, cols: Int, rows: Int): JsonObject = frame("terminal.resize", id) {
+        put("terminal", terminal)
+        put("cols", cols)
+        put("rows", rows)
+    }
+
+    /** Ends a shell. */
+    fun terminalClose(id: String, terminal: String): JsonObject = frame("terminal.close", id) { put("terminal", terminal) }
 
     /** A new chat that knows [session]'s conversation up to the view item [ref]; replied to with session.branched. */
     fun sessionBranch(id: String, session: String, ref: String): JsonObject = frame("session.branch", id) {

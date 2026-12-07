@@ -39,6 +39,9 @@ import dev.neoworks.neo.github.Kind
 import dev.neoworks.neo.session.AgentScreen
 import dev.neoworks.neo.session.SessionScreen
 import dev.neoworks.neo.session.SessionViewModel
+import dev.neoworks.neo.sessions.projectName
+import dev.neoworks.neo.terminal.TerminalScreen
+import dev.neoworks.neo.terminal.TerminalsViewModel
 import dev.neoworks.neo.sessions.SessionsScreen
 import dev.neoworks.neo.sessions.sidebar
 import dev.neoworks.neo.spend.SpendScreen
@@ -236,6 +239,7 @@ fun HomeScreen(
                     onMenu = openDrawer,
                     // On top of its chat: back returns to it.
                     onOpenGithub = { cwd -> app.machines.of(id)?.let { nav.navigate(githubRoute(it.id, cwd)) } },
+                    onOpenTerminal = { nav.navigate("terminal/${Uri.encode(id)}") },
                     onOpenChat = openChat,
                     onOpenAgent = { run ->
                         val child = run.subagent.child
@@ -259,6 +263,21 @@ fun HomeScreen(
                     viewModel = viewModel(key = "$id#$agent", factory = SessionViewModel.factory(app, id, agent = agent)),
                     parent = viewModel(viewModelStoreOwner = chatEntry, key = id, factory = SessionViewModel.factory(app, id, withCommands = true)),
                     subagentId = sub,
+                    onBack = { nav.popBackStack() },
+                )
+            }
+            // Over its chat: the agent's commands come from the chat's view, shells from its computer.
+            composable("terminal/{id}") { backStackEntry ->
+                val id = backStackEntry.arguments?.getString("id") ?: return@composable
+                val chatEntry = remember(backStackEntry) { nav.previousBackStackEntry } ?: return@composable
+                val chat: SessionViewModel = viewModel(viewModelStoreOwner = chatEntry, key = id, factory = SessionViewModel.factory(app, id, withCommands = true))
+                val chatState by chat.state.collectAsStateWithLifecycle()
+                val bus = app.busOf(id) ?: return@composable
+                val cwd = chatState.info?.cwd
+                TerminalScreen(
+                    viewModel = viewModel(key = "term:$id", factory = TerminalsViewModel.factory(bus, cwd)),
+                    items = chatState.view?.items.orEmpty(),
+                    title = cwd?.let { projectName(it) } ?: "Terminal",
                     onBack = { nav.popBackStack() },
                 )
             }

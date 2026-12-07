@@ -64,6 +64,9 @@ dependencies {
     implementation(libs.okhttp)
     // The home screen widget (glance/).
     implementation(libs.androidx.glance.appwidget)
+    // The terminal screen (terminal/): JediTerm's emulator (Apache 2.0 option of its dual license),
+    // fed from the daemon's shells and drawn here.
+    implementation(libs.jediterm.core)
     // QR scanning for pairing, without Google's ML Kit.
     implementation(libs.zxing.android.embedded)
     implementation(libs.kotlinx.serialization.json)
