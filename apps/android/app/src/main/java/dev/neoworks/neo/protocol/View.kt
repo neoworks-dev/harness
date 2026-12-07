@@ -270,6 +270,8 @@ data class ViewItem(
     val state: String? = null,
     val command: String? = null,
     val description: String? = null,
+    /** A tool call's input as readable text (pretty-printed JSON), when the label and command don't say it. */
+    val input: String? = null,
     val component: Component,
     val place: String? = null,
 )

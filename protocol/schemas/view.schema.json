@@ -751,6 +751,10 @@
           "type": "string",
           "description": "With command: what the agent said the command is for. Renderers may show it in the command's place once the command has run."
         },
+        "input": {
+          "type": "string",
+          "description": "Tool items: what the call was asked, as readable text (the input as pretty-printed JSON), for a call whose input is not already its label or command. Capped in size. Renderers may show it over the result when the item is opened."
+        },
         "component": {
           "$ref": "#/$defs/Component"
         },

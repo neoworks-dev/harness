@@ -28,7 +28,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -70,7 +69,6 @@ import dev.neoworks.neo.protocol.ViewItem
 import dev.neoworks.neo.protocol.stringOrNull
 import dev.neoworks.neo.ui.render.ButtonView
 import dev.neoworks.neo.ui.render.Lang
-import dev.neoworks.neo.ui.render.LocalFlatCode
 import dev.neoworks.neo.ui.render.LocalRenderEnv
 import dev.neoworks.neo.ui.render.RenderComponent
 import dev.neoworks.neo.ui.render.buttons
@@ -91,10 +89,39 @@ import kotlinx.serialization.json.JsonObject
 
 // ---- Steps ----------------------------------------------------------------------------------
 
-/** A run of tool calls: a line per step, no header over them. */
+/**
+ * A run of tool calls: a line per step, no header over them; the agent looking around (reads,
+ * searches, commands that only look) folded into one faint line that opens to its steps.
+ */
 @Composable
 internal fun StepsRow(row: ChatRow.Steps, viewModel: SessionViewModel, imageUrl: suspend (String) -> String?) {
-    Column(Modifier.fillMaxWidth()) { row.items.forEach { StepLine(it, viewModel, imageUrl) } }
+    val groups = remember(row.items) { groupQuiet(row.items) }
+    Column(Modifier.fillMaxWidth()) {
+        groups.forEach { group ->
+            when (group) {
+                is StepGroup.One -> StepLine(group.item, viewModel, imageUrl)
+                is StepGroup.Quiet -> QuietSteps(group.items, viewModel, imageUrl)
+            }
+        }
+    }
+}
+
+@Composable
+private fun QuietSteps(items: List<ViewItem>, viewModel: SessionViewModel, imageUrl: suspend (String) -> String?) {
+    val colors = NeoTheme.colors
+    var open by rememberSaveable(items.first().ref) { mutableStateOf(false) }
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 40.dp).clip(RoundedCornerShape(8.dp)).clickable { open = !open }.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) {
+            Icon(PhosphorIcons.Regular.MagnifyingGlass, null, size = 14.dp, tint = colors.faint)
+        }
+        Text(quietSummary(items.size), Modifier.weight(1f), style = NeoTypography.Caption, color = colors.faint, maxLines = 1)
+        Icon(if (open) PhosphorIcons.Regular.CaretDown else PhosphorIcons.Regular.CaretRight, null, size = 12.dp, tint = colors.faint)
+    }
+    if (open) items.forEach { StepLine(it, viewModel, imageUrl) }
 }
 
 private enum class StepKind { Read, Edit, Search, Web, Plan, Context, Command }
@@ -132,6 +159,12 @@ internal fun stepTitle(item: ViewItem): String = when {
     else -> shortenPaths(item.label ?: item.command ?: "Tool")
 }
 
+/**
+ * Whether a step is open before anyone taps it: an edit (its diff, or a turn's changed files) and
+ * a step whose result is an image (an agent reading one).
+ */
+internal fun opensAtOnce(item: ViewItem): Boolean = stepKind(item) == StepKind.Edit || containsImage(item.component)
+
 /** The command under a step's title. */
 internal fun stepDetail(item: ViewItem): String? = when {
     item.command != null && (item.description != null || item.label != null) -> item.command
@@ -143,8 +176,10 @@ internal fun stepDetail(item: ViewItem): String? = when {
 private fun StepLine(item: ViewItem, viewModel: SessionViewModel, imageUrl: suspend (String) -> String?) {
     val colors = NeoTheme.colors
     val kind = stepKind(item)
-    // An edit shows its diff at once; a command's output waits for a tap.
-    var open by rememberSaveable(item.ref) { mutableStateOf(kind == StepKind.Edit) }
+    // An edit shows its diff at once, and so does a step that read an image; a command's output
+    // waits for a tap. What the user chose stays chosen, whatever the step turns into.
+    var chosen by rememberSaveable(item.ref) { mutableStateOf<Boolean?>(null) }
+    val open = chosen ?: opensAtOnce(item)
     val env = rememberItemEnv(item.ref, viewModel, imageUrl)
     val syntax = syntaxColors()
     val detail = stepDetail(item)
@@ -152,7 +187,7 @@ private fun StepLine(item: ViewItem, viewModel: SessionViewModel, imageUrl: susp
     Column(Modifier.fillMaxWidth()) {
         Row(
             // At least a finger tall, its icon and text in the middle: steps stack close together.
-            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable { open = !open }.padding(vertical = 5.dp),
+            Modifier.fillMaxWidth().heightIn(min = 44.dp).clip(RoundedCornerShape(8.dp)).clickable { chosen = !open }.padding(vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -173,27 +208,22 @@ private fun StepLine(item: ViewItem, viewModel: SessionViewModel, imageUrl: susp
                     maxLines = if (open) 4 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (shownDetail != null) {
+                // Opened, the command is the call's part below, whole.
+                if (shownDetail != null && !open) {
                     BasicText(
                         shownDetail,
                         style = NeoTypography.Caption.copy(
                             fontFamily = NeoTheme.fontFamilies.mono,
                             color = colors.faint,
                         ),
-                        maxLines = if (open) 12 else 1,
+                        maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
         }
-        if (open) {
-            // What it ran or wrote, full width and unboxed: the content itself, not a quote.
-            Box(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp)) {
-                CompositionLocalProvider(LocalRenderEnv provides env.env, LocalFlatCode provides true) {
-                    RenderComponent(item.component)
-                }
-            }
-        }
+        // What it was asked and what it answered, each under its header, in a frame.
+        if (open) StepBody(item, env.env, Modifier.padding(top = 2.dp, bottom = 8.dp))
     }
 }
 

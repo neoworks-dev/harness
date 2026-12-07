@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -473,6 +473,30 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "session.context_result":
 		var v SessionContextResultMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.changes":
+		var v SessionChangesMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.changes_result":
+		var v SessionChangesResultMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.change":
+		var v SessionChangeMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.change_result":
+		var v SessionChangeResultMessage
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -2313,6 +2337,109 @@ type SessionContextItem struct {
 	Tokens int64  `json:"tokens"`
 	// The event it starts at.
 	Seq int64 `json:"seq"`
+}
+
+// SessionChangesMessage: Client → daemon: the files a session changed, over the whole session, from the diffs of its completed tool calls. Replied to with session.changes_result.
+type SessionChangesMessage struct {
+	ID      string                `json:"id"`
+	Payload SessionChangesRequest `json:"payload"`
+}
+
+func (SessionChangesMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionChangesMessage) MarshalJSON() ([]byte, error) {
+	type plain SessionChangesMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.changes", plain(v)})
+}
+
+type SessionChangesRequest struct {
+	Session string `json:"session"`
+}
+
+// SessionChangesResultMessage: Daemon → client: reply to session.changes.
+type SessionChangesResultMessage struct {
+	ID      string         `json:"id"`
+	Payload SessionChanges `json:"payload"`
+}
+
+func (SessionChangesResultMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionChangesResultMessage) MarshalJSON() ([]byte, error) {
+	type plain SessionChangesResultMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.changes_result", plain(v)})
+}
+
+type SessionChanges struct {
+	// The file changed last first.
+	Files []SessionChange `json:"files"`
+}
+
+// SessionChange: One file's change over a session: from the first version the session saw to the last. A file that ended as it began isn't listed.
+type SessionChange struct {
+	Path string `json:"path"`
+	// Lines added.
+	Added int64 `json:"added"`
+	// Lines removed.
+	Removed int64 `json:"removed"`
+	// The session made the file. Absent when it existed.
+	Created *bool `json:"created,omitempty"`
+	// The session deleted the file. Absent when it is there.
+	Deleted *bool `json:"deleted,omitempty"`
+}
+
+// SessionChangeMessage: Client → daemon: one file a session changed, as a diff of the whole file from the session's first version of it to its last. Replied to with session.change_result, or bus.error not_found when the session didn't change that file.
+type SessionChangeMessage struct {
+	ID      string               `json:"id"`
+	Payload SessionChangeRequest `json:"payload"`
+}
+
+func (SessionChangeMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionChangeMessage) MarshalJSON() ([]byte, error) {
+	type plain SessionChangeMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.change", plain(v)})
+}
+
+type SessionChangeRequest struct {
+	Session string `json:"session"`
+	// The file, as session.changes lists it.
+	Path string `json:"path"`
+}
+
+// SessionChangeResultMessage: Daemon → client: reply to session.change.
+type SessionChangeResultMessage struct {
+	ID      string          `json:"id"`
+	Payload SessionFileDiff `json:"payload"`
+}
+
+func (SessionChangeResultMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionChangeResultMessage) MarshalJSON() ([]byte, error) {
+	type plain SessionChangeResultMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.change_result", plain(v)})
+}
+
+type SessionFileDiff struct {
+	Session string `json:"session"`
+	Path    string `json:"path"`
+	// Every line of the file in one hunk, the session's changes marked.
+	Lines []DiffLine `json:"lines"`
 }
 
 // SessionSearchMessage: Client → daemon: finds words in every session's conversation (what the user said, the agent's replies, tool calls' titles). Each word matches as a prefix; all must be there. Replied to with session.search_result.
@@ -4768,8 +4895,10 @@ type ViewItem struct {
 	// Tool items of a call that runs a shell command: the command. Renderers draw it highlighted, under the label, or in its place when there is none (the title only repeated the command).
 	Command *string `json:"command,omitempty"`
 	// With command: what the agent said the command is for. Renderers may show it in the command's place once the command has run.
-	Description *string   `json:"description,omitempty"`
-	Component   Component `json:"component"`
+	Description *string `json:"description,omitempty"`
+	// Tool items: what the call was asked, as readable text (the input as pretty-printed JSON), for a call whose input is not already its label or command. Capped in size. Renderers may show it over the result when the item is opened.
+	Input     *string   `json:"input,omitempty"`
+	Component Component `json:"component"`
 	// Set on a surface (ref s-<name>, a neoui component; the session's surface_opened): it is not a chat item but drawn in this place of the client. A snapshot lists surfaces in ViewSnapshot.surfaces; a set op with it updates or adds one, a remove op with its ref closes it.
 	Place *SurfacePlace `json:"place,omitempty"`
 }

@@ -92,6 +92,10 @@ pub enum Envelope {
     SessionBranchedMessage(SessionBranchedMessage),
     SessionContextMessage(SessionContextMessage),
     SessionContextResultMessage(SessionContextResultMessage),
+    SessionChangesMessage(SessionChangesMessage),
+    SessionChangesResultMessage(SessionChangesResultMessage),
+    SessionChangeMessage(SessionChangeMessage),
+    SessionChangeResultMessage(SessionChangeResultMessage),
     SessionSearchMessage(SessionSearchMessage),
     SessionSearchResultMessage(SessionSearchResultMessage),
     SpendGetMessage(SpendGetMessage),
@@ -391,6 +395,22 @@ impl Serialize for Envelope {
                 "session.context_result",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
+            Envelope::SessionChangesMessage(v) => (
+                "session.changes",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SessionChangesResultMessage(v) => (
+                "session.changes_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SessionChangeMessage(v) => (
+                "session.change",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SessionChangeResultMessage(v) => (
+                "session.change_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
             Envelope::SessionSearchMessage(v) => (
                 "session.search",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
@@ -653,6 +673,18 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "session.context_result" => serde_json::from_value(value)
                 .map(Envelope::SessionContextResultMessage)
+                .map_err(D::Error::custom),
+            "session.changes" => serde_json::from_value(value)
+                .map(Envelope::SessionChangesMessage)
+                .map_err(D::Error::custom),
+            "session.changes_result" => serde_json::from_value(value)
+                .map(Envelope::SessionChangesResultMessage)
+                .map_err(D::Error::custom),
+            "session.change" => serde_json::from_value(value)
+                .map(Envelope::SessionChangeMessage)
+                .map_err(D::Error::custom),
+            "session.change_result" => serde_json::from_value(value)
+                .map(Envelope::SessionChangeResultMessage)
                 .map_err(D::Error::custom),
             "session.search" => serde_json::from_value(value)
                 .map(Envelope::SessionSearchMessage)
@@ -1109,6 +1141,30 @@ impl From<SessionContextMessage> for Envelope {
 impl From<SessionContextResultMessage> for Envelope {
     fn from(v: SessionContextResultMessage) -> Self {
         Envelope::SessionContextResultMessage(v)
+    }
+}
+
+impl From<SessionChangesMessage> for Envelope {
+    fn from(v: SessionChangesMessage) -> Self {
+        Envelope::SessionChangesMessage(v)
+    }
+}
+
+impl From<SessionChangesResultMessage> for Envelope {
+    fn from(v: SessionChangesResultMessage) -> Self {
+        Envelope::SessionChangesResultMessage(v)
+    }
+}
+
+impl From<SessionChangeMessage> for Envelope {
+    fn from(v: SessionChangeMessage) -> Self {
+        Envelope::SessionChangeMessage(v)
+    }
+}
+
+impl From<SessionChangeResultMessage> for Envelope {
+    fn from(v: SessionChangeResultMessage) -> Self {
+        Envelope::SessionChangeResultMessage(v)
     }
 }
 
@@ -2705,6 +2761,98 @@ pub struct SessionContextItem {
     /// The event it starts at.
     #[serde(rename = "seq")]
     pub seq: i64,
+}
+
+/// Client → daemon: the files a session changed, over the whole session, from the diffs of its completed tool calls. Replied to with session.changes_result.
+/// Tagged `topic: "session.changes"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionChangesMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionChangesRequest,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionChangesRequest {
+    #[serde(rename = "session")]
+    pub session: String,
+}
+
+/// Daemon → client: reply to session.changes.
+/// Tagged `topic: "session.changes_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionChangesResultMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionChanges,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionChanges {
+    /// The file changed last first.
+    #[serde(rename = "files")]
+    pub files: Vec<SessionChange>,
+}
+
+/// One file's change over a session: from the first version the session saw to the last. A file that ended as it began isn't listed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionChange {
+    #[serde(rename = "path")]
+    pub path: String,
+    /// Lines added.
+    #[serde(rename = "added")]
+    pub added: i64,
+    /// Lines removed.
+    #[serde(rename = "removed")]
+    pub removed: i64,
+    /// The session made the file. Absent when it existed.
+    #[serde(rename = "created", default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<bool>,
+    /// The session deleted the file. Absent when it is there.
+    #[serde(rename = "deleted", default, skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<bool>,
+}
+
+/// Client → daemon: one file a session changed, as a diff of the whole file from the session's first version of it to its last. Replied to with session.change_result, or bus.error not_found when the session didn't change that file.
+/// Tagged `topic: "session.change"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionChangeMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionChangeRequest,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionChangeRequest {
+    #[serde(rename = "session")]
+    pub session: String,
+    /// The file, as session.changes lists it.
+    #[serde(rename = "path")]
+    pub path: String,
+}
+
+/// Daemon → client: reply to session.change.
+/// Tagged `topic: "session.change_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionChangeResultMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionFileDiff,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionFileDiff {
+    #[serde(rename = "session")]
+    pub session: String,
+    #[serde(rename = "path")]
+    pub path: String,
+    /// Every line of the file in one hunk, the session's changes marked.
+    #[serde(rename = "lines")]
+    pub lines: Vec<DiffLine>,
 }
 
 /// Client → daemon: finds words in every session's conversation (what the user said, the agent's replies, tool calls' titles). Each word matches as a prefix; all must be there. Replied to with session.search_result.
@@ -5412,6 +5560,9 @@ pub struct ViewItem {
         skip_serializing_if = "Option::is_none"
     )]
     pub description: Option<String>,
+    /// Tool items: what the call was asked, as readable text (the input as pretty-printed JSON), for a call whose input is not already its label or command. Capped in size. Renderers may show it over the result when the item is opened.
+    #[serde(rename = "input", default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
     #[serde(rename = "component")]
     pub component: Component,
     /// Set on a surface (ref s-<name>, a neoui component; the session's surface_opened): it is not a chat item but drawn in this place of the client. A snapshot lists surfaces in ViewSnapshot.surfaces; a set op with it updates or adds one, a remove op with its ref closes it.

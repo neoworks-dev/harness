@@ -10,6 +10,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -160,8 +163,15 @@ fun DiffBox(path: String?, lines: List<DiffLine>, modifier: Modifier = Modifier)
             Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
         }
         val digits = digitsOf(lines)
-        Column(Modifier.horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
-            shown.take(PREVIEW_LINES).forEach { DiffRow(it, digits, wrap = false) }
+        // As wide as the chat at the least, however short the lines: the rows' colour runs to the
+        // edge, wider lines scroll. A long press selects code to copy.
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val least = maxWidth
+            SelectionContainer {
+                Column(Modifier.horizontalScroll(rememberScrollState()).widthIn(min = least).width(IntrinsicSize.Max).padding(vertical = 4.dp)) {
+                    shown.take(PREVIEW_LINES).forEach { DiffRow(it, digits, wrap = false) }
+                }
+            }
         }
         if (lines.size > PREVIEW_LINES) {
             Text(
@@ -240,23 +250,27 @@ internal fun DiffRow(shown: Shown, digits: Int, wrap: Boolean, modifier: Modifie
         else -> Triple(" ", Color.Transparent, colors.faint)
     }
     Row(modifier.fillMaxWidth().background(wash)) {
-        BasicText(
-            (if (line.kind == "remove") line.old else line.new ?: line.old)?.toString().orEmpty(),
-            Modifier.width((digits * 8 + 14).dp).padding(start = 6.dp, end = 4.dp),
-            style = style.copy(color = colors.faint, textAlign = TextAlign.End),
-            softWrap = false,
-        )
-        BasicText(mark, Modifier.width(14.dp), style = style.copy(color = markColor))
+        // Selected code copies as code: the number and the mark stay out of it.
+        DisableSelection {
+            BasicText(
+                (if (line.kind == "remove") line.old else line.new ?: line.old)?.toString().orEmpty(),
+                Modifier.width((digits * 8 + 14).dp).padding(start = 6.dp, end = 4.dp),
+                style = style.copy(color = colors.faint, textAlign = TextAlign.End),
+                softWrap = false,
+            )
+            BasicText(mark, Modifier.width(14.dp), style = style.copy(color = markColor))
+        }
         BasicText(shown.text, if (wrap) Modifier.weight(1f).padding(end = 12.dp) else Modifier.padding(end = 12.dp), style = style, softWrap = wrap)
     }
 }
 
 /**
  * A diff full screen: every line, numbered, scrolling both ways or wrapped. Where the screen can
- * fetch it (RenderEnv.wholeDiff), a button shows the whole file instead of the hunks.
+ * fetch it (RenderEnv.wholeDiff) it opens on the whole file with the changes marked, and a button
+ * switches to the hunks alone (when there are [hunks] to switch to).
  */
 @Composable
-private fun DiffViewer(
+fun DiffViewer(
     path: String?,
     hunks: List<DiffLine>,
     /** The whole file around the change, from the item that showed it; null where it can't be had. */
@@ -265,7 +279,7 @@ private fun DiffViewer(
 ) {
     val colors = NeoTheme.colors
     var wrap by rememberSaveable { mutableStateOf(false) }
-    var whole by rememberSaveable { mutableStateOf(false) }
+    var whole by rememberSaveable { mutableStateOf(fetch != null && path != null) }
     var failed by remember { mutableStateOf(false) }
     // The file's lines, fetched when first asked for and kept while the viewer is open.
     var file by remember { mutableStateOf<List<DiffLine>?>(null) }
@@ -291,9 +305,10 @@ private fun DiffViewer(
         Column(Modifier.fillMaxSize().background(colors.canvas).systemBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(PhosphorIcons.Bold.X, "Close", onClose)
-                DiffHeader(path, hunks, Modifier.weight(1f)) {
+                // The counts are the change's whichever way it is shown (the whole file holds all of it).
+                DiffHeader(path, merged ?: hunks, Modifier.weight(1f)) {
                     if (loading) LoadingSpinner(size = 18.dp, color = colors.muted)
-                    if (fetch != null && path != null) {
+                    if (fetch != null && path != null && hunks.isNotEmpty()) {
                         IconButton(
                             PhosphorIcons.Regular.FileText,
                             if (whole) "Show only the changes" else "Show the whole file",
@@ -322,14 +337,17 @@ private fun DiffViewer(
             }
             Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
             val list = Modifier.fillMaxSize()
-            if (wrap) {
-                LazyColumn(list) { itemsIndexed(shown) { _, it -> DiffRow(it, digits, wrap = true) } }
-            } else {
-                // One sideways scroll for all lines: the widest line sets the width.
-                val widest = remember(lines) { lines.maxOfOrNull { it.text.length } ?: 0 }
-                Box(list.horizontalScroll(rememberScrollState())) {
-                    LazyColumn(Modifier.widthIn(min = ((widest + digits + 4) * 7.6f + 40).dp).width(((widest + digits + 4) * 7.6f + 40).dp)) {
-                        itemsIndexed(shown) { _, it -> DiffRow(it, digits, wrap = false) }
+            // A long press selects code to copy; the line numbers and marks stay out of it.
+            SelectionContainer(list) {
+                if (wrap) {
+                    LazyColumn(list) { itemsIndexed(shown) { _, it -> DiffRow(it, digits, wrap = true) } }
+                } else {
+                    // One sideways scroll for all lines: the widest line sets the width.
+                    val widest = remember(lines) { lines.maxOfOrNull { it.text.length } ?: 0 }
+                    Box(list.horizontalScroll(rememberScrollState())) {
+                        LazyColumn(Modifier.widthIn(min = ((widest + digits + 4) * 7.6f + 40).dp).width(((widest + digits + 4) * 7.6f + 40).dp)) {
+                            itemsIndexed(shown) { _, it -> DiffRow(it, digits, wrap = false) }
+                        }
                     }
                 }
             }

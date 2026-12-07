@@ -260,6 +260,36 @@ describe("session view", () => {
     ]);
   });
 
+  test("a call whose input is not its command carries the input as indented JSON, capped", () => {
+    const call = (
+      id: string,
+      kind: ToolKind,
+      rawInput: unknown,
+    ): Extract<SessionEvent, { type: "tool_call" }> => ({
+      type: "tool_call",
+      toolCallId: id,
+      title: id,
+      kind,
+      status: "pending",
+      rawInput,
+    });
+    const { view } = feed([
+      call("search", "search", { pattern: "todo", paths: ["a", "b"] }),
+      call("run", "execute", { command: "ls" }),
+      call("nothing", "other", {}),
+      call("big", "other", { text: "x".repeat(10_000) }),
+      call("words", "other", "just words"),
+    ]);
+    const [search, run, nothing, big, words] = view.snapshot().items;
+    expect(JSON.parse(search?.input ?? "null")).toEqual({ pattern: "todo", paths: ["a", "b"] });
+    expect(search?.input).toContain("\n  ");
+    expect(run?.input).toBeUndefined();
+    expect(nothing?.input).toBeUndefined();
+    expect(big?.input?.length).toBeLessThan(4100);
+    expect(big?.input?.endsWith("…")).toBe(true);
+    expect(words?.input).toBe("just words");
+  });
+
   test("a started call is running; its description is the label until there is output", () => {
     const input = { command: "make check", description: "Run the tests" };
     const { view } = feed([

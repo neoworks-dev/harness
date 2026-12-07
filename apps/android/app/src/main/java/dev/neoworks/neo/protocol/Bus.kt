@@ -233,6 +233,22 @@ data class ContextBreakdown(
     val largest: List<ContextItem> = emptyList(),
 )
 
+/** One file a session changed (session.changes): from the first version the session saw to the last. */
+@Serializable
+data class SessionChange(
+    val path: String,
+    val added: Int = 0,
+    val removed: Int = 0,
+    val created: Boolean = false,
+    val deleted: Boolean = false,
+)
+
+@Serializable
+private data class ChangesPayload(val files: List<SessionChange> = emptyList())
+
+@Serializable
+private data class ChangeResultPayload(val session: String = "", val path: String = "", val lines: List<DiffLine> = emptyList())
+
 @Serializable
 private data class BranchedPayload(val session: SessionInfo, val draft: String? = null)
 
@@ -289,6 +305,10 @@ sealed interface Incoming {
     /** Reply to schedule.add: the prompt as the daemon keeps it. */
     data class ScheduleAdded(val id: String, val prompt: ScheduledPrompt) : Incoming
     data class ContextResult(val id: String, val context: ContextBreakdown) : Incoming
+    /** Reply to session.changes: the files the session changed, the one changed last first. */
+    data class ChangesResult(val id: String, val files: List<SessionChange>) : Incoming
+    /** Reply to session.change: a file as one diff from the session's first version to its last, every line. */
+    data class ChangeResult(val id: String, val path: String, val lines: List<DiffLine>) : Incoming
     /** The chat a branch made, and what the user said at the branch point to write again. */
     data class Branched(val id: String, val session: SessionInfo, val draft: String?) : Incoming
     /** What an app shows live while the agent drives it (Kit's tab), for a session followed. */
@@ -317,6 +337,10 @@ sealed interface Incoming {
             is SearchResult -> id
             is SpendResult -> id
             is ScheduleAdded -> id
+            is ContextResult -> id
+            is Branched -> id
+            is ChangesResult -> id
+            is ChangeResult -> id
             is Other -> id
             else -> null
         }
@@ -358,6 +382,8 @@ sealed interface Incoming {
                 "spend.result" -> SpendResult(id ?: return null, decode(Spend.serializer()))
                 "schedule.added" -> ScheduleAdded(id ?: return null, decode(ScheduledPrompt.serializer()))
                 "session.context_result" -> ContextResult(id ?: return null, decode(ContextBreakdown.serializer()))
+                "session.changes_result" -> ChangesResult(id ?: return null, decode(ChangesPayload.serializer()).files)
+                "session.change_result" -> decode(ChangeResultPayload.serializer()).let { ChangeResult(id ?: return null, it.path, it.lines) }
                 "session.branched" -> decode(BranchedPayload.serializer()).let { Branched(id ?: return null, it.session, it.draft) }
                 "live.frame" -> LiveFrameIn(decode(LiveFrame.serializer()))
                 "live.end" -> decode(LiveEndPayload.serializer()).let { LiveEnded(it.app, it.stream, it.session) }
@@ -530,6 +556,17 @@ object Outgoing {
     /** What fills [session]'s agent's context; replied to with session.context_result. */
     fun sessionContext(id: String, session: String): JsonObject = frame("session.context", id) {
         put("session", session)
+    }
+
+    /** The files [session] changed, over the whole chat; replied to with session.changes_result. */
+    fun sessionChanges(id: String, session: String): JsonObject = frame("session.changes", id) {
+        put("session", session)
+    }
+
+    /** [path] as one diff from the chat's first version of it to its last; replied to with session.change_result. */
+    fun sessionChange(id: String, session: String, path: String): JsonObject = frame("session.change", id) {
+        put("session", session)
+        put("path", path)
     }
 
     /** A new chat that knows [session]'s conversation up to the view item [ref]; replied to with session.branched. */

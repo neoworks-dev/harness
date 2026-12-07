@@ -228,6 +228,32 @@ function repeats(title: string, command: string): boolean {
   return said !== "" && flat(command).startsWith(said);
 }
 
+/** The most of a call's input a view item carries; a longer one is cut. */
+const INPUT_CAP = 4000;
+
+/** Whether a call's content shows a diff (its input is then the file's text, which the diff already says). */
+function hasDiff(call: Call): boolean {
+  return (call.content ?? []).some((c) => c.type === "diff");
+}
+
+/** What a call was asked, as readable text: its input pretty-printed. Undefined when it has none. */
+function inputText(input: unknown): string | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (
+    Array.isArray(input) ? input.length === 0 : isRecord(input) && Object.keys(input).length === 0
+  ) {
+    return undefined;
+  }
+  let text: string | undefined;
+  try {
+    text = typeof input === "string" ? input : JSON.stringify(input, null, 2);
+  } catch {
+    return undefined;
+  }
+  if (text === undefined || text.trim() === "") return undefined;
+  return text.length > INPUT_CAP ? `${text.slice(0, INPUT_CAP)}\n…` : text;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -1197,6 +1223,10 @@ export class SessionView {
     const sent = sentMessage(call);
     if (sent !== undefined) return this.messageItem(call, item, sent);
     const command = call.kind === "execute" ? commandOf(call.rawInput) : undefined;
+    if (command === undefined && !hasDiff(call)) {
+      const input = inputText(call.rawInput);
+      if (input !== undefined) item.input = input;
+    }
     if (command !== undefined) {
       item.command = command;
       // A title that only repeats the command (Claude Code's; neo's `bash: …`) gives way to it,

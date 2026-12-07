@@ -28,6 +28,7 @@ import type { ConnectorRegistry } from "./gateway/registry.ts";
 import { parseViewKey, type ViewManager, viewKey } from "./view/views.ts";
 import { BadRequestError, type FocusManager } from "./focus.ts";
 import { contextOf } from "./context.ts";
+import { changeOf, changesOf } from "./changes.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -860,6 +861,29 @@ export class Hub {
       }
       case "session.context_result":
         this.fail(client, msg.id, "bad_request", "session.context_result is daemon → client only");
+        return;
+      case "session.changes": {
+        const { session } = msg.payload;
+        if (!this.store.getSession(session)) throw new NotFoundError(`no session ${session}`);
+        const files = changesOf(this.store.read(session));
+        this.send(client, { topic: "session.changes_result", id: msg.id, payload: { files } });
+        return;
+      }
+      case "session.change": {
+        const { session, path } = msg.payload;
+        if (!this.store.getSession(session)) throw new NotFoundError(`no session ${session}`);
+        const lines = changeOf(this.store.read(session), path);
+        if (!lines) throw new NotFoundError(`${session} didn't change ${path}`);
+        this.send(client, {
+          topic: "session.change_result",
+          id: msg.id,
+          payload: { session, path, lines },
+        });
+        return;
+      }
+      case "session.changes_result":
+      case "session.change_result":
+        this.fail(client, msg.id, "bad_request", `${msg.topic} is daemon → client only`);
         return;
       case "session.search_result":
         this.fail(client, msg.id, "bad_request", "session.search_result is daemon → client only");

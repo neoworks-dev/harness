@@ -72,6 +72,10 @@ export type Envelope =
   | SessionBranchedMessage
   | SessionContextMessage
   | SessionContextResultMessage
+  | SessionChangesMessage
+  | SessionChangesResultMessage
+  | SessionChangeMessage
+  | SessionChangeResultMessage
   | SessionSearchMessage
   | SessionSearchResultMessage
   | SpendGetMessage
@@ -1020,6 +1024,69 @@ export interface SessionContextItem {
   tokens: number;
   /** The event it starts at. */
   seq: number;
+}
+
+/** Client → daemon: the files a session changed, over the whole session, from the diffs of its completed tool calls. Replied to with session.changes_result. */
+export interface SessionChangesMessage {
+  topic: "session.changes";
+  id: string;
+  payload: SessionChangesRequest;
+}
+
+export interface SessionChangesRequest {
+  session: string;
+}
+
+/** Daemon → client: reply to session.changes. */
+export interface SessionChangesResultMessage {
+  topic: "session.changes_result";
+  id: string;
+  payload: SessionChanges;
+}
+
+export interface SessionChanges {
+  /** The file changed last first. */
+  files: SessionChange[];
+}
+
+/** One file's change over a session: from the first version the session saw to the last. A file that ended as it began isn't listed. */
+export interface SessionChange {
+  path: string;
+  /** Lines added. */
+  added: number;
+  /** Lines removed. */
+  removed: number;
+  /** The session made the file. Absent when it existed. */
+  created?: boolean;
+  /** The session deleted the file. Absent when it is there. */
+  deleted?: boolean;
+}
+
+/** Client → daemon: one file a session changed, as a diff of the whole file from the session's first version of it to its last. Replied to with session.change_result, or bus.error not_found when the session didn't change that file. */
+export interface SessionChangeMessage {
+  topic: "session.change";
+  id: string;
+  payload: SessionChangeRequest;
+}
+
+export interface SessionChangeRequest {
+  session: string;
+  /** The file, as session.changes lists it. */
+  path: string;
+}
+
+/** Daemon → client: reply to session.change. */
+export interface SessionChangeResultMessage {
+  topic: "session.change_result";
+  id: string;
+  payload: SessionFileDiff;
+}
+
+export interface SessionFileDiff {
+  session: string;
+  path: string;
+  /** Every line of the file in one hunk, the session's changes marked. */
+  lines: DiffLine[];
 }
 
 /** Client → daemon: finds words in every session's conversation (what the user said, the agent's replies, tool calls' titles). Each word matches as a prefix; all must be there. Replied to with session.search_result. */
@@ -2208,6 +2275,8 @@ export interface ViewItem {
   command?: string;
   /** With command: what the agent said the command is for. Renderers may show it in the command's place once the command has run. */
   description?: string;
+  /** Tool items: what the call was asked, as readable text (the input as pretty-printed JSON), for a call whose input is not already its label or command. Capped in size. Renderers may show it over the result when the item is opened. */
+  input?: string;
   component: Component;
   /** Set on a surface (ref s-<name>, a neoui component; the session's surface_opened): it is not a chat item but drawn in this place of the client. A snapshot lists surfaces in ViewSnapshot.surfaces; a set op with it updates or adds one, a remove op with its ref closes it. */
   place?: SurfacePlace;

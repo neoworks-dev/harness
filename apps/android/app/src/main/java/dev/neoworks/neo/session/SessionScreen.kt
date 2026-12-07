@@ -246,9 +246,9 @@ fun SessionScreen(
         }
     }
     if (showChanges) {
-        val files = remember(view?.items) { changedFiles(view?.items.orEmpty()) }
         ModalBottomSheet(onDismissRequest = { showChanges = false }, containerColor = NeoTheme.colors.canvas) {
-            ChangesSheet(files, info?.let { (it.added ?: 0) to (it.removed ?: 0) })
+            // Asked of the daemon, which reads the whole chat; again as edits change the totals.
+            ChangesSheet(info?.let { (it.added ?: 0) to (it.removed ?: 0) }, viewModel::changes, viewModel::change)
         }
     }
 }

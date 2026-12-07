@@ -221,6 +221,18 @@
           "$ref": "#/$defs/SessionContextResultMessage"
         },
         {
+          "$ref": "#/$defs/SessionChangesMessage"
+        },
+        {
+          "$ref": "#/$defs/SessionChangesResultMessage"
+        },
+        {
+          "$ref": "#/$defs/SessionChangeMessage"
+        },
+        {
+          "$ref": "#/$defs/SessionChangeResultMessage"
+        },
+        {
           "$ref": "#/$defs/SessionSearchMessage"
         },
         {
@@ -2492,6 +2504,161 @@
         }
       },
       "required": ["kind", "label", "tokens", "seq"],
+      "additionalProperties": false
+    },
+    "SessionChangesMessage": {
+      "description": "Client → daemon: the files a session changed, over the whole session, from the diffs of its completed tool calls. Replied to with session.changes_result.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.changes"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionChangesRequest"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionChangesRequest": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": ["session"],
+      "additionalProperties": false
+    },
+    "SessionChangesResultMessage": {
+      "description": "Daemon → client: reply to session.changes.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.changes_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionChanges"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionChanges": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SessionChange"
+          },
+          "description": "The file changed last first."
+        }
+      },
+      "required": ["files"],
+      "additionalProperties": false
+    },
+    "SessionChange": {
+      "description": "One file's change over a session: from the first version the session saw to the last. A file that ended as it began isn't listed.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "added": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Lines added."
+        },
+        "removed": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Lines removed."
+        },
+        "created": {
+          "type": "boolean",
+          "description": "The session made the file. Absent when it existed."
+        },
+        "deleted": {
+          "type": "boolean",
+          "description": "The session deleted the file. Absent when it is there."
+        }
+      },
+      "required": ["path", "added", "removed"],
+      "additionalProperties": false
+    },
+    "SessionChangeMessage": {
+      "description": "Client → daemon: one file a session changed, as a diff of the whole file from the session's first version of it to its last. Replied to with session.change_result, or bus.error not_found when the session didn't change that file.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.change"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionChangeRequest"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionChangeRequest": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string",
+          "description": "The file, as session.changes lists it."
+        }
+      },
+      "required": ["session", "path"],
+      "additionalProperties": false
+    },
+    "SessionChangeResultMessage": {
+      "description": "Daemon → client: reply to session.change.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.change_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionFileDiff"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionFileDiff": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "lines": {
+          "type": "array",
+          "description": "Every line of the file in one hunk, the session's changes marked.",
+          "items": {
+            "$ref": "view.schema.json#/$defs/DiffLine"
+          }
+        }
+      },
+      "required": ["session", "path", "lines"],
       "additionalProperties": false
     },
     "SessionSearchMessage": {

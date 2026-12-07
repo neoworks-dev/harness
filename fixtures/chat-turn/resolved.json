@@ -79,7 +79,8 @@
         },
         { "type": "button", "label": "Copy handle", "action": "copy:asset://img-7f3", "key": "c" }
       ]
-    }
+    },
+    "input": "{\n  \"name\": \"photo-editor.crop\",\n  \"args\": {\n    \"asset\": \"/tmp/shot-1.png\",\n    \"w\": 512,\n    \"h\": 512\n  }\n}"
   },
   {
     "ref": "c-c2",

@@ -179,6 +179,18 @@ class SessionViewModel(
         return (reply as? Incoming.ContextResult)?.context
     }
 
+    /** The files the chat changed, over all of it, the latest first; null when the daemon couldn't say. */
+    suspend fun changes(): List<dev.neoworks.neo.protocol.SessionChange>? {
+        val (reply, _) = ask { Outgoing.sessionChanges(it, id) }
+        return (reply as? Incoming.ChangesResult)?.files
+    }
+
+    /** [path] as one diff from the chat's first version of it to its last, every line; null when it has none. */
+    suspend fun change(path: String): List<DiffLine>? {
+        val (reply, _) = ask { Outgoing.sessionChange(it, id, path) }
+        return (reply as? Incoming.ChangeResult)?.lines
+    }
+
     suspend fun transcribe(base64: String, format: String): String? {
         val (reply, error) = ask { Outgoing.speechTranscribe(it, base64, format) }
         error?.let(::fail)
