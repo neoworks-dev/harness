@@ -39,16 +39,16 @@ class ConnectionService : LifecycleService() {
     override fun onCreate() {
         super.onCreate()
         Notifications.createChannels(this)
-        val bus = app.bus
+        val machines = app.machines
         // Within seconds of startForegroundService; the real status follows from the flows below.
-        enterForeground(notification(bus.state.value, bus.reconnect.value, null))
+        enterForeground(notification(machines.connection.value, machines.reconnect.value, null))
         // What runs and waits, at most every few seconds: a running chat's line changes all the time.
         val overview = app.sessionStore.sessions
             .map { overviewOf(it, limit = STATUS_ROWS) }
             .distinctUntilChanged()
             .sample(STATUS_EVERY_MS)
         lifecycleScope.launch {
-            combine(bus.state, bus.reconnect, overview.onStart { emit(overviewOf(app.sessionStore.sessions.value, STATUS_ROWS)) }) { state, reconnect, o ->
+            combine(machines.connection, machines.reconnect, overview.onStart { emit(overviewOf(app.sessionStore.sessions.value, STATUS_ROWS)) }) { state, reconnect, o ->
                 Triple(state, reconnect, o)
             }.collect { (state, reconnect, o) ->
                 if (state is BusState.Disconnected || state is BusState.Failed) {
@@ -63,7 +63,7 @@ class ConnectionService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         if (intent?.action == ACTION_DISCONNECT) {
-            app.bus.disconnect()
+            app.disconnectAll()
             stopSelf()
             return START_NOT_STICKY
         }
@@ -80,7 +80,10 @@ class ConnectionService : LifecycleService() {
      * a line per chat (what it does now), and a tap opens the one that needs the user most.
      */
     private fun notification(state: BusState, reconnect: Reconnect?, overview: Overview?): Notification {
-        val host = app.pairings.load()?.let { hostOf(it.url) } ?: ""
+        // The computers it is connected to by name (all of them while connecting).
+        val list = app.machines.list.value
+        val connected = list.filter { it.bus.state.value is BusState.Connected }
+        val host = (connected.ifEmpty { list }).joinToString(", ") { it.name }
         val text = when {
             state is BusState.Connected -> getString(R.string.connection_connected, host)
             state is BusState.Failed -> getString(R.string.connection_failed, state.reason)

@@ -20,6 +20,12 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 
 data class SessionsState(
     val connection: BusState = BusState.Disconnected,
@@ -36,31 +42,38 @@ data class SessionsState(
 @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class SessionsViewModel(app: Application) : AndroidViewModel(app) {
     private val neo = app as NeoApp
-    private val bus = neo.bus
+    private val machines = neo.machines
+
+    /** Why a computer's last session.list failed: the first such computer's, else null. */
+    private val listError: Flow<String?> = machines.list.flatMapLatest { list ->
+        if (list.isEmpty()) flowOf(null) else combine(list.map { it.sync.error }) { errors -> errors.firstOrNull { it != null } }
+    }
 
     val state: StateFlow<SessionsState> = combine(
-        bus.state,
-        bus.reconnect,
+        machines.connection,
+        machines.reconnect,
         neo.sessionStore.sessions,
-        neo.sessionStore.loaded,
-        neo.sessionSync.error,
-    ) { connection, reconnect, sessions, loaded, error ->
+        machines.settled,
+        listError,
+    ) { connection, reconnect, sessions, settled, error ->
         SessionsState(
             connection = connection,
             sessions = sessions,
-            loading = !loaded && connection !is BusState.Failed && connection !is BusState.Disconnected,
+            loading = !settled,
             reconnect = reconnect,
             error = error,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, SessionsState())
 
-    /** Asks the daemon for the list again (pull to refresh); also tries to connect now if it isn't. */
+    /** Asks every computer for its list again (pull to refresh); connects now those that aren't. */
     fun refresh() {
-        viewModelScope.launch {
-            when (bus.state.value) {
-                is BusState.Connected -> neo.sessionSync.refresh()
-                is BusState.Failed -> bus.retryNow()
-                else -> bus.reconnectNow()
+        for (machine in machines.list.value) {
+            viewModelScope.launch {
+                when (machine.bus.state.value) {
+                    is BusState.Connected -> machine.sync.refresh()
+                    is BusState.Failed -> machine.bus.retryNow()
+                    else -> machine.bus.reconnectNow()
+                }
             }
         }
     }
@@ -70,13 +83,21 @@ class SessionsViewModel(app: Application) : AndroidViewModel(app) {
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query.asStateFlow()
 
-    /** The hits for [query], grouped by chat; null while there is no query (the list shows). */
+    /** The hits for [query] on every computer, grouped by chat; null while there is no query (the list shows). */
     val results: StateFlow<SearchResults?> = _query
         .debounce(SEARCH_DELAY_MS)
         .mapLatest { text ->
             if (text.isBlank()) return@mapLatest null
-            val reply = runCatching { bus.request { Outgoing.sessionSearch(it, text.trim()) } }.getOrNull()
-            val hits = (reply as? Incoming.SearchResult)?.hits
+            val answers = coroutineScope {
+                machines.list.value.map { machine ->
+                    async {
+                        val reply = runCatching { machine.bus.request { Outgoing.sessionSearch(it, text.trim()) } }.getOrNull()
+                        (reply as? Incoming.SearchResult)?.hits
+                    }
+                }.awaitAll()
+            }
+            val found = answers.filterNotNull()
+            val hits = if (found.isEmpty()) null else interleave(found)
             SearchResults(text, hits?.let { groupHits(it, neo.sessionStore.sessions.value) }, failed = hits == null)
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
@@ -84,6 +105,14 @@ class SessionsViewModel(app: Application) : AndroidViewModel(app) {
     fun search(text: String) {
         _query.value = text
     }
+}
+
+/** Lists that are each best first, as one: the first of each, then the second of each, and so on. */
+fun <T> interleave(lists: List<List<T>>): List<T> {
+    val out = ArrayList<T>(lists.sumOf { it.size })
+    val longest = lists.maxOfOrNull { it.size } ?: 0
+    for (i in 0 until longest) for (list in lists) list.getOrNull(i)?.let { out += it }
+    return out
 }
 
 /** What a search found: [groups] null when the daemon couldn't be asked. */

@@ -33,26 +33,37 @@ sealed interface SessionEvent {
     }
 }
 
-class SessionStore {
+/** The sessions as the screens read them: one computer's (SessionStore) or every one's (Machines). */
+interface SessionsView {
+    /** Newest activity first. Subagent sessions (parent set) included. */
+    val sessions: StateFlow<List<SessionInfo>>
+    /** Whether the full lists have arrived. */
+    val loaded: StateFlow<Boolean>
+    /** Changes after the first full list (see SessionStore.events). */
+    val events: SharedFlow<SessionEvent>
+    fun get(id: String): SessionInfo?
+}
+
+class SessionStore : SessionsView {
     private val byId = LinkedHashMap<String, SessionInfo>()
 
     private val _sessions = MutableStateFlow<List<SessionInfo>>(emptyList())
     /** Newest activity first. Subagent sessions (parent set) included. */
-    val sessions: StateFlow<List<SessionInfo>> = _sessions.asStateFlow()
+    override val sessions: StateFlow<List<SessionInfo>> = _sessions.asStateFlow()
 
     private val _loaded = MutableStateFlow(false)
     /** Whether a full list has arrived since the app (or the last [clear]) started. */
-    val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
+    override val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
 
     private val _events = MutableSharedFlow<SessionEvent>(extraBufferCapacity = 256)
     /**
      * Changes after the first full list: each session.changed, and for a later full list (after a
      * reconnect) whatever differs from what was held, so things that happened while away show up.
      */
-    val events: SharedFlow<SessionEvent> = _events.asSharedFlow()
+    override val events: SharedFlow<SessionEvent> = _events.asSharedFlow()
 
     @Synchronized
-    fun get(id: String): SessionInfo? = byId[id]
+    override fun get(id: String): SessionInfo? = byId[id]
 
     /** A full list (session.list): replaces everything. */
     fun replaceAll(list: List<SessionInfo>) {

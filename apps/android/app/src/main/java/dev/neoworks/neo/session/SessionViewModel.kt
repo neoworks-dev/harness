@@ -29,7 +29,7 @@ import dev.neoworks.neo.protocol.Subagent
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import dev.neoworks.neo.sessions.SessionEvent
-import dev.neoworks.neo.sessions.SessionStore
+import dev.neoworks.neo.sessions.SessionsView
 import dev.neoworks.neo.view.SessionView
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
@@ -85,7 +85,7 @@ data class SubagentRun(
 class SessionViewModel(
     private val bus: BusClient,
     private val id: String,
-    private val store: SessionStore? = null,
+    private val store: SessionsView? = null,
     /** Shared with every other holder of a view of this session (ViewLeases). */
     private val leases: ViewLeases? = null,
     /** Follow the event log for the harnesses' slash commands and the subagents (the open chat). */
@@ -340,7 +340,9 @@ class SessionViewModel(
 
         fun factory(app: NeoApp, id: String, withCommands: Boolean = false, agent: String? = null): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { SessionViewModel(app.bus, id, app.sessionStore, app.viewLeases, withCommands, agent, app.notifier::prompted) }
+                // The computer the session is on (or, before any list says, the only one there may be).
+                val bus = (app.machines.of(id) ?: app.machines.any)?.bus ?: BusClient()
+                initializer { SessionViewModel(bus, id, app.sessionStore, app.viewLeases, withCommands, agent, app.notifier::prompted) }
             }
 
         /**

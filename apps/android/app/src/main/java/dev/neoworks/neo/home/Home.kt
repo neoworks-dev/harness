@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,6 +45,12 @@ import dev.neoworks.neo.spend.SpendScreen
 import dev.neoworks.neo.spend.SpendViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import dev.neoworks.neo.machines.ComputersSheet
+import dev.neoworks.neo.machines.LocalComputerOf
+import androidx.compose.runtime.CompositionLocalProvider
+import dev.neoworks.ui.NeoTheme
 
 private const val OVERVIEW = "overview"
 
@@ -57,9 +64,11 @@ private fun pageOut(forward: Boolean): ExitTransition =
     fadeOut(tween(160)) +
         slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { width -> (if (forward) -width else width) / 8 }
 
-/** A repository's GitHub page (by the folder of a chat), or with a kind and number one issue or pull request of it. */
-private fun githubRoute(cwd: String, kind: Kind? = null, number: Long? = null): String =
-    if (kind == null || number == null) "github/${Uri.encode(cwd)}" else "github/${Uri.encode(cwd)}/${kind.wire}/$number"
+/** A repository's GitHub page (by a chat's computer and folder), or with a kind and number one issue or pull request of it. */
+private fun githubRoute(machine: String, cwd: String, kind: Kind? = null, number: Long? = null): String {
+    val base = "github/${Uri.encode(machine)}/${Uri.encode(cwd)}"
+    return if (kind == null || number == null) base else "$base/${kind.wire}/$number"
+}
 
 private fun NavHostController.show(route: String) {
     navigate(route) {
@@ -70,8 +79,9 @@ private fun NavHostController.show(route: String) {
 
 /**
  * [open]: a chat to show now (from a notification), handled once, then [onOpened]. [onPair]
- * leaves for the pairing screen.
+ * leaves for the pairing screen, to add a computer.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     app: NeoApp,
@@ -90,7 +100,7 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val sessions by app.sessionStore.sessions.collectAsStateWithLifecycle()
     val loaded by app.sessionStore.loaded.collectAsStateWithLifecycle()
-    val connection by app.bus.state.collectAsStateWithLifecycle()
+    val connection by app.machines.connection.collectAsStateWithLifecycle()
     val pinned by app.places.pinned.collectAsStateWithLifecycle()
     val project by app.places.project.collectAsStateWithLifecycle()
     // A minute's tick, so a chat that ended a while ago leaves Active without a session changing.
@@ -106,20 +116,30 @@ fun HomeScreen(
     val current = entry?.arguments?.getString("id")
     // The repository the drawer's GitHub row opens: the picked project's, else the open chat's.
     val githubCwd = project ?: current?.let { id -> sessions.firstOrNull { it.id == id }?.cwd }
+    // The computer a folder is on: the open chat's when it works there, else that of the newest
+    // chat in it, else any.
+    fun machineFor(cwd: String): String? {
+        val here = current?.let { app.machines.of(it) }?.takeIf { it.store.get(current)?.cwd == cwd }
+        val newest = sessions.firstOrNull { it.cwd.trimEnd('/') == cwd.trimEnd('/') }?.let { app.machines.of(it.id) }
+        return (here ?: newest ?: app.machines.any)?.id
+    }
 
     fun closeDrawer() = scope.launch { drawer.close() }
     val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
     // Sent from GitHub's page: into the input of the chat it was opened over, else of a new chat
     // in the repository's folder.
     var sent by remember { mutableStateOf<Shared?>(null) }
-    val sendToChat: (String, String) -> Unit = { cwd, text ->
+    var showComputers by remember { mutableStateOf(false) }
+    // (The drawer's actions are made once: they ask the latest.)
+    val latestMachineFor = rememberUpdatedState<(String) -> String?> { cwd -> machineFor(cwd) }
+    val sendToChat: (String, String, String) -> Unit = { machine, cwd, text ->
         val chat = runCatching { nav.getBackStackEntry("chat/{id}") }.getOrNull()
         val id = chat?.arguments?.getString("id")
         if (chat != null && id != null) {
             app.drafts.put(id, Shared(text))
             nav.popBackStack(chat.destination.id, inclusive = false)
         } else {
-            sent = Shared(text, cwd = cwd)
+            sent = Shared(text, cwd = cwd, machine = machine)
             nav.show("new")
         }
     }
@@ -146,8 +166,8 @@ fun HomeScreen(
     LaunchedEffect(github) {
         val item = github ?: return@LaunchedEffect
         // Over its list, so back goes to the repository's issues and pull requests.
-        nav.show(githubRoute(item.cwd))
-        nav.navigate(githubRoute(item.cwd, item.kind, item.number))
+        nav.show(githubRoute(item.machine, item.cwd))
+        nav.navigate(githubRoute(item.machine, item.cwd, item.kind, item.number))
         onGithubOpened()
     }
     // Pins and the last chat of sessions the daemon deleted go.
@@ -171,22 +191,28 @@ fun HomeScreen(
                 closeDrawer()
             }
             override fun openGithub(cwd: String) {
-                nav.show(githubRoute(cwd))
+                latestMachineFor.value(cwd)?.let { nav.show(githubRoute(it, cwd)) }
                 closeDrawer()
             }
             override fun openSpend() {
                 nav.show("spend")
                 closeDrawer()
             }
-            override fun pair() {
+            override fun computers() {
                 closeDrawer()
-                onPair()
+                showComputers = true
             }
             override fun pickProject(cwd: String?) = app.places.pickProject(cwd)
             override fun togglePin(id: String) = app.places.togglePin(id)
         }
     }
 
+    // With several computers, a chat's row says which it is on.
+    val machineList by app.machines.list.collectAsStateWithLifecycle()
+    val computerOf: (String) -> String? = remember(machineList) {
+        { id -> if (machineList.size > 1) app.machines.of(id)?.name else null }
+    }
+    CompositionLocalProvider(LocalComputerOf provides computerOf) {
     SwipeDrawer(
         state = drawer,
         drawerContent = { Drawer(lists, connection, project, pinned, current, githubCwd, actions) },
@@ -209,7 +235,7 @@ fun HomeScreen(
                     viewModel = viewModel(key = id, factory = SessionViewModel.factory(app, id, withCommands = true)),
                     onMenu = openDrawer,
                     // On top of its chat: back returns to it.
-                    onOpenGithub = { cwd -> nav.navigate(githubRoute(cwd)) },
+                    onOpenGithub = { cwd -> app.machines.of(id)?.let { nav.navigate(githubRoute(it.id, cwd)) } },
                     onOpenChat = openChat,
                     onOpenAgent = { run ->
                         val child = run.subagent.child
@@ -236,23 +262,28 @@ fun HomeScreen(
                     onBack = { nav.popBackStack() },
                 )
             }
-            composable("github/{cwd}") { backStackEntry ->
+            composable("github/{machine}/{cwd}") { backStackEntry ->
+                val machine = backStackEntry.arguments?.getString("machine")?.let { app.machines.byId(it) } ?: return@composable
                 val cwd = backStackEntry.arguments?.getString("cwd") ?: return@composable
                 GithubScreen(
-                    viewModel = viewModel(key = "gh:$cwd", factory = GithubListViewModel.factory(app, cwd)),
+                    viewModel = viewModel(key = "gh:${machine.id}:$cwd", factory = GithubListViewModel.factory(machine, cwd)),
                     onBack = { nav.popBackStack() },
-                    onOpen = { kind, number -> nav.navigate(githubRoute(cwd, kind, number)) },
-                    onSend = { text -> sendToChat(cwd, text) },
+                    onOpen = { kind, number -> nav.navigate(githubRoute(machine.id, cwd, kind, number)) },
+                    onSend = { text -> sendToChat(machine.id, cwd, text) },
                 )
             }
-            composable("github/{cwd}/{kind}/{number}") { backStackEntry ->
+            composable("github/{machine}/{cwd}/{kind}/{number}") { backStackEntry ->
+                val machine = backStackEntry.arguments?.getString("machine")?.let { app.machines.byId(it) } ?: return@composable
                 val cwd = backStackEntry.arguments?.getString("cwd") ?: return@composable
                 val kind = if (backStackEntry.arguments?.getString("kind") == "pr") Kind.Pr else Kind.Issue
                 val number = backStackEntry.arguments?.getString("number")?.toLongOrNull() ?: return@composable
                 GithubItemScreen(
-                    viewModel = viewModel(key = "gh:$cwd:${kind.wire}:$number", factory = GithubItemViewModel.factory(app, cwd, kind, number)),
+                    viewModel = viewModel(
+                        key = "gh:${machine.id}:$cwd:${kind.wire}:$number",
+                        factory = GithubItemViewModel.factory(machine, cwd, kind, number),
+                    ),
                     onBack = { nav.popBackStack() },
-                    onSend = { text -> sendToChat(cwd, text) },
+                    onSend = { text -> sendToChat(machine.id, cwd, text) },
                 )
             }
             composable("inbox") { InboxScreen(onMenu = openDrawer, onOpen = openChat) }
@@ -267,6 +298,16 @@ fun HomeScreen(
                     },
                 )
             }
+        }
+    }
+    }
+
+    if (showComputers) {
+        ModalBottomSheet(onDismissRequest = { showComputers = false }, containerColor = NeoTheme.colors.canvas) {
+            ComputersSheet(app.machines, onAdd = {
+                showComputers = false
+                onPair()
+            })
         }
     }
 }

@@ -54,13 +54,16 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** What the page shows: [spend] once the daemon answered, [error] when it couldn't. */
 data class SpendState(val spend: Spend? = null, val loading: Boolean = true, val error: String? = null)
 
 class SpendViewModel(app: Application) : AndroidViewModel(app) {
-    private val bus = (app as NeoApp).bus
+    private val machines = (app as NeoApp).machines
     private val _state = MutableStateFlow(SpendState())
     val state: StateFlow<SpendState> = _state.asStateFlow()
 
@@ -68,17 +71,25 @@ class SpendViewModel(app: Application) : AndroidViewModel(app) {
         load()
     }
 
-    /** Asks the daemon again; what was shown stays until the answer comes. */
+    /**
+     * Asks every computer again and adds up what they spent; one that doesn't answer is left out.
+     * What was shown stays until the answers come.
+     */
     fun load() {
         _state.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            val reply = runCatching { bus.request { Outgoing.spendGet(it, SPEND_DAYS, utcOffsetMinutes()) } }
-            val spend = (reply.getOrNull() as? Incoming.SpendResult)?.spend
+            val replies = coroutineScope {
+                machines.list.value.map { machine ->
+                    async { runCatching { machine.bus.request { Outgoing.spendGet(it, SPEND_DAYS, utcOffsetMinutes()) } } }
+                }.awaitAll()
+            }
+            val answers = replies.mapNotNull { (it.getOrNull() as? Incoming.SpendResult)?.spend }
             _state.update {
-                if (spend != null) {
-                    SpendState(spend, loading = false)
+                if (answers.isNotEmpty()) {
+                    SpendState(mergeSpend(answers), loading = false)
                 } else {
-                    it.copy(loading = false, error = reply.exceptionOrNull()?.message ?: "the daemon didn't answer")
+                    val why = replies.firstNotNullOfOrNull { r -> r.exceptionOrNull()?.message }
+                    it.copy(loading = false, error = why ?: "no computer answered")
                 }
             }
         }

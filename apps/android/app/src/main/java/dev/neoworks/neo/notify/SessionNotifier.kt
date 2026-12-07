@@ -6,12 +6,12 @@ package dev.neoworks.neo.notify
 
 import android.content.Context
 import dev.neoworks.neo.R
-import dev.neoworks.neo.bus.BusClient
 import dev.neoworks.neo.bus.BusException
 import dev.neoworks.neo.bus.ViewLeases
 import dev.neoworks.neo.protocol.Outgoing
 import dev.neoworks.neo.sessions.SessionEvent
-import dev.neoworks.neo.sessions.SessionStore
+import dev.neoworks.neo.sessions.SessionsView
+import dev.neoworks.neo.machines.Machines
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,8 +25,7 @@ import kotlinx.serialization.json.JsonElement
 
 class SessionNotifier(
     private val context: Context,
-    private val store: SessionStore,
-    private val bus: BusClient,
+    private val machines: Machines,
     leases: ViewLeases,
     scope: CoroutineScope,
 ) {
@@ -38,7 +37,11 @@ class SessionNotifier(
     /** Questions answered from a notification, until their card in the view says so too. */
     private val answered = HashMap<String, MutableSet<String>>()
 
-    private val views = SessionViews(bus, leases, scope)
+    private val views = SessionViews(machines, leases, scope)
+    private val store: SessionsView get() = machines
+
+    /** The connection of the computer [session] is on. */
+    private fun busOf(session: String) = machines.of(session)?.bus ?: error("no computer has $session")
 
     /** The chats whose running turn the user started from the phone. */
     private val prompts = MutableStateFlow<Prompts>(emptyMap())
@@ -179,7 +182,7 @@ class SessionNotifier(
     /** The live notification's Stop: ends the running turn. Nothing to report on failure; the chat tells. */
     suspend fun stop(session: String) {
         try {
-            bus.request(ActionReceiver.REQUEST_TIMEOUT_MS) { Outgoing.sessionCancel(it, session) }
+            busOf(session).request(ActionReceiver.REQUEST_TIMEOUT_MS) { Outgoing.sessionCancel(it, session) }
         } catch (e: CancellationException) {
             if (e !is TimeoutCancellationException) throw e
         } catch (_: Exception) {
@@ -234,7 +237,7 @@ class SessionNotifier(
     /** The button of a question was pressed: sends the answer; a failure shows on the notification. */
     suspend fun answer(session: String, ref: String, action: String, args: JsonElement?) {
         try {
-            bus.request(ActionReceiver.REQUEST_TIMEOUT_MS) { Outgoing.uiAction(it, session, ref, action, args) }
+            busOf(session).request(ActionReceiver.REQUEST_TIMEOUT_MS) { Outgoing.uiAction(it, session, ref, action, args) }
         } catch (e: CancellationException) {
             if (e is TimeoutCancellationException) failed(session, e) else throw e
             return
@@ -259,7 +262,7 @@ class SessionNotifier(
             return
         }
         try {
-            bus.request(ActionReceiver.REQUEST_TIMEOUT_MS) { Outgoing.sessionInput(it, session, text.trim()) }
+            busOf(session).request(ActionReceiver.REQUEST_TIMEOUT_MS) { Outgoing.sessionInput(it, session, text.trim()) }
         } catch (e: CancellationException) {
             if (e is TimeoutCancellationException) failed(session, e) else throw e
             return

@@ -17,6 +17,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import dev.neoworks.neo.EXTRA_GITHUB_CWD
+import dev.neoworks.neo.EXTRA_GITHUB_MACHINE
 import dev.neoworks.neo.EXTRA_GITHUB_KIND
 import dev.neoworks.neo.EXTRA_GITHUB_NUMBER
 import dev.neoworks.neo.EXTRA_SESSION
@@ -71,11 +72,12 @@ object Notifications {
     }
 
     /** What changed on GitHub that needs the user; a tap opens the issue or pull request in the app. */
-    fun github(context: Context, cwd: String, repo: String, alert: GithubAlert) {
+    fun github(context: Context, machine: String, cwd: String, repo: String, alert: GithubAlert) {
         if (!canPost(context)) return
         val key = "$repo#${alert.number}"
         val intent = Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra(EXTRA_GITHUB_MACHINE, machine)
             .putExtra(EXTRA_GITHUB_CWD, cwd)
             .putExtra(EXTRA_GITHUB_KIND, if (alert.pr) "pr" else "issue")
             .putExtra(EXTRA_GITHUB_NUMBER, alert.number)

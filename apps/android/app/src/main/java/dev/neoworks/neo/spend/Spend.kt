@@ -5,6 +5,8 @@ package dev.neoworks.neo.spend
 
 import dev.neoworks.neo.protocol.Spend
 import dev.neoworks.neo.protocol.SpendDay
+import dev.neoworks.neo.protocol.SpendHarness
+import dev.neoworks.neo.protocol.SpendProject
 import dev.neoworks.neo.protocol.UiNode
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -36,6 +38,24 @@ fun dayLabel(day: String): String {
 /** Where the phone's days begin: its offset from UTC in minutes, east positive. */
 fun utcOffsetMinutes(now: Long = System.currentTimeMillis(), zone: TimeZone = TimeZone.getDefault()): Int =
     zone.getOffset(now) / 60_000
+
+/**
+ * Several computers' answers as one: the days added up (every day of any, oldest first), the
+ * projects and harnesses summed by name, biggest first. Two computers' same folder is one project.
+ */
+fun mergeSpend(answers: List<Spend>): Spend {
+    if (answers.size == 1) return answers[0]
+    val days = answers.flatMap { it.days }.groupBy { it.day }
+        .map { (day, list) -> SpendDay(day, list.sumOf { it.cost }) }
+        .sortedBy { it.day }
+    val projects = answers.flatMap { it.projects }.groupBy { it.cwd }
+        .map { (cwd, list) -> SpendProject(cwd, list.sumOf { it.cost }, list.sumOf { it.sessions }) }
+        .sortedByDescending { it.cost }
+    val harnesses = answers.flatMap { it.harnesses }.groupBy { it.harness }
+        .map { (harness, list) -> SpendHarness(harness, list.sumOf { it.cost }) }
+        .sortedByDescending { it.cost }
+    return Spend(answers.sumOf { it.total }, days, projects, harnesses)
+}
 
 /** The numbers over the chart. */
 data class Overview(val total: Double, val today: Double, val week: Double, val perDay: Double)

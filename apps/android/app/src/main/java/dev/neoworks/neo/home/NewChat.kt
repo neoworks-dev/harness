@@ -56,6 +56,10 @@ import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.Folder
 import com.adamglin.phosphoricons.regular.List
+import com.adamglin.phosphoricons.regular.Desktop
+import dev.neoworks.neo.bus.BusState
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.protocol.HarnessInfo
 import dev.neoworks.neo.protocol.Incoming
@@ -72,7 +76,7 @@ import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoTypography
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NewChatScreen(
     onMenu: () -> Unit,
@@ -88,14 +92,22 @@ fun NewChatScreen(
     val projects = remember(sessions) { sidebar(sessions, emptySet(), null).projects }
     var cwd by rememberSaveable { mutableStateOf(share?.cwd ?: picked ?: projects.firstOrNull()?.cwd ?: "") }
     var harness by rememberSaveable { mutableStateOf<String?>(null) }
+    // The computer the chat is made on: the share's, else the one the project is on, else any.
+    val machines by app.machines.list.collectAsStateWithLifecycle()
+    fun machineOfCwd(c: String): String? =
+        sessions.firstOrNull { it.cwd.trimEnd('/') == c.trim().trimEnd('/') }?.let { app.machines.of(it.id)?.id }
+    var machineId by rememberSaveable { mutableStateOf(share?.machine ?: machineOfCwd(cwd) ?: app.machines.any?.id) }
+    val machine = machines.firstOrNull { it.id == machineId } ?: machines.firstOrNull()
     var harnesses by remember { mutableStateOf<List<HarnessInfo>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var sheet by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        val reply = runCatching { app.bus.request { Outgoing.harnessesList(it) } }.getOrNull()
+    // What the computer can run chats on (picking another computer asks it).
+    LaunchedEffect(machine?.id) {
+        val bus = machine?.bus ?: return@LaunchedEffect
+        val reply = runCatching { bus.request { Outgoing.harnessesList(it) } }.getOrNull()
         harnesses = (reply as? Incoming.Harnesses)?.harnesses.orEmpty().filter { it.installed }
     }
     // The sessions come after the screen: the first project once there is one.
@@ -113,14 +125,18 @@ fun NewChatScreen(
         error = null
         scope.launch {
             runCatching {
-                val created = app.bus.request { Outgoing.sessionCreate(it, cwd.trim()) } as Incoming.SessionCreated
+                val on = machine ?: error("no computer is paired")
+                val bus = on.bus
+                val created = bus.request { Outgoing.sessionCreate(it, cwd.trim()) } as Incoming.SessionCreated
                 val id = created.session.id
+                // Its screen opens before the computer's list has it.
+                app.machines.place(id, on.id)
                 val agent = harness
                 if (agent != null && agent != created.session.harness) {
-                    app.bus.request { Outgoing.sessionInput(it, id, "/harness $agent") }
+                    bus.request { Outgoing.sessionInput(it, id, "/harness $agent") }
                 }
                 app.notifier.prompted(id)
-                app.bus.request { Outgoing.sessionInput(it, id, text, images = images) }
+                bus.request { Outgoing.sessionInput(it, id, text, images = images) }
                 id
             }.onSuccess(onCreated).onFailure {
                 error = it.message ?: "the desktop didn't start the chat"
@@ -155,8 +171,10 @@ fun NewChatScreen(
                     "What should we work on?",
                     style = NeoTypography.Title.copy(fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Wraps when the computer, project and agent don't fit on one line.
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill(PhosphorIcons.Regular.Folder, if (ready) projectName(cwd.trim()) else "Pick a project") { sheet = "project" }
+                    if (machines.size > 1) Pill(PhosphorIcons.Regular.Desktop, machine?.name ?: "Computer") { sheet = "computer" }
                     if (harnesses.isNotEmpty()) Pill(null, agentTitle, harness) { sheet = "agent" }
                 }
                 error?.let { Text(it, style = NeoTypography.Caption.copy(textAlign = TextAlign.Center), color = colors.danger) }
@@ -164,12 +182,14 @@ fun NewChatScreen(
         }
         Composer(
             session = "new",
+            machine = machine?.id,
             running = false,
             waiting = emptyList(),
             onSend = { text, _, images -> start(text, images) },
             onStop = {},
             transcribe = { audio, format ->
-                (runCatching { app.bus.request { Outgoing.speechTranscribe(it, audio, format) } }.getOrNull() as? Incoming.SpeechText)?.text
+                val bus = machine?.bus
+                (runCatching { bus?.request { Outgoing.speechTranscribe(it, audio, format) } }.getOrNull() as? Incoming.SpeechText)?.text
             },
             incoming = share,
             onIncomingTaken = onShareTaken,
@@ -181,12 +201,28 @@ fun NewChatScreen(
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 SheetTitle("Project")
                 projects.forEach { p ->
-                    Choice(p.name, p.cwd, cwd.trim().trimEnd('/') == p.cwd) {
+                    val on = machineOfCwd(p.cwd)
+                    val where = if (machines.size > 1) listOfNotNull(machines.firstOrNull { it.id == on }?.name, p.cwd).joinToString(" · ") else p.cwd
+                    Choice(p.name, where, cwd.trim().trimEnd('/') == p.cwd) {
+                        on?.let { machineId = it }
                         cwd = p.cwd
                         sheet = null
                     }
                 }
                 PathField(cwd, { cwd = it }) { if (ready) sheet = null }
+            }
+        }
+        "computer" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = colors.canvas) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+                SheetTitle("Computer")
+                machines.forEach { m ->
+                    val state by m.bus.state.collectAsStateWithLifecycle()
+                    Choice(m.name, if (state is BusState.Connected) "Connected" else "Not connected", m.id == machine?.id) {
+                        machineId = m.id
+                        harness = null
+                        sheet = null
+                    }
+                }
             }
         }
         "agent" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = colors.canvas) {

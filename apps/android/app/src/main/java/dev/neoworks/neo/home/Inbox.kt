@@ -88,7 +88,7 @@ fun InboxScreen(onMenu: () -> Unit, onOpen: (String) -> Unit) {
 private fun Questions(app: NeoApp, id: String, title: String, project: String, onOpen: (String) -> Unit) {
     val viewModel: SessionViewModel = viewModel(key = "inbox:$id", factory = SessionViewModel.factory(app, id))
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val imageUrl: suspend (String) -> String? = remember(app) { { src -> app.assets.imageUrl(src) } }
+    val imageUrl: suspend (String) -> String? = remember(app, id) { { src -> app.assetsOf(id)?.imageUrl(src) } }
     val colors = NeoTheme.colors
     val asks = remember(state.view?.items) {
         state.view?.items.orEmpty().filter { it.kind == "tool" && it.component.asksUser() }

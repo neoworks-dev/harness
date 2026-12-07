@@ -8,7 +8,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import dev.neoworks.neo.NeoApp
+import dev.neoworks.neo.machines.Machine
 import dev.neoworks.neo.protocol.DiffLine
 import dev.neoworks.neo.ui.render.expandToFile
 import kotlinx.coroutines.Dispatchers
@@ -115,8 +115,8 @@ class GithubListViewModel(
     }
 
     companion object {
-        fun factory(app: NeoApp, cwd: String): ViewModelProvider.Factory =
-            viewModelFactory { initializer { GithubListViewModel(app.github, cwd, app.githubPrefetch) } }
+        fun factory(machine: Machine, cwd: String): ViewModelProvider.Factory =
+            viewModelFactory { initializer { GithubListViewModel(machine.github, cwd, machine.prefetch) } }
     }
 }
 
@@ -333,7 +333,7 @@ class GithubItemViewModel(
     fun noticeShown() = _state.update { it.copy(notice = null) }
 
     companion object {
-        fun factory(app: NeoApp, cwd: String, kind: Kind, number: Long): ViewModelProvider.Factory =
-            viewModelFactory { initializer { GithubItemViewModel(app.github, cwd, kind, number) } }
+        fun factory(machine: Machine, cwd: String, kind: Kind, number: Long): ViewModelProvider.Factory =
+            viewModelFactory { initializer { GithubItemViewModel(machine.github, cwd, kind, number) } }
     }
 }

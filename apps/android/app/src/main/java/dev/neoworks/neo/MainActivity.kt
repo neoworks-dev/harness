@@ -31,6 +31,8 @@ const val EXTRA_SESSION = "dev.neoworks.neo.SESSION"
 
 /** A GitHub notification opens its issue or pull request: the folder, `issue` or `pr`, and the number. */
 const val EXTRA_GITHUB_CWD = "dev.neoworks.neo.GITHUB_CWD"
+/** The computer the folder is on (its address). */
+const val EXTRA_GITHUB_MACHINE = "dev.neoworks.neo.GITHUB_MACHINE"
 const val EXTRA_GITHUB_KIND = "dev.neoworks.neo.GITHUB_KIND"
 const val EXTRA_GITHUB_NUMBER = "dev.neoworks.neo.GITHUB_NUMBER"
 
@@ -49,7 +51,7 @@ internal sealed interface NavCommand {
 }
 
 /** An issue or pull request to open in the GitHub view. */
-data class GithubItem(val cwd: String, val kind: Kind, val number: Long)
+data class GithubItem(val machine: String, val cwd: String, val kind: Kind, val number: Long)
 
 class MainActivity : ComponentActivity() {
     private var command by mutableStateOf<NavCommand?>(null)
@@ -86,10 +88,11 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(EXTRA_SESSION)?.let { command = NavCommand.Session(it) }
         sharedOf(intent)?.let { command = NavCommand.Share(it) }
         val cwd = intent.getStringExtra(EXTRA_GITHUB_CWD)
+        val machine = intent.getStringExtra(EXTRA_GITHUB_MACHINE)
         val number = intent.getLongExtra(EXTRA_GITHUB_NUMBER, 0)
-        if (cwd != null && number > 0) {
+        if (cwd != null && machine != null && number > 0) {
             val kind = if (intent.getStringExtra(EXTRA_GITHUB_KIND) == "pr") Kind.Pr else Kind.Issue
-            command = NavCommand.Github(GithubItem(cwd, kind, number))
+            command = NavCommand.Github(GithubItem(machine, cwd, kind, number))
         }
     }
 }
@@ -103,7 +106,7 @@ private fun NavHostController.goHome() {
 @Composable
 private fun NeoNavigation(app: NeoApp, command: NavCommand?, onHandled: () -> Unit) {
     val nav = rememberNavController()
-    val start = remember { if (app.pairings.load() == null) "pairing" else "home" }
+    val start = remember { if (app.pairings.all().isEmpty()) "pairing" else "home" }
     var open by remember { mutableStateOf<String?>(null) }
     var share by remember { mutableStateOf<Shared?>(null) }
     var github by remember { mutableStateOf<GithubItem?>(null) }
@@ -111,15 +114,15 @@ private fun NeoNavigation(app: NeoApp, command: NavCommand?, onHandled: () -> Un
     LaunchedEffect(command) {
         when (command) {
             is NavCommand.Home -> nav.goHome()
-            is NavCommand.Session -> if (app.pairings.load() != null) {
+            is NavCommand.Session -> if (app.pairings.all().isNotEmpty()) {
                 nav.goHome()
                 open = command.id
             }
-            is NavCommand.Share -> if (app.pairings.load() != null) {
+            is NavCommand.Share -> if (app.pairings.all().isNotEmpty()) {
                 nav.goHome()
                 share = command.shared
             }
-            is NavCommand.Github -> if (app.pairings.load() != null) {
+            is NavCommand.Github -> if (app.pairings.all().isNotEmpty()) {
                 nav.goHome()
                 github = command.item
             }

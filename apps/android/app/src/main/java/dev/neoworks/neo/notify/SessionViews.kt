@@ -1,12 +1,13 @@
 // The views of the few sessions the notifications need to read: the question a session asks, what
 // it is doing now. Followed through the same lease and subscription the chat screen uses, so the
 // daemon's one-subscription-per-session rule holds: a session is only unsubscribed when nobody
-// (chat, inbox, this) follows it any more.
+// (chat, inbox, this) follows it any more. Each session is followed on the computer it is on.
 package dev.neoworks.neo.notify
 
-import dev.neoworks.neo.bus.BusClient
 import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.bus.ViewLeases
+import dev.neoworks.neo.machines.Machine
+import dev.neoworks.neo.machines.Machines
 import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.Outgoing
 import dev.neoworks.neo.view.SessionView
@@ -21,12 +22,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class SessionViews(
-    private val bus: BusClient,
+    private val machines: Machines,
     private val leases: ViewLeases,
     private val scope: CoroutineScope,
 ) {
     private val _views = MutableStateFlow<Map<String, SessionView>>(emptyMap())
-    /** The view of every followed session that has had its snapshot on this connection. */
+    /** The view of every followed session that has had its snapshot on its computer's connection. */
     val views: StateFlow<Map<String, SessionView>> = _views.asStateFlow()
 
     private val lock = Any()
@@ -34,31 +35,42 @@ class SessionViews(
 
     init {
         scope.launch {
-            bus.incoming.collect { frame ->
-                when (frame) {
-                    is Incoming.Snapshot -> {
-                        val snapshot = frame.snapshot
-                        if (snapshot.agent == null && snapshot.session in followedNow()) {
-                            _views.update { it + (snapshot.session to SessionView.of(snapshot)) }
-                        }
-                    }
-                    is Incoming.Patch -> {
-                        val held = _views.value[frame.patch.session]
-                        if (held != null) {
-                            val next = held.apply(frame.patch)
-                            if (next !== held) _views.update { it + (frame.patch.session to next) }
-                        }
-                    }
-                    else -> Unit
+            machines.list.collectLatest { list ->
+                for (machine in list) {
+                    launch { frames(machine) }
+                    launch { connections(machine) }
                 }
             }
         }
-        scope.launch {
-            bus.state.collectLatest { state ->
-                // A new connection has no subscriptions, and what was held predates it.
-                _views.value = emptyMap()
-                if (state is BusState.Connected) followedNow().forEach { subscribe(it) }
+    }
+
+    private suspend fun frames(machine: Machine) {
+        machine.bus.incoming.collect { frame ->
+            when (frame) {
+                is Incoming.Snapshot -> {
+                    val snapshot = frame.snapshot
+                    if (snapshot.agent == null && snapshot.session in followedNow()) {
+                        _views.update { it + (snapshot.session to SessionView.of(snapshot)) }
+                    }
+                }
+                is Incoming.Patch -> {
+                    val held = _views.value[frame.patch.session]
+                    if (held != null) {
+                        val next = held.apply(frame.patch)
+                        if (next !== held) _views.update { it + (frame.patch.session to next) }
+                    }
+                }
+                else -> Unit
             }
+        }
+    }
+
+    private suspend fun connections(machine: Machine) {
+        machine.bus.state.collectLatest { state ->
+            // A new connection has no subscriptions, and what was held of its sessions predates it.
+            val mine = followedNow().filter { machine.store.get(it) != null }
+            _views.update { it - mine.toSet() }
+            if (state is BusState.Connected) mine.forEach { subscribe(it) }
         }
     }
 
@@ -75,19 +87,21 @@ class SessionViews(
             followed.removeAll(dropped.toSet())
         }
         for (id in dropped) {
-            if (leases.release(id)) bus.send(Outgoing.viewUnsubscribe(bus.nextId(), id))
+            val bus = machines.of(id)?.bus
+            if (leases.release(id) && bus != null) bus.send(Outgoing.viewUnsubscribe(bus.nextId(), id))
         }
         if (dropped.isNotEmpty()) _views.update { held -> held - dropped.toSet() }
         for (id in added) {
             leases.take(id)
-            if (bus.state.value is BusState.Connected) subscribe(id)
+            subscribe(id)
         }
     }
 
     private fun subscribe(id: String) {
         scope.launch {
             repeat(TRIES) { attempt ->
-                if (id !in followedNow() || bus.state.value !is BusState.Connected) return@launch
+                val bus = machines.of(id)?.bus
+                if (id !in followedNow() || bus == null || bus.state.value !is BusState.Connected) return@launch
                 val failed = try {
                     // The chat's own tail: a second subscribe resends the snapshot to every follower.
                     bus.request { Outgoing.viewSubscribe(it, id, tail = TAIL) }

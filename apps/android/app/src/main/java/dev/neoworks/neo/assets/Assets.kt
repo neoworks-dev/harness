@@ -7,7 +7,7 @@ package dev.neoworks.neo.assets
 
 import android.util.Base64
 import dev.neoworks.neo.bus.BusClient
-import dev.neoworks.neo.pairing.PairingStore
+import dev.neoworks.neo.pairing.Pairing
 import dev.neoworks.neo.protocol.Asset
 import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.Outgoing
@@ -32,13 +32,12 @@ sealed interface ImageSource {
     }
 }
 
-class Assets(private val bus: BusClient, private val pairings: PairingStore) {
+class Assets(private val bus: BusClient, private val pairing: Pairing) {
     /** Desktop path → its handle; a path keeps its handle while the app runs. */
     private val handles = ConcurrentHashMap<String, String>()
 
     /** A URL the phone can load for an image's src, or null when it can't be had. */
     suspend fun imageUrl(src: String): String? {
-        val pairing = pairings.load() ?: return null
         return when (val source = ImageSource.of(src)) {
             is ImageSource.Url -> source.url
             is ImageSource.Handle -> pairing.assetUrl(source.handle)

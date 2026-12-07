@@ -120,6 +120,8 @@ private class Attachment(val local: Uri) {
 @Composable
 fun Composer(
     session: String,
+    /** The computer a chat not made yet will be on (a new chat); else the session's. */
+    machine: String? = null,
     running: Boolean,
     waiting: List<WaitingInput>,
     onSend: (text: String, steer: Boolean, images: List<String>) -> Unit,
@@ -148,7 +150,9 @@ fun Composer(
     val colors = NeoTheme.colors
     val context = LocalContext.current
     val haptics = LocalHapticFeedback.current
-    val assets = remember { (context.applicationContext as NeoApp).assets }
+    val app = context.applicationContext as NeoApp
+    // The computer the chat is on; a new chat's, the one it will be made on.
+    val assets = remember(session, machine) { machine?.let { app.machines.byId(it)?.assets } ?: app.assetsOf(session) }
     val scope = rememberCoroutineScope()
     val field = rememberSaveable(session, saver = TextFieldState.Saver) { TextFieldState() }
     val text = field.text.toString()
@@ -233,7 +237,7 @@ fun Composer(
                 runCatching {
                     val resolver = context.contentResolver
                     val bytes = resolver.openInputStream(uri)?.use { it.readBytes() } ?: error("unreadable")
-                    assets.upload(bytes, uri.lastPathSegment, resolver.getType(uri)).path
+                    (assets ?: error("not connected")).upload(bytes, uri.lastPathSegment, resolver.getType(uri)).path
                 }.onSuccess { attachment.path = it }.onFailure { attachment.failed = true }
             }
         }

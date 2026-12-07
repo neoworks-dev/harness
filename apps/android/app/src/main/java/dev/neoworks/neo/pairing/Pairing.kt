@@ -5,6 +5,9 @@ package dev.neoworks.neo.pairing
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.edit
+import dev.neoworks.neo.protocol.NeoJson
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
 
 data class Pairing(
     /** ws://host:port, no trailing slash. */
@@ -37,16 +40,42 @@ data class Pairing(
     }
 }
 
-/** Keeps the pairing in the app's private preferences. */
+/** A computer the phone is paired with: its pairing and what the user calls it. */
+@Serializable
+data class Paired(val url: String, val token: String, val name: String) {
+    val pairing: Pairing get() = Pairing(url, token)
+}
+
+/** The name a computer gets when paired: its host (the Tailscale address, or a name). */
+fun defaultName(url: String): String = runCatching { java.net.URI(url).host }.getOrNull() ?: url
+
+/**
+ * The computers in the app's private preferences, in the order they were paired. A pairing again
+ * with a known address replaces its token and keeps its name.
+ */
+fun withPairing(list: List<Paired>, pairing: Pairing): List<Paired> {
+    val known = list.indexOfFirst { it.url == pairing.url }
+    if (known < 0) return list + Paired(pairing.url, pairing.token, defaultName(pairing.url))
+    return list.mapIndexed { i, p -> if (i == known) p.copy(token = pairing.token) else p }
+}
+
+/** Keeps the paired computers in the app's private preferences. */
 class PairingStore(context: Context) {
     private val prefs = context.getSharedPreferences("pairing", Context.MODE_PRIVATE)
 
-    fun load(): Pairing? = Pairing.of(prefs.getString("url", null), prefs.getString("token", null))
-
-    fun save(pairing: Pairing) = prefs.edit {
-        putString("url", pairing.url)
-        putString("token", pairing.token)
+    /** Every paired computer; the one pairing of an older app is the first. */
+    fun all(): List<Paired> {
+        val saved = prefs.getString("machines", null)?.let { text ->
+            runCatching { NeoJson.decodeFromString(ListSerializer(Paired.serializer()), text) }.getOrNull()
+        }
+        if (saved != null) return saved
+        val old = Pairing.of(prefs.getString("url", null), prefs.getString("token", null)) ?: return emptyList()
+        return listOf(Paired(old.url, old.token, defaultName(old.url)))
     }
 
-    fun clear() = prefs.edit { clear() }
+    fun save(list: List<Paired>) = prefs.edit {
+        remove("url")
+        remove("token")
+        putString("machines", NeoJson.encodeToString(ListSerializer(Paired.serializer()), list))
+    }
 }

@@ -63,7 +63,8 @@ import com.adamglin.phosphoricons.regular.CurrencyDollar
 import com.adamglin.phosphoricons.regular.Folder
 import com.adamglin.phosphoricons.regular.GithubLogo
 import com.adamglin.phosphoricons.regular.NotePencil
-import com.adamglin.phosphoricons.regular.QrCode
+import com.adamglin.phosphoricons.regular.Desktop
+import dev.neoworks.neo.machines.whereLabel
 import com.adamglin.phosphoricons.regular.Tray
 import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.sessions.Project
@@ -89,7 +90,8 @@ interface DrawerActions {
     /** What the agents cost. */
     fun openSpend()
     fun newChat()
-    fun pair()
+    /** The paired computers: their state, rename, forget, add one. */
+    fun computers()
     fun pickProject(cwd: String?)
     fun togglePin(id: String)
 }
@@ -120,7 +122,7 @@ fun Drawer(
         ) {
             Text("neo", Modifier.weight(1f), style = NeoTypography.Title.copy(fontWeight = FontWeight.Medium))
             ConnectionDot(connection)
-            IconButton(PhosphorIcons.Regular.QrCode, "Pair with a desktop", actions::pair)
+            IconButton(PhosphorIcons.Regular.Desktop, "Computers", actions::computers)
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 24.dp)) {
             item(key = "new") { NavRow(PhosphorIcons.Regular.NotePencil, "New chat", onClick = actions::newChat) }
@@ -365,7 +367,13 @@ private fun ChatRowContent(
                 overflow = TextOverflow.Ellipsis,
             )
             if (showProject) {
-                Text(projectName(session.cwd), style = NeoTypography.Caption.copy(fontSize = 12.sp), color = colors.faint, maxLines = 1)
+                Text(
+                    whereLabel(session.id, projectName(session.cwd)),
+                    style = NeoTypography.Caption.copy(fontSize = 12.sp),
+                    color = colors.faint,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
         Spacer(Modifier.width(2.dp))

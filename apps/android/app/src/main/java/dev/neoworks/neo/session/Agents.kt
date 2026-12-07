@@ -147,7 +147,7 @@ fun AgentScreen(viewModel: SessionViewModel, parent: SessionViewModel, subagentI
     val parentState by parent.state.collectAsStateWithLifecycle()
     val run = parentState.subagents.firstOrNull { it.subagent.id == subagentId }
     val app = LocalContext.current.applicationContext as NeoApp
-    val imageUrl: suspend (String) -> String? = remember(app) { { src -> app.assets.imageUrl(src) } }
+    val imageUrl: suspend (String) -> String? = remember(app, state.id) { { src -> app.assetsOf(state.id)?.imageUrl(src) } }
     val colors = NeoTheme.colors
     Column(Modifier.fillMaxSize().background(colors.canvas)) {
         Column(Modifier.fillMaxWidth().statusBarsPadding()) {

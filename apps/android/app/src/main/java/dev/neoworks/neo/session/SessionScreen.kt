@@ -129,11 +129,11 @@ fun SessionScreen(
     dev.neoworks.neo.notify.ForegroundSession(state.id)
     val context = LocalContext.current
     val app = context.applicationContext as NeoApp
-    val assets = remember { app.assets }
+    val assets = remember(state.id) { app.assetsOf(state.id) }
     // Issues and pull requests sent from GitHub's page, for the input.
     val drafts by app.drafts.flow.collectAsStateWithLifecycle()
     val draft = drafts[state.id]
-    val imageUrl: suspend (String) -> String? = remember(assets) { { src -> assets.imageUrl(src) } }
+    val imageUrl: suspend (String) -> String? = remember(assets) { { src -> assets?.imageUrl(src) } }
     val snackbar = remember { SnackbarHostState() }
     var showPanels by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -182,6 +182,8 @@ fun SessionScreen(
                         { ref ->
                             scope.launch {
                                 val made = viewModel.branch(ref) ?: return@launch
+                                // On this chat's computer, which may not have listed it yet.
+                                app.machines.of(state.id)?.let { app.machines.place(made.session.id, it.id) }
                                 made.draft?.let { app.drafts.put(made.session.id, Shared(it)) }
                                 onOpenChat(made.session.id)
                             }

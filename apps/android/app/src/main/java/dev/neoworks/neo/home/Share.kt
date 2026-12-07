@@ -11,7 +11,13 @@ import androidx.core.content.IntentCompat
  * Shared text (a link, a passage) and pictures, as the new chat's input starts with them. [cwd]:
  * the folder the new chat works in, when the share says (GitHub's page sends its repository's).
  */
-data class Shared(val text: String, val images: List<Uri> = emptyList(), val cwd: String? = null)
+data class Shared(
+    val text: String,
+    val images: List<Uri> = emptyList(),
+    val cwd: String? = null,
+    /** With [cwd]: the computer it is on. */
+    val machine: String? = null,
+)
 
 /** What waits to go into a chat's input, by chat: GitHub's page sends there. */
 class Drafts {

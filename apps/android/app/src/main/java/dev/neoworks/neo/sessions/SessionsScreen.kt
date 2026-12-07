@@ -49,6 +49,7 @@ import com.adamglin.phosphoricons.regular.QrCode
 import com.adamglin.phosphoricons.regular.Robot
 import com.adamglin.phosphoricons.regular.WifiSlash
 import dev.neoworks.neo.bus.BusState
+import dev.neoworks.neo.machines.whereLabel
 import dev.neoworks.ui.Button
 import dev.neoworks.ui.ButtonSize
 import dev.neoworks.ui.ButtonVariant
@@ -416,7 +417,7 @@ private fun SessionRowView(row: SessionRow, now: Long, onOpen: (String) -> Unit)
                 val marked = hasHarnessIcon(session.harness)
                 if (marked) HarnessIcon(session.harness, size = 12.dp, mono = true, tint = colors.faint)
                 Text(
-                    listOfNotNull(projectName(session.cwd), session.harness.takeUnless { marked }).joinToString(" · "),
+                    listOfNotNull(whereLabel(session.id, projectName(session.cwd)), session.harness.takeUnless { marked }).joinToString(" · "),
                     Modifier.weight(1f, fill = false),
                     style = NeoTypography.Caption,
                     color = colors.faint,

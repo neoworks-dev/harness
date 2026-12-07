@@ -8,10 +8,7 @@ import dev.neoworks.neo.assets.Assets
 import dev.neoworks.neo.bus.BusClient
 import dev.neoworks.neo.bus.ViewLeases
 import dev.neoworks.neo.bus.BusState
-import dev.neoworks.neo.bus.NetworkWatcher
 import dev.neoworks.neo.github.GithubCache
-import dev.neoworks.neo.github.GithubClient
-import dev.neoworks.neo.github.GithubPrefetch
 import dev.neoworks.neo.github.FRESH_MS
 import kotlinx.coroutines.delay
 import dev.neoworks.neo.github.SqliteStore
@@ -28,37 +25,29 @@ import dev.neoworks.neo.pairing.Pairing
 import dev.neoworks.neo.pairing.PairingStore
 import dev.neoworks.neo.service.ConnectionService
 import dev.neoworks.neo.sessions.Places
-import dev.neoworks.neo.sessions.SessionStore
-import dev.neoworks.neo.sessions.SessionSync
+import dev.neoworks.neo.sessions.SessionsView
+import dev.neoworks.neo.machines.Machine
+import dev.neoworks.neo.machines.Machines
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * The app's single instances: one bus connection and the session list it feeds, shared by the
- * screens, the notifications and the connection service.
+ * The app's single instances: the paired computers (each its own connection, sessions, assets
+ * and GitHub) and every computer's sessions as one list, shared by the screens, the notifications
+ * and the connection service.
  */
 class NeoApp : Application() {
-    lateinit var bus: BusClient
-        private set
     lateinit var pairings: PairingStore
         private set
-    lateinit var sessionStore: SessionStore
+    /** The paired computers. */
+    lateinit var machines: Machines
         private set
-    lateinit var sessionSync: SessionSync
-        private set
+    /** Every computer's sessions, as the lists and notifications read them. */
+    val sessionStore: SessionsView get() = machines
     /** Notifications for the sessions; the UI sets [SessionNotifier.foregroundSession]. */
     lateinit var notifier: SessionNotifier
-        private set
-    /** Images from the desktop, pictures to it. */
-    lateinit var assets: Assets
-        private set
-    /** GitHub through the daemon: issues and pull requests of a chat's repository. */
-    lateinit var github: GithubClient
-        private set
-    /** Fills GitHub's cache for the projects ahead of the user. */
-    lateinit var githubPrefetch: GithubPrefetch
         private set
     /** Who follows which session's view, so one closing doesn't unsubscribe the others. */
     val viewLeases = ViewLeases()
@@ -69,23 +58,24 @@ class NeoApp : Application() {
         private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private lateinit var network: NetworkWatcher
     private var serviceUp = false
+
+    /** The connection a session is on; null when no computer's list has it. */
+    fun busOf(session: String): BusClient? = machines.of(session)?.bus
+
+    /** The images and uploads of a session's computer (any computer's without one). */
+    fun assetsOf(session: String?): Assets? = (session?.let { machines.of(it) } ?: machines.any)?.assets
 
     override fun onCreate() {
         super.onCreate()
-        bus = BusClient()
         pairings = PairingStore(this)
-        assets = Assets(bus, pairings)
-        github = GithubClient(bus, GithubCache(SqliteStore(this)))
-        // What changed on GitHub that needs the user (checks, reviews, mentions) is a notification.
-        githubPrefetch = GithubPrefetch(github, scope, alert = { cwd, repo, found -> Notifications.github(this, cwd, repo, found) })
         places = Places(this)
-        sessionStore = SessionStore()
-        sessionSync = SessionSync(bus, sessionStore, scope)
         Notifications.createChannels(this)
-        notifier = SessionNotifier(this, sessionStore, bus, viewLeases, scope)
-        network = NetworkWatcher(this, bus).also { it.start() }
+        // What changed on GitHub that needs the user (checks, reviews, mentions) is a notification.
+        machines = Machines(this, scope, pairings, GithubCache(SqliteStore(this))) { machine, cwd, repo, found ->
+            Notifications.github(this, machine.id, cwd, repo, found)
+        }
+        notifier = SessionNotifier(this, machines, viewLeases, scope)
 
         // The tile and the widget show what runs and waits: redrawn when that changes, not on every
         // preview line of a running chat.
@@ -99,22 +89,14 @@ class NeoApp : Application() {
             }
         }
 
-        // The service runs while the bus is trying to be connected, and not when it is off or refused.
-        scope.launch { bus.state.collect { syncService(it) } }
+        // The service runs while any computer is being connected, and not when all are off or refused.
+        scope.launch { machines.connection.collect { syncService(it) } }
 
-        // Each connection, once the chats are known: GitHub of every project, ahead of the user
-        // (a repository prefetched lately is left; a folder that isn't one is skipped).
+        // Each computer's connection, once its chats are known: GitHub of every project, ahead of
+        // the user (a repository prefetched lately is left; a folder that isn't one is skipped).
         scope.launch {
-            bus.state.collectLatest { state ->
-                if (state !is BusState.Connected) return@collectLatest
-                sessionStore.sessions.first { it.isNotEmpty() }
-                // And again while connected, as each repository's prefetch goes stale: what it finds
-                // changed is what the GitHub notifications say.
-                while (true) {
-                    val sessions = sessionStore.sessions.value
-                    githubPrefetch.folders(sessions.filter { it.parent == null }.map { it.cwd.trimEnd('/') })
-                    delay(FRESH_MS)
-                }
+            machines.list.collectLatest { list ->
+                for (machine in list) launch { prefetch(machine) }
             }
         }
 
@@ -122,16 +104,29 @@ class NeoApp : Application() {
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) {
                 notifier.visible = true
-                if (bus.state.value is BusState.Disconnected) pairings.load()?.let { bus.connect(it) }
+                machines.connectAll()
                 // The system may have refused to start the service from the background earlier.
-                syncService(bus.state.value)
+                syncService(machines.connection.value)
             }
 
             override fun onStop(owner: LifecycleOwner) {
                 notifier.visible = false
             }
         })
-        pairings.load()?.let { bus.connect(it) }
+    }
+
+    /** One computer's GitHub prefetch, while it is connected, again as each repository's goes stale. */
+    private suspend fun prefetch(machine: Machine) {
+        machine.bus.state.collectLatest { state ->
+            if (state !is BusState.Connected) return@collectLatest
+            machine.store.sessions.first { it.isNotEmpty() }
+            // What it finds changed is what the GitHub notifications say.
+            while (true) {
+                val sessions = machine.store.sessions.value
+                machine.prefetch.folders(sessions.filter { it.parent == null }.map { it.cwd.trimEnd('/') })
+                delay(FRESH_MS)
+            }
+        }
     }
 
     private fun syncService(state: BusState) {
@@ -143,16 +138,18 @@ class NeoApp : Application() {
         }
     }
 
-    /** Pairs with a (maybe other) daemon: the old connection and its sessions go first. */
+    /** Pairs with a computer (another one, or a known one again); the others stay connected. */
     fun pair(pairing: Pairing) {
-        unpair()
-        pairings.save(pairing)
-        bus.connect(pairing)
+        machines.pair(pairing)
     }
 
-    /** Forgets the pairing and closes the connection (which stops the service and clears the list). */
-    fun unpair() {
-        bus.disconnect()
-        pairings.clear()
+    /** Forgets a computer and closes its connection; its chats leave the lists. */
+    fun unpair(machine: String) {
+        machines.forget(machine)
+    }
+
+    /** Disconnects every computer (the service's Disconnect); coming back to the app reconnects. */
+    fun disconnectAll() {
+        machines.list.value.forEach { it.bus.disconnect() }
     }
 }
