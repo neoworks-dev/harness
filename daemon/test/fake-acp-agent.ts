@@ -337,6 +337,32 @@ async function prompt(params: {
     }, delay);
     say(sessionId, "Started the build.");
     return { stopReason: "end_turn" };
+  } else if (task === "compact" || task === "compact whole") {
+    // Claude Code's adapter to a client with the compaction capability: the summary streamed,
+    // or (`compact whole`) given whole with the end.
+    const id = "cmp-1";
+    update(sessionId, {
+      sessionUpdate: "compaction_update",
+      compactionId: id,
+      status: "in_progress",
+    });
+    const summary = "## Kept\n\nThe user wants the summary shown.";
+    if (task === "compact") {
+      for (const part of [summary.slice(0, 10), summary.slice(10)]) {
+        update(sessionId, {
+          sessionUpdate: "compaction_summary_chunk",
+          compactionId: id,
+          content: { type: "text", text: part },
+        });
+      }
+    }
+    update(sessionId, {
+      sessionUpdate: "compaction_update",
+      compactionId: id,
+      status: "completed",
+      ...(task === "compact whole" ? { summary: [{ type: "text", text: summary }] } : {}),
+    });
+    return { stopReason: "end_turn" };
   } else if (task === "commands") {
     listCommands(sessionId, [{ name: "review", description: "Review again" }]);
     say(sessionId, "listed");

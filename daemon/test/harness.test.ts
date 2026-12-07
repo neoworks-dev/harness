@@ -400,6 +400,23 @@ describe("session.settings", () => {
 });
 
 describe("a session on an ACP harness", () => {
+  for (const task of ["compact", "compact whole"]) {
+    test(`a compaction is logged as the compact call, its summary as content (${task})`, async () => {
+      const { daemon, session } = await setup();
+      await daemon.commands.run(session, "/harness fake");
+      await say(daemon, session, task);
+      const log = events(daemon, session);
+      expect(log.find((e) => e.type === "tool_call")).toMatchObject({
+        title: "Compact conversation",
+        tool: "compact",
+        status: "in_progress",
+      });
+      expect(log.find((e) => e.type === "tool_call_update")).toMatchObject({
+        status: "completed",
+        content: [{ type: "text", text: "## Kept\n\nThe user wants the summary shown." }],
+      });
+    });
+  }
   test("runs the turns with no agent labels, tells it the connectors and keeps its session id", async () => {
     const { daemon, session, agent } = await setup();
     await daemon.commands.run(session, "/harness fake");

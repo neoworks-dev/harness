@@ -50,6 +50,7 @@ import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.bold.X
+import com.adamglin.phosphoricons.regular.ArrowsInSimple
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.CaretRight
 import com.adamglin.phosphoricons.regular.FileText
@@ -96,7 +97,7 @@ internal fun StepsRow(row: ChatRow.Steps, viewModel: SessionViewModel, imageUrl:
     Column(Modifier.fillMaxWidth()) { row.items.forEach { StepLine(it, viewModel, imageUrl) } }
 }
 
-private enum class StepKind { Read, Edit, Search, Web, Plan, Command }
+private enum class StepKind { Read, Edit, Search, Web, Plan, Context, Command }
 
 private fun stepKind(item: ViewItem): StepKind {
     val label = (item.label ?: "").substringAfter(": ").lowercase()
@@ -107,6 +108,8 @@ private fun stepKind(item: ViewItem): StepKind {
         label.startsWith("grep") || label.startsWith("glob") || label.startsWith("search") || label.startsWith("find") -> StepKind.Search
         label.startsWith("fetch") || label.startsWith("web") -> StepKind.Web
         label == "plan" || label.endsWith("plan") || label.startsWith("todo") -> StepKind.Plan
+        // A compaction: the context it left, the summary under it.
+        label.startsWith("context reduced") || label.startsWith("compacting the context") -> StepKind.Context
         else -> StepKind.Command
     }
 }
@@ -117,6 +120,7 @@ private fun stepIcon(kind: StepKind): ImageVector = when (kind) {
     StepKind.Search -> PhosphorIcons.Regular.MagnifyingGlass
     StepKind.Web -> PhosphorIcons.Regular.Globe
     StepKind.Plan -> PhosphorIcons.Regular.ListChecks
+    StepKind.Context -> PhosphorIcons.Regular.ArrowsInSimple
     StepKind.Command -> PhosphorIcons.Regular.Terminal
 }
 

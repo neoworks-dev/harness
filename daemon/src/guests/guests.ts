@@ -205,6 +205,8 @@ interface Stream {
   messages: Map<string, string>;
   /** The adapter's own title of each tool call, to describe it again once its input arrives. */
   titles: Map<string, string>;
+  /** A running compaction's summary as streamed so far, by its tool call id. */
+  summaries?: Map<string, string>;
 }
 
 interface Run extends Stream {
@@ -263,6 +265,8 @@ const OWN_TURN_STARTS = new Set([
   "agent_thought_chunk",
   "tool_call",
   "plan",
+  // Claude Code compacts an idle conversation on its own.
+  "compaction_update",
 ]);
 /** How long an own turn of the agent may go without an update before it counts as over. */
 const OWN_TURN_QUIET_MS = 10 * 60 * 1000;
@@ -381,6 +385,17 @@ function isAgentCall(update: Record<string, unknown>): boolean {
 function str(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
+
+/** The text of ACP content blocks (a list of them, or one), joined; undefined when none has any. */
+function contentText(value: unknown): string | undefined {
+  const blocks = Array.isArray(value) ? value : [value];
+  const texts: string[] = [];
+  for (const b of blocks) if (isRecord(b) && typeof b.text === "string") texts.push(b.text);
+  return texts.length > 0 ? texts.join("") : undefined;
+}
+
+/** The title of a compaction's tool call, as Claude Code's and Codex's adapters call it. */
+const COMPACTION_TITLE = "Compact conversation";
 
 function count(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
@@ -1279,6 +1294,9 @@ export class GuestManager {
       terminal: false,
       // The harness's own subagents report as ACP sessions of their own (see NativeChild).
       subagents: {},
+      // Compaction as compaction_update, which carries what the agent keeps of the conversation
+      // (Claude Code's adapter otherwise sends a tool call with only the token counts).
+      session: { compaction: {} },
     };
     // Codex's adapter takes a custom gateway only from a client that says it can sign in to one.
     if (route?.gateway) clientCapabilities.auth = { _meta: { gateway: true } };
@@ -1936,6 +1954,10 @@ export class GuestManager {
     }
     // Anything else ends the current message.
     run.messageKind = undefined;
+    if (kind === "compaction_update" || kind === "compaction_summary_chunk") {
+      this.compaction(run, update);
+      return;
+    }
     if (kind === "plan") {
       if (Array.isArray(update.entries)) {
         run.emit(labelled({ type: "plan", entries: planEntries(update.entries) }, agent));
@@ -1985,6 +2007,55 @@ export class GuestManager {
       }
       if (Object.keys(out).length > 2) run.emit(out);
     }
+  }
+
+  /**
+   * A compaction (compaction_update, its summary streamed as compaction_summary_chunk) into the
+   * log as the tool call `compact` it was before: started, then ended with the summary, what the
+   * agent keeps of the conversation, as its content. The view draws it as the context reduced.
+   */
+  private compaction(run: Stream, update: Record<string, unknown>): void {
+    const id = str(update.compactionId);
+    if (id === undefined) return;
+    const toolCallId = `${run.prefix}:${id}`;
+    const summaries = (run.summaries ??= new Map());
+    if (update.sessionUpdate === "compaction_summary_chunk") {
+      const chunk = isRecord(update.content) ? str(update.content.text) : undefined;
+      if (chunk !== undefined) summaries.set(toolCallId, (summaries.get(toolCallId) ?? "") + chunk);
+      return;
+    }
+    const given = str(update.status);
+    let status: ToolCallStatus = "in_progress";
+    if (given === "completed") status = "completed";
+    else if (given === "failed" || given === "cancelled") status = "failed";
+    if (!run.titles.has(toolCallId)) {
+      run.titles.set(toolCallId, COMPACTION_TITLE);
+      const call: ToolCall = {
+        type: "tool_call",
+        toolCallId,
+        title: COMPACTION_TITLE,
+        kind: "think",
+        status,
+        tool: "compact",
+      };
+      if (run.agent !== undefined) call.agent = run.agent;
+      run.emit(call);
+      if (status === "in_progress") return;
+    } else if (status === "in_progress") {
+      return;
+    }
+    const out: ToolCallUpdate = { type: "tool_call_update", toolCallId, status };
+    // The summary comes whole with the end, unless it was streamed (then not again).
+    const summary = contentText(update.summary) ?? summaries.get(toolCallId);
+    summaries.delete(toolCallId);
+    const error = str(update.error);
+    if (status === "failed") {
+      if (error !== undefined)
+        out.content = [{ type: "text", text: `Compaction failed: ${error}` }];
+    } else if (summary !== undefined && summary.trim() !== "") {
+      out.content = [{ type: "text", text: summary.trim() }];
+    }
+    run.emit(out);
   }
 
   private async onRequest(

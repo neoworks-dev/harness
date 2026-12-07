@@ -59,6 +59,27 @@ interface Call {
   rawOutput?: unknown;
   /** A message it sent to another agent (see sentMessage): that agent's answer, once it came. */
   reply?: string;
+  /** A compaction (see isCompaction): the context's tokens before it and after, as last reported. */
+  before?: number;
+  after?: number;
+}
+
+/** A call that compacted the conversation: Claude Code's and Codex's `Compact conversation`. */
+function isCompaction(call: Call): boolean {
+  const title = call.agent === undefined ? call.title : call.title.slice(call.agent.length + 2);
+  return call.tool === "compact" || title === "Compact conversation";
+}
+
+/** A token count the way people say it: 582788 → 583k, 1240000 → 1.2M. */
+export function tokenCount(n: number): string {
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+  if (n >= 1000) return `${Math.round(n / 1000)}k`;
+  return String(n);
+}
+
+/** A whole, non-negative number, or undefined. */
+function tokens(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 }
 
 /**
@@ -281,6 +302,10 @@ export class SessionView {
    * when its item is next sent (`fresh`), so a long chat costs only what is shown of it.
    */
   private replaying = false;
+  /** Each agent's context as last reported (usage), by label ("" for the session's own). */
+  private readonly used = new Map<string, number>();
+  /** Compactions that ended and wait for the next usage to say what the context is now. */
+  private readonly compacted = new Map<string, Call>();
   private readonly unparsed = new Set<string>();
   private readonly unbuilt = new Map<string, Call>();
   /** Told of the ops a change outside the event log makes (a neoui doc answering). */
@@ -496,6 +521,8 @@ export class SessionView {
         return this.toolCallOps(event);
       case "tool_call_update":
         return this.toolUpdateOps(event);
+      case "usage":
+        return this.usageOps(event);
       case "tool_result":
         this.results.set(event.ref, { tool: event.tool, rawOutput: event.rawOutput });
         return [];
@@ -602,9 +629,73 @@ export class SessionView {
     };
     if (event.tool !== undefined) call.tool = event.tool;
     if (event.agent !== undefined) call.agent = event.agent;
+    if (isCompaction(call)) call.before = this.used.get(event.agent ?? "");
     this.calls.set(event.toolCallId, call);
     this.awaitAnswer(call);
     return [{ op: "set", item: this.toolItem(call) }];
+  }
+
+  /**
+   * An agent's context as reported: kept for the next compaction to say what it started from,
+   * and the size a compaction that just ended left.
+   */
+  private usageOps(event: Extract<SessionEvent, { type: "usage" }>): ViewOp[] {
+    if (event.contextUsed === undefined) return [];
+    const key = event.agent ?? "";
+    this.used.set(key, event.contextUsed);
+    const call = this.compacted.get(key);
+    if (!call) return [];
+    this.compacted.delete(key);
+    call.after = event.contextUsed;
+    if (this.replaying) {
+      this.unbuilt.set(call.ref, call);
+      return [];
+    }
+    this.unbuilt.delete(call.ref);
+    return [{ op: "set", item: this.toolItem(call) }];
+  }
+
+  /**
+   * A compaction as the context it left: `context reduced 583k → 18k tokens`; open, what the agent
+   * keeps of the conversation (the summary it goes on from), when the harness says.
+   */
+  private compactionItem(call: Call): ViewItem {
+    const raw = call.rawOutput;
+    const before = (isRecord(raw) ? tokens(raw.preTokens) : undefined) ?? call.before;
+    const after = (isRecord(raw) ? tokens(raw.postTokens) : undefined) ?? call.after;
+    let label = "context reduced";
+    if (call.status === "pending" || call.status === "in_progress")
+      label = "compacting the context…";
+    else if (call.status === "failed") label = "compacting the context failed";
+    else if (before !== undefined && after !== undefined) {
+      label = `context reduced ${tokenCount(before)} → ${tokenCount(after)} tokens`;
+    } else if (before !== undefined) label = `context reduced from ${tokenCount(before)} tokens`;
+    if (call.agent !== undefined && this.only === undefined) label = `${call.agent}: ${label}`;
+    const summary = (call.content ?? [])
+      .filter((c) => c.type === "text")
+      .map((c) => c.text)
+      .join("\n\n")
+      .trim();
+    const children: Component[] = [];
+    if (call.status === "failed") {
+      if (summary !== "") children.push(text(plain(summary), { tone: "danger" }));
+    } else if (summary !== "") {
+      children.push(
+        text(plain("What the agent still knows of the conversation:"), { tone: "muted" }),
+      );
+      children.push(text(parseMarkdown(summary)));
+    } else if (call.status === "completed") {
+      const why =
+        "The agent goes on from a summary of the conversation; this harness didn't say what's in it.";
+      children.push(text(plain(why), { tone: "muted" }));
+    }
+    return {
+      ref: call.ref,
+      kind: "tool",
+      label,
+      state: call.status === "pending" ? "running" : STATES[call.status],
+      component: { type: "stack", gap: "s", children },
+    };
   }
 
   /** The agent a sent message went to, by its label: a subagent's handle stands for it. */
@@ -651,6 +742,9 @@ export class SessionView {
     if (event.content !== undefined) call.content = event.content;
     if (event.rawOutput !== undefined) call.rawOutput = event.rawOutput;
     this.awaitAnswer(call);
+    if (event.status === "completed" && isCompaction(call)) {
+      this.compacted.set(call.agent ?? "", call);
+    }
     if (this.replaying) {
       this.unbuilt.set(call.ref, call);
       return [];
@@ -1028,6 +1122,7 @@ export class SessionView {
   }
 
   private toolItem(call: Call): ViewItem {
+    if (isCompaction(call)) return this.compactionItem(call);
     const item: ViewItem = {
       ref: call.ref,
       kind: "tool",
