@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Bundle
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
@@ -32,6 +33,11 @@ object Notifications {
     const val CHANNEL_GITHUB = "github"
     private const val GITHUB_ID = 3
     private const val PROGRESS_TAG = "progress"
+    private const val LIVE_TAG = "live:"
+
+    /** Android 16: where a notification can ask to be promoted (Notification.EXTRA_REQUEST_PROMOTED_ONGOING). */
+    private const val PROMOTED_SDK = 36
+    private const val EXTRA_REQUEST_PROMOTED_ONGOING = "android.requestPromotedOngoing"
 
     /** The service's notification id; session notifications use their session id as tag and id 0. */
     const val CONNECTION_ID = 1
@@ -121,6 +127,10 @@ object Notifications {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setWhen(info.lastActivity)
             .setOnlyAlertOnce(quiet)
+        // A question shows on the lock screen with its buttons (a private notification would show
+        // neither), so the owner can answer without taking the phone out. The buttons that allow
+        // something ask for the unlock first, see [needsUnlock].
+        if (kind == NoteKind.Asking) builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         val answers = if (kind == NoteKind.Asking) question?.answers.orEmpty() else emptyList()
         when (kind) {
             NoteKind.Asking -> builder
@@ -133,7 +143,11 @@ object Notifications {
         }
         if (question != null) {
             answers.take(MAX_ACTIONS).forEachIndexed { index, answer ->
-                builder.addAction(0, answer.label, ActionReceiver.answerIntent(context, info.id, question.ref, index, answer))
+                builder.addAction(
+                    NotificationCompat.Action.Builder(0, answer.label, ActionReceiver.answerIntent(context, info.id, question.ref, index, answer))
+                        .setAuthenticationRequired(answer.needsUnlock())
+                        .build(),
+                )
             }
         }
         if (replyFits(answers.size)) builder.addAction(replyAction(context, info.id))
@@ -149,6 +163,8 @@ object Notifications {
             .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
             .setShowsUserInterface(false)
             .setAllowGeneratedReplies(false)
+            // Typing to the agent is the owner's: from the lock screen it asks to unlock first.
+            .setAuthenticationRequired(true)
             .build()
     }
 
@@ -194,5 +210,41 @@ object Notifications {
 
     fun cancelProgress(context: Context) {
         NotificationManagerCompat.from(context).cancel(PROGRESS_TAG, SESSION_NOTE_ID)
+    }
+
+    /**
+     * A chat's own ongoing notification while a turn from the phone runs: its title, what it does
+     * now, how long it has run (the system keeps the clock) and Stop. On Android 16 it asks to be a
+     * promoted ongoing notification (a Live Update: a chip in the status bar, on the lock screen);
+     * where that isn't offered, or the user turned it off, it is a plain ongoing one.
+     */
+    fun live(context: Context, progress: Progress): Notification {
+        val builder = NotificationCompat.Builder(context, CHANNEL_PROGRESS)
+            .setSmallIcon(R.drawable.ic_stat_neo)
+            .setContentTitle(progress.title)
+            .setContentText(progress.line ?: context.getString(R.string.note_working))
+            .setContentIntent(openIntent(context, progress.session))
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            // No end to measure against: a bar that only says it is going.
+            .setProgress(0, 0, true)
+            .addAction(0, context.getString(R.string.note_stop), ActionReceiver.stopIntent(context, progress.session))
+        progress.startedAt?.let { builder.setWhen(it).setShowWhen(true).setUsesChronometer(true) }
+        if (Build.VERSION.SDK_INT >= PROMOTED_SDK) {
+            builder.addExtras(Bundle().apply { putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) })
+        }
+        return builder.build()
+    }
+
+    fun postLive(context: Context, progress: Progress) {
+        if (!canPost(context)) return
+        runCatching { NotificationManagerCompat.from(context).notify(LIVE_TAG + progress.session, SESSION_NOTE_ID, live(context, progress)) }
+    }
+
+    fun cancelLive(context: Context, session: String) {
+        NotificationManagerCompat.from(context).cancel(LIVE_TAG + session, SESSION_NOTE_ID)
     }
 }

@@ -1,5 +1,6 @@
 // What the buttons on a notification do while the app is in the background: answer the question
-// the notification is about, or send the text typed into its Reply field. Both go over the app's
+// the notification is about, send the text typed into its Reply field, or stop the running turn
+// (the live notification's Stop). All go over the app's
 // bus connection (the connection service keeps it up) and report back on the notification.
 package dev.neoworks.neo.notify
 
@@ -29,6 +30,7 @@ class ActionReceiver : BroadcastReceiver() {
                 val args = intent.getStringExtra(EXTRA_ARGS)?.let { runCatching { NeoJson.parseToJsonElement(it) }.getOrNull() }
                 inBackground { app.notifier.answer(session, ref, action, args) }
             }
+            ACTION_STOP -> inBackground { app.notifier.stop(session) }
             ACTION_REPLY -> {
                 val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_REPLY)?.toString().orEmpty()
                 inBackground { app.notifier.reply(session, text) }
@@ -51,6 +53,7 @@ class ActionReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_ANSWER = "dev.neoworks.neo.NOTE_ANSWER"
         const val ACTION_REPLY = "dev.neoworks.neo.NOTE_REPLY"
+        const val ACTION_STOP = "dev.neoworks.neo.NOTE_STOP"
         const val KEY_REPLY = "reply"
         private const val EXTRA_NOTE_SESSION = "dev.neoworks.neo.NOTE_SESSION"
         private const val EXTRA_REF = "dev.neoworks.neo.NOTE_REF"
@@ -74,6 +77,13 @@ class ActionReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         }
+
+        /** Pressing it stops the turn of [session] (the live notification's button). */
+        fun stopIntent(context: Context, session: String): PendingIntent =
+            PendingIntent.getBroadcast(
+                context, 0, base(context, ACTION_STOP, session, "stop"),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
 
         /** The Reply field's: mutable, as Android needs to put the typed text into it. */
         fun replyIntent(context: Context, session: String): PendingIntent {

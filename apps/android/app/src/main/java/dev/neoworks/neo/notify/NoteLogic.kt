@@ -5,6 +5,7 @@ package dev.neoworks.neo.notify
 
 import dev.neoworks.neo.protocol.SessionInfo
 import dev.neoworks.neo.protocol.ViewItem
+import dev.neoworks.neo.session.denies
 import dev.neoworks.neo.ui.render.ACTION_CHOOSE
 import dev.neoworks.neo.ui.render.ACTION_PERMIT
 import dev.neoworks.neo.ui.render.asksUser
@@ -20,8 +21,19 @@ import kotlinx.serialization.json.JsonElement
 /** Android shows at most this many action buttons on a notification. */
 const val MAX_ACTIONS = 3
 
-/** One option of a question that a notification button can answer: the `ui.action` it sends. */
-data class QuickAnswer(val label: String, val action: String, val args: JsonElement?)
+/**
+ * One option of a question that a notification button can answer: the `ui.action` it sends.
+ * [denies] is set for the options that say no (deny, reject): see [needsUnlock].
+ */
+data class QuickAnswer(val label: String, val action: String, val args: JsonElement?, val denies: Boolean = false)
+
+/**
+ * Whether pressing the button asks for the phone to be unlocked first. A notification shows on the
+ * lock screen with its buttons; saying no is safe for anyone to do, but allowing something (or
+ * picking an option, which steers the agent) is for the owner. What isn't known to be a no
+ * is treated as a yes.
+ */
+fun QuickAnswer.needsUnlock(): Boolean = !denies
 
 /** An open question in a session's view: the item it is in and what can be answered without the app. */
 data class Question(val ref: String, val title: String?, val answers: List<QuickAnswer>)
@@ -49,7 +61,7 @@ fun quickAnswers(item: ViewItem): List<QuickAnswer> {
         if (asking.size <= MAX_ACTIONS) asking
         else asking.filterNot { it.label.contains("always", ignoreCase = true) }.ifEmpty { asking }.take(MAX_ACTIONS)
     }
-    return picked.map { QuickAnswer(it.label, it.action, it.args) }
+    return picked.map { QuickAnswer(it.label, it.action, it.args, denies(it)) }
 }
 
 /** Whether there is room for a Reply button next to [answers] buttons. */
@@ -61,24 +73,99 @@ fun askingSessions(sessions: List<SessionInfo>, foreground: String?): List<Sessi
 
 // ---- Live progress -----------------------------------------------------------------------------
 
-/** What the ongoing "working" notification shows: which session and what it is doing ([line] null: no idea yet). */
-data class Progress(val session: String, val title: String, val line: String?)
+/**
+ * What an ongoing "working" notification shows: which session and what it is doing ([line] null:
+ * no idea yet). [startedAt] is set for a chat's own notification (see [liveOf]): when its turn
+ * began, for the clock on it.
+ */
+data class Progress(val session: String, val title: String, val line: String?, val startedAt: Long? = null)
 
 /**
- * The session the ongoing notification follows: the newest running one that isn't asking (that
- * one has its own notification), not a subagent, and not the one on screen. None while the app is
- * on screen, which shows the sessions itself.
+ * The session the shared ongoing notification follows: the newest running one that isn't asking
+ * (that one has its own notification), not a subagent, not the one on screen, and not one in
+ * [exclude] (a chat with its own live notification). None while the app is on screen, which shows
+ * the sessions itself.
  */
-fun progressTarget(sessions: List<SessionInfo>, visible: Boolean, foreground: String?): SessionInfo? {
+fun progressTarget(
+    sessions: List<SessionInfo>,
+    visible: Boolean,
+    foreground: String?,
+    exclude: Set<String> = emptySet(),
+): SessionInfo? {
     if (visible) return null
     return sessions
-        .filter { it.running && it.parent == null && (it.asking ?: 0) == 0 && it.id != foreground }
+        .filter { it.running && it.parent == null && (it.asking ?: 0) == 0 && it.id != foreground && it.id !in exclude }
         .maxByOrNull { it.lastActivity }
 }
 
-fun progressOf(sessions: List<SessionInfo>, views: Map<String, SessionView>, visible: Boolean, foreground: String?): Progress? {
-    val session = progressTarget(sessions, visible, foreground) ?: return null
+fun progressOf(
+    sessions: List<SessionInfo>,
+    views: Map<String, SessionView>,
+    visible: Boolean,
+    foreground: String?,
+    exclude: Set<String> = emptySet(),
+): Progress? {
+    val session = progressTarget(sessions, visible, foreground, exclude) ?: return null
     return Progress(session.id, session.displayTitle(), views[session.id]?.let { progressLine(it.items) })
+}
+
+// ---- Chats prompted from the phone -------------------------------------------------------------
+
+/** A prompt sent from the phone: [at] when, and whether its turn has been seen running since. */
+data class Prompt(val at: Long, val seenRunning: Boolean = false)
+
+/** The chats whose turn the user started from the phone, by session id, until that turn ends. */
+typealias Prompts = Map<String, Prompt>
+
+/** How long a prompt may take to show as a running turn before it is taken for one that never ran. */
+const val PROMPT_GRACE_MS = 30_000L
+
+/** The user sent [session] a message from the phone at [now]. A turn already marked keeps its start. */
+fun Prompts.afterPrompt(session: String, now: Long): Prompts {
+    val held = this[session]
+    return if (held != null && (held.seenRunning || now - held.at <= PROMPT_GRACE_MS)) this else this + (session to Prompt(now))
+}
+
+/**
+ * What the marks are once [session] changed: its turn is seen running; the turn ending ends the
+ * mark. A mark whose turn never showed up in time (a command that ran nothing) is dropped, so a
+ * turn begun on the desktop later isn't taken for the phone's.
+ */
+fun Prompts.afterChange(session: SessionInfo, now: Long): Prompts {
+    val held = this[session.id] ?: return this
+    return when {
+        session.running && held.seenRunning -> this
+        session.running -> if (now - held.at > PROMPT_GRACE_MS) this - session.id else this + (session.id to held.copy(seenRunning = true))
+        held.seenRunning -> this - session.id
+        else -> this
+    }
+}
+
+/**
+ * The chats that get their own live notification: prompted from the phone, running, not asking
+ * (that one has the question's notification), not a subagent, not the one on screen. None while
+ * the app is on screen.
+ */
+fun liveChats(sessions: List<SessionInfo>, prompts: Prompts, visible: Boolean, foreground: String?): List<SessionInfo> {
+    if (visible) return emptyList()
+    return sessions.filter {
+        it.id in prompts && it.running && it.parent == null && (it.asking ?: 0) == 0 && it.id != foreground
+    }
+}
+
+/**
+ * What each live notification says: the chat's title, what it does now (the title of its latest
+ * step, else the session's preview line), and when its turn began.
+ */
+fun liveOf(
+    sessions: List<SessionInfo>,
+    views: Map<String, SessionView>,
+    prompts: Prompts,
+    visible: Boolean,
+    foreground: String?,
+): List<Progress> = liveChats(sessions, prompts, visible, foreground).map { session ->
+    val line = views[session.id]?.let { progressLine(it.items) } ?: session.preview?.trim()?.takeIf { it.isNotEmpty() }?.take(120)
+    Progress(session.id, session.displayTitle(), line, prompts[session.id]?.at)
 }
 
 /**

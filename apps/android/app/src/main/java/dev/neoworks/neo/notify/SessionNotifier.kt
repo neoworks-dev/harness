@@ -1,6 +1,7 @@
 // Turns the session store's changes into notifications, by [NotificationPolicy]; fills the ones that
 // ask with the question's buttons (read from the session's view, see [SessionViews]); keeps the
-// ongoing "working" notification; and runs what the buttons do ([answer], [reply]).
+// ongoing "working" notification and a live one for each chat prompted from the phone; and runs
+// what the buttons do ([answer], [reply], [stop]).
 package dev.neoworks.neo.notify
 
 import android.content.Context
@@ -38,6 +39,11 @@ class SessionNotifier(
     private val answered = HashMap<String, MutableSet<String>>()
 
     private val views = SessionViews(bus, leases, scope)
+
+    /** The chats whose running turn the user started from the phone. */
+    private val prompts = MutableStateFlow<Prompts>(emptyMap())
+    /** The chats that have a live notification up (touched from the main thread only). */
+    private val liveShown = HashSet<String>()
 
     /** Whether the app is on screen, and which session it shows. */
     private data class Screen(val visible: Boolean = false, val session: String? = null) {
@@ -91,22 +97,28 @@ class SessionNotifier(
         scope.launch {
             store.events.collect { event ->
                 when (event) {
-                    is SessionEvent.Changed -> handle(event)
+                    is SessionEvent.Changed -> {
+                        prompts.update { it.afterChange(event.session, System.currentTimeMillis()) }
+                        handle(event)
+                    }
                     is SessionEvent.Removed -> {
+                        prompts.update { it - event.id }
                         forget(event.id)
                         Notifications.cancel(context, event.id)
                     }
                 }
             }
         }
-        // Follow the views that are worth reading: the sessions that ask, the one being worked on.
+        // Follow the views that are worth reading: the sessions that ask, the ones being worked on.
         scope.launch {
-            combine(store.sessions, screen) { sessions, now ->
+            combine(store.sessions, screen, prompts) { sessions, now, marks ->
                 if (!Notifications.canPost(context)) {
                     emptySet()
                 } else {
                     val ids = askingSessions(sessions, now.foreground).mapTo(LinkedHashSet<String>()) { it.id }
-                    progressTarget(sessions, now.visible, now.foreground)?.let { ids += it.id }
+                    val live = liveChats(sessions, marks, now.visible, now.foreground).map { it.id }
+                    ids += live
+                    progressTarget(sessions, now.visible, now.foreground, live.toSet())?.let { ids += it.id }
                     ids
                 }
             }.distinctUntilChanged().collect { views.follow(it) }
@@ -117,9 +129,14 @@ class SessionNotifier(
                 for ((session, kind) in posted) if (kind == NoteKind.Asking) refreshQuestion(session)
             }
         }
-        val progress = combine(store.sessions, views.views, screen) { sessions, held, now ->
-            if (!Notifications.canPost(context)) null
-            else progressOf(sessions, held, now.visible, now.foreground)
+        val progress = combine(store.sessions, views.views, screen, prompts) { sessions, held, now, marks ->
+            if (!Notifications.canPost(context)) {
+                null
+            } else {
+                // A chat with its own live notification isn't in the shared one too.
+                val own = liveChats(sessions, marks, now.visible, now.foreground).mapTo(HashSet()) { it.id }
+                progressOf(sessions, held, now.visible, now.foreground, own)
+            }
         }.distinctUntilChanged()
         scope.launch {
             progress.throttleLatest(PROGRESS_INTERVAL_MS).collect { p ->
@@ -128,6 +145,45 @@ class SessionNotifier(
         }
         // Ending is not throttled: the notification goes the moment there is nothing to show.
         scope.launch { progress.collect { if (it == null) Notifications.cancelProgress(context) } }
+
+        // The chats prompted from the phone each have a live notification while their turn runs.
+        // Its text changes at most every few seconds; the clock on it runs by itself.
+        val live = combine(store.sessions, views.views, screen, prompts) { sessions, held, now, marks ->
+            if (!Notifications.canPost(context)) emptyList() else liveOf(sessions, held, marks, now.visible, now.foreground)
+        }.distinctUntilChanged()
+        scope.launch {
+            live.throttleLatest(LIVE_INTERVAL_MS).collect { list ->
+                for (p in list) {
+                    liveShown += p.session
+                    Notifications.postLive(context, p)
+                }
+                dropLive(list)
+            }
+        }
+        // When a turn ends, its notification goes at once (the finished or asking one takes over).
+        scope.launch { live.collect { dropLive(it) } }
+    }
+
+    private fun dropLive(current: List<Progress>) {
+        val now = current.mapTo(HashSet()) { it.session }
+        val gone = liveShown.filter { it !in now }
+        liveShown.removeAll(gone.toSet())
+        gone.forEach { Notifications.cancelLive(context, it) }
+    }
+
+    /** The user sent [session] a message from the phone: its turn gets a live notification while it runs. */
+    fun prompted(session: String) {
+        prompts.update { it.afterPrompt(session, System.currentTimeMillis()) }
+    }
+
+    /** The live notification's Stop: ends the running turn. Nothing to report on failure; the chat tells. */
+    suspend fun stop(session: String) {
+        try {
+            bus.request(ActionReceiver.REQUEST_TIMEOUT_MS) { Outgoing.sessionCancel(it, session) }
+        } catch (e: CancellationException) {
+            if (e !is TimeoutCancellationException) throw e
+        } catch (_: Exception) {
+        }
     }
 
     private fun handle(event: SessionEvent.Changed) {
@@ -211,6 +267,8 @@ class SessionNotifier(
             failed(session, e)
             return
         }
+        // The turn it starts is the phone's, so it gets a live notification too.
+        prompted(session)
         // Until the session's change replaces it (running again clears a finished one).
         restore(session, context.getString(R.string.note_sent))
     }
@@ -241,5 +299,6 @@ class SessionNotifier(
 
     private companion object {
         const val PROGRESS_INTERVAL_MS = 1_000L
+        const val LIVE_INTERVAL_MS = 3_000L
     }
 }

@@ -13,6 +13,9 @@ class Recorder(private val context: Context) {
 
     val recording: Boolean get() = recorder != null
 
+    /** How loud it was since the last call, 0 to 32767 (0 when not recording). */
+    fun level(): Int = runCatching { recorder?.maxAmplitude }.getOrNull() ?: 0
+
     fun start() {
         stopQuietly()
         val out = File.createTempFile("voice", ".ogg", context.cacheDir)

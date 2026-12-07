@@ -23,6 +23,7 @@
     <string name="note_open">Tap to answer</string>
     <string name="note_finished_empty">Finished</string>
     <string name="note_working">Working…</string>
+    <string name="note_stop">Stop</string>
     <string name="note_reply">Reply</string>
     <string name="note_reply_hint">Message</string>
     <string name="note_sent">Sent</string>
