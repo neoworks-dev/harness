@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionSearchMessage, SessionSearchResultMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -453,6 +453,30 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		u.Value = v
+	case "session.branch":
+		var v SessionBranchMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.branched":
+		var v SessionBranchedMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.context":
+		var v SessionContextMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.context_result":
+		var v SessionContextResultMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
 	case "session.search":
 		var v SessionSearchMessage
 		if err := json.Unmarshal(data, &v); err != nil {
@@ -461,6 +485,48 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "session.search_result":
 		var v SessionSearchResultMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "spend.get":
+		var v SpendGetMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "spend.result":
+		var v SpendResultMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "schedule.add":
+		var v ScheduleAddMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "schedule.added":
+		var v ScheduleAddedMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "schedule.list":
+		var v ScheduleListMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "schedule.list_result":
+		var v ScheduleListResultMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "schedule.cancel":
+		var v ScheduleCancelMessage
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -2111,6 +2177,144 @@ func (v LiveText) MarshalJSON() ([]byte, error) {
 	}{"text", plain(v)})
 }
 
+// SessionBranchMessage: Client → daemon: a new session in the same folder, on the same harness, that starts knowing this one's conversation up to a view item. At a reply (or any item of a turn): up to the end of its turn. At what the user said: up to before it, the text handed back to write again. Replied to with session.branched.
+type SessionBranchMessage struct {
+	ID      string        `json:"id"`
+	Payload SessionBranch `json:"payload"`
+}
+
+func (SessionBranchMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionBranchMessage) MarshalJSON() ([]byte, error) {
+	type plain SessionBranchMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.branch", plain(v)})
+}
+
+type SessionBranch struct {
+	Session string `json:"session"`
+	// The view item to branch at (its ref: u<seq>, m-<id>, t-<id>, c-<id>).
+	Ref string `json:"ref"`
+}
+
+// SessionBranchedMessage: Daemon → client: reply to session.branch, the new session.
+type SessionBranchedMessage struct {
+	ID      string          `json:"id"`
+	Payload SessionBranched `json:"payload"`
+}
+
+func (SessionBranchedMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionBranchedMessage) MarshalJSON() ([]byte, error) {
+	type plain SessionBranchedMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.branched", plain(v)})
+}
+
+type SessionBranched struct {
+	Session SessionInfo `json:"session"`
+	// What the user said at the branch point, for the new session's input.
+	Draft *string `json:"draft,omitempty"`
+}
+
+// SessionContextMessage: Client → daemon: what fills a session's agent's context, estimated from its log since the context last started over (the session's start, a compaction, /clear). Replied to with session.context_result.
+type SessionContextMessage struct {
+	ID      string                `json:"id"`
+	Payload SessionContextRequest `json:"payload"`
+}
+
+func (SessionContextMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionContextMessage) MarshalJSON() ([]byte, error) {
+	type plain SessionContextMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.context", plain(v)})
+}
+
+type SessionContextRequest struct {
+	Session string `json:"session"`
+}
+
+// SessionContextResultMessage: Daemon → client: reply to session.context.
+type SessionContextResultMessage struct {
+	ID      string         `json:"id"`
+	Payload SessionContext `json:"payload"`
+}
+
+func (SessionContextResultMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionContextResultMessage) MarshalJSON() ([]byte, error) {
+	type plain SessionContextResultMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.context_result", plain(v)})
+}
+
+// SessionContext: What fills an agent's context, in tokens. The parts are estimates from the log's text; when the agent reported how much is used, they are scaled to fit it and what the log doesn't hold (system prompt, tool definitions, instructions) is the part `system`.
+type SessionContext struct {
+	// Tokens in the context as the agent last reported; absent when it didn't.
+	Used *int64 `json:"used,omitempty"`
+	// The model's context window.
+	Size *int64 `json:"size,omitempty"`
+	// Where the context last started over.
+	Since SessionContextSince `json:"since"`
+	// Biggest first; parts with nothing in them left out.
+	Parts []SessionContextPart `json:"parts"`
+	// The biggest single entries (a file read, a command's output), biggest first.
+	Largest []SessionContextItem `json:"largest"`
+}
+
+type SessionContextSince string
+
+const (
+	SessionContextSinceStart      SessionContextSince = "start"
+	SessionContextSinceCompaction SessionContextSince = "compaction"
+	SessionContextSinceClear      SessionContextSince = "clear"
+)
+
+type SessionContextKind string
+
+const (
+	SessionContextKindSystem   SessionContextKind = "system"
+	SessionContextKindSummary  SessionContextKind = "summary"
+	SessionContextKindUser     SessionContextKind = "user"
+	SessionContextKindAgent    SessionContextKind = "agent"
+	SessionContextKindThinking SessionContextKind = "thinking"
+	SessionContextKindRead     SessionContextKind = "read"
+	SessionContextKindEdit     SessionContextKind = "edit"
+	SessionContextKindExecute  SessionContextKind = "execute"
+	SessionContextKindSearch   SessionContextKind = "search"
+	SessionContextKindFetch    SessionContextKind = "fetch"
+	SessionContextKindTools    SessionContextKind = "tools"
+)
+
+type SessionContextPart struct {
+	Kind   SessionContextKind `json:"kind"`
+	Tokens int64              `json:"tokens"`
+	// How many entries it is made of (messages, tool calls).
+	Count int64 `json:"count"`
+}
+
+type SessionContextItem struct {
+	Kind SessionContextKind `json:"kind"`
+	// What it is: a tool call's title, the start of a message.
+	Label  string `json:"label"`
+	Tokens int64  `json:"tokens"`
+	// The event it starts at.
+	Seq int64 `json:"seq"`
+}
+
 // SessionSearchMessage: Client → daemon: finds words in every session's conversation (what the user said, the agent's replies, tool calls' titles). Each word matches as a prefix; all must be there. Replied to with session.search_result.
 type SessionSearchMessage struct {
 	ID      string        `json:"id"`
@@ -2173,6 +2377,185 @@ type SessionSearchHit struct {
 	// Unix ms.
 	Ts      int64  `json:"ts"`
 	Snippet string `json:"snippet"`
+}
+
+// SpendGetMessage: Client → daemon: what the agents cost, summed from the usage events with a cost that the sessions log: per day, per project (the session's working directory) and per harness. Replied to with spend.result.
+type SpendGetMessage struct {
+	ID      string   `json:"id"`
+	Payload SpendGet `json:"payload"`
+}
+
+func (SpendGetMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SpendGetMessage) MarshalJSON() ([]byte, error) {
+	type plain SpendGetMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"spend.get", plain(v)})
+}
+
+type SpendGet struct {
+	// How many days back, today included (default 30).
+	Days *int64 `json:"days,omitempty"`
+	// Where the client's days begin: its offset from UTC in minutes, east positive (default 0).
+	UtcOffset *int64 `json:"utcOffset,omitempty"`
+}
+
+// SpendResultMessage: Daemon → client: reply to spend.get.
+type SpendResultMessage struct {
+	ID      string      `json:"id"`
+	Payload SpendResult `json:"payload"`
+}
+
+func (SpendResultMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SpendResultMessage) MarshalJSON() ([]byte, error) {
+	type plain SpendResultMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"spend.result", plain(v)})
+}
+
+// SpendResult: What was spent in the days asked for, in USD. Each list has the biggest first and leaves out what cost nothing; days has every day, the oldest first.
+type SpendResult struct {
+	Total     float64        `json:"total"`
+	Days      []SpendDay     `json:"days"`
+	Projects  []SpendProject `json:"projects"`
+	Harnesses []SpendHarness `json:"harnesses"`
+}
+
+type SpendDay struct {
+	// YYYY-MM-DD, by the offset asked for.
+	Day  string  `json:"day"`
+	Cost float64 `json:"cost"`
+}
+
+type SpendProject struct {
+	// The working directory the sessions that spent it are in.
+	Cwd  string  `json:"cwd"`
+	Cost float64 `json:"cost"`
+	// How many sessions spent in these days.
+	Sessions int64 `json:"sessions"`
+}
+
+type SpendHarness struct {
+	// The agent that spent it (neo, claude, codex…).
+	Harness string  `json:"harness"`
+	Cost    float64 `json:"cost"`
+}
+
+// ScheduleAddMessage: Client → daemon: send a prompt to a session later, as the user would, at a time (at) or when the session's running turn ends (afterTurn): exactly one of the two. The daemon keeps it across restarts. Replied to with schedule.added.
+type ScheduleAddMessage struct {
+	ID      string      `json:"id"`
+	Payload ScheduleAdd `json:"payload"`
+}
+
+func (ScheduleAddMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v ScheduleAddMessage) MarshalJSON() ([]byte, error) {
+	type plain ScheduleAddMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"schedule.add", plain(v)})
+}
+
+type ScheduleAdd struct {
+	Session string `json:"session"`
+	// App the prompt is sent as.
+	App  string `json:"app"`
+	Text string `json:"text"`
+	// Unix ms to send it at; a time already past sends it at once.
+	At *int64 `json:"at,omitempty"`
+	// Send it when the turn that runs now ends (at once if none runs).
+	AfterTurn *bool `json:"afterTurn,omitempty"`
+}
+
+// ScheduleAddedMessage: Daemon → client: reply to schedule.add, the prompt as it is kept.
+type ScheduleAddedMessage struct {
+	ID      string          `json:"id"`
+	Payload ScheduledPrompt `json:"payload"`
+}
+
+func (ScheduleAddedMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v ScheduleAddedMessage) MarshalJSON() ([]byte, error) {
+	type plain ScheduleAddedMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"schedule.added", plain(v)})
+}
+
+// ScheduleListMessage: Client → daemon: the prompts waiting to be sent, of one session or of all, the next due first. Replied to with schedule.list_result. A session's info carries its own too (scheduled).
+type ScheduleListMessage struct {
+	ID      string       `json:"id"`
+	Payload ScheduleList `json:"payload"`
+}
+
+func (ScheduleListMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v ScheduleListMessage) MarshalJSON() ([]byte, error) {
+	type plain ScheduleListMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"schedule.list", plain(v)})
+}
+
+type ScheduleList struct {
+	// Only this session's.
+	Session *string `json:"session,omitempty"`
+}
+
+// ScheduleListResultMessage: Daemon → client: reply to schedule.list.
+type ScheduleListResultMessage struct {
+	ID      string             `json:"id"`
+	Payload ScheduleListResult `json:"payload"`
+}
+
+func (ScheduleListResultMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v ScheduleListResultMessage) MarshalJSON() ([]byte, error) {
+	type plain ScheduleListResultMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"schedule.list_result", plain(v)})
+}
+
+type ScheduleListResult struct {
+	Prompts []ScheduledPrompt `json:"prompts"`
+}
+
+// ScheduleCancelMessage: Client → daemon: drop a scheduled prompt before it is sent. Acked, also when it was already sent.
+type ScheduleCancelMessage struct {
+	ID      string         `json:"id"`
+	Payload ScheduleCancel `json:"payload"`
+}
+
+func (ScheduleCancelMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v ScheduleCancelMessage) MarshalJSON() ([]byte, error) {
+	type plain ScheduleCancelMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"schedule.cancel", plain(v)})
+}
+
+type ScheduleCancel struct {
+	// The scheduled prompt's id.
+	ID string `json:"id"`
 }
 
 // FileChangedMessage: Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client.
@@ -3029,6 +3412,8 @@ type SessionInfo struct {
 	Asking *int64 `json:"asking,omitempty"`
 	// The agent's reply is done, but its turn stays open while subagents it started in the background run (Claude Code keeps its prompt open for them): what they are working on. Absent while the agent itself works, or no turn runs.
 	WaitingOn []string `json:"waitingOn,omitempty"`
+	// Prompts waiting to be sent to the session (schedule.add), the next due first. Absent when none wait.
+	Scheduled []ScheduledPrompt `json:"scheduled,omitempty"`
 	// A turn ended in the session since anyone last had it open (subscribed its view): what it did waits for the user to look. Absent when not. Kept across restarts.
 	Unseen *bool `json:"unseen,omitempty"`
 	// The latest thing said, on one line and cut to about 120 characters: the agent's last message, else the user's.
@@ -3069,6 +3454,21 @@ type WaitingInput struct {
 	Images []string `json:"images,omitempty"`
 	// An agent's message (a send_message, a delegated task), not the user's: no app can take it back. Absent for the user's.
 	Agent *bool `json:"agent,omitempty"`
+}
+
+// ScheduledPrompt: A prompt the daemon sends to a session later, as the user would: at a time, or when the session's turn ends. It is kept until then (also across restarts) and is gone once sent or cancelled.
+type ScheduledPrompt struct {
+	ID      string `json:"id"`
+	Session string `json:"session"`
+	// App it is sent as.
+	App  string `json:"app"`
+	Text string `json:"text"`
+	// Unix ms it is sent at. Absent for one that waits for the turn's end (afterTurn).
+	At *int64 `json:"at,omitempty"`
+	// Sent when the turn that runs now ends. Absent for one sent at a time (at).
+	AfterTurn *bool `json:"afterTurn,omitempty"`
+	// Unix ms.
+	CreatedAt int64 `json:"createdAt"`
 }
 
 // ToolResult: A connector result returned to a guest as text ending in [result:ref]. Views draw a tool call whose text carries the ref with this result and the tool's template.

@@ -12,7 +12,13 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.ContextCompat
 import com.adamglin.phosphoricons.fill.Microphone
+import com.adamglin.phosphoricons.fill.Headphones
+import com.adamglin.phosphoricons.regular.Headphones
 import com.adamglin.phosphoricons.regular.Microphone
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.delay
 import dev.neoworks.neo.protocol.SlashCommand
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -84,7 +90,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.ui.graphics.vector.ImageVector
 import dev.neoworks.neo.NeoApp
+import dev.neoworks.neo.protocol.ScheduledPrompt
 import dev.neoworks.neo.protocol.WaitingInput
+import dev.neoworks.neo.schedule.ScheduleSheet
+import dev.neoworks.neo.schedule.ScheduledRow
+import dev.neoworks.neo.schedule.onLongPress
 import dev.neoworks.ui.ButtonSize
 import dev.neoworks.ui.ButtonVariant
 import dev.neoworks.ui.Icon
@@ -96,6 +106,9 @@ import dev.neoworks.ui.tokens.NeoTypography
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
 import dev.neoworks.neo.home.Shared
+
+/** How long after a turn ends the reply is read: its last message may still be arriving. */
+private const val REPLY_SETTLE_MS = 600L
 
 /** A picture picked on the phone: shown from [local] at once, sent as [path] once it is on the desktop. */
 private class Attachment(val local: Uri) {
@@ -124,6 +137,13 @@ fun Composer(
     /** Shared from another app: its text goes in the field and its pictures are attached, once. */
     incoming: Shared? = null,
     onIncomingTaken: () -> Unit = {},
+    /** What the agent's latest reply says, as speech (see [spokenReply]); read when a turn ends in hands-free mode. */
+    replyText: () -> String = { "" },
+    /** What waits to be sent to this chat later, the next due first. */
+    scheduled: List<ScheduledPrompt> = emptyList(),
+    /** Sends the text later: at the time (Unix ms), or null when this turn ends. Null hides it: a long press on Send does nothing. */
+    onSchedule: ((text: String, at: Long?) -> Unit)? = null,
+    onCancelScheduled: (String) -> Unit = {},
 ) {
     val colors = NeoTheme.colors
     val context = LocalContext.current
@@ -162,8 +182,42 @@ fun Composer(
     val askMic = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startRecording()
     }
+
+    // Hands-free: the reply is read aloud when the turn ends, then the phone listens and sends what
+    // is said after a pause. Off with the chat (or the app) leaving the screen.
+    val latestSend by rememberUpdatedState(onSend)
+    val latestTranscribe by rememberUpdatedState(transcribe)
+    val handsFree = remember(session) {
+        HandsFree(context, scope, recorder, { audio, format -> latestTranscribe(audio, format) }, send = { latestSend(it, false, emptyList()) })
+    }
+    DisposableEffect(handsFree) { onDispose { handsFree.release() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { handsFree.disable() }
+    val latestReply by rememberUpdatedState(replyText)
+    var wasRunning by remember(session) { mutableStateOf(running) }
+    LaunchedEffect(running) {
+        val was = wasRunning
+        wasRunning = running
+        if (running && !was) handsFree.turnStarted()
+        if (!running && was && handsFree.on) {
+            // The last of the reply is still arriving as the session's state changes.
+            delay(REPLY_SETTLE_MS)
+            handsFree.turnEnded(latestReply())
+        }
+    }
+    val askHandsFree = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) handsFree.enable(listen = !running)
+    }
+    fun toggleHandsFree() {
+        when {
+            handsFree.on -> handsFree.disable()
+            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ->
+                handsFree.enable(listen = !running)
+            else -> askHandsFree.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
     fun toggleMic() {
         when {
+            handsFree.on -> handsFree.tapMic()
             recording -> stopRecording()
             ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> startRecording()
             else -> askMic.launch(Manifest.permission.RECORD_AUDIO)
@@ -205,10 +259,22 @@ fun Composer(
         steer = false
     }
 
+    // Held on Send: what is typed goes later, at a time picked in a sheet. Not with pictures: the
+    // daemon keeps only the text.
+    var scheduling by remember { mutableStateOf(false) }
+    val canSchedule = onSchedule != null && ready && attachments.isEmpty()
+    fun scheduleAt(at: Long?) {
+        scheduling = false
+        onSchedule?.invoke(text.trim(), at)
+        field.clearText()
+        steer = false
+    }
+
     Column(
         modifier.fillMaxWidth().background(colors.canvas).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        if (scheduling) ScheduleSheet(text.trim(), running, onPick = ::scheduleAt, onDismiss = { scheduling = false })
         if (suggestions.isNotEmpty()) SlashMenu(suggestions) { field.setTextAndPlaceCursorAtEnd("/${it.name} ") }
         Column(
             Modifier
@@ -231,6 +297,7 @@ fun Composer(
                 }
                 Waiting(waiting, edit)
             }
+            ScheduledRow(scheduled, onCancelScheduled)
             if (attachments.isNotEmpty()) {
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 12.dp),
@@ -261,6 +328,10 @@ fun Composer(
                         if (text.isEmpty()) {
                             Text(
                                 when {
+                                    handsFree.phase == HandsFreePhase.Listening -> "Listening… tap the mic to send"
+                                    handsFree.phase == HandsFreePhase.Speaking -> "Reading the reply… tap the mic to answer"
+                                    handsFree.phase == HandsFreePhase.Sending -> "Writing out what you said…"
+                                    handsFree.on -> if (running) "Hands-free: waiting for the reply" else "Hands-free: tap the mic to speak"
                                     recording -> "Listening… tap the mic to stop"
                                     transcribing -> "Writing out what you said…"
                                     !running -> "Message, or / for commands"
@@ -286,17 +357,25 @@ fun Composer(
                     { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                     size = ButtonSize.Small,
                 )
-                if (transcribing) {
+                val listening = recording || handsFree.phase == HandsFreePhase.Listening
+                if (transcribing || handsFree.phase == HandsFreePhase.Sending) {
                     Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { LoadingSpinner(size = 16.dp, color = colors.muted) }
                 } else {
                     IconButton(
-                        if (recording) PhosphorIcons.Fill.Microphone else PhosphorIcons.Regular.Microphone,
-                        if (recording) "Stop recording" else "Speak",
+                        if (listening) PhosphorIcons.Fill.Microphone else PhosphorIcons.Regular.Microphone,
+                        if (listening) "Stop recording" else "Speak",
                         ::toggleMic,
-                        variant = if (recording) ButtonVariant.Danger else ButtonVariant.Ghost,
+                        variant = if (listening) ButtonVariant.Danger else ButtonVariant.Ghost,
                         size = ButtonSize.Small,
                     )
                 }
+                IconButton(
+                    if (handsFree.on) PhosphorIcons.Fill.Headphones else PhosphorIcons.Regular.Headphones,
+                    if (handsFree.on) "Turn hands-free off" else "Hands-free: read replies aloud and listen",
+                    ::toggleHandsFree,
+                    variant = if (handsFree.on) ButtonVariant.Surface else ButtonVariant.Ghost,
+                    size = ButtonSize.Small,
+                )
                 if (approvals != null) ApprovalsPicker(approvals, onApprovals)
                 AnimatedVisibility(running) { ModeToggle(steer) { steer = it } }
                 Spacer(Modifier.weight(1f))
@@ -310,6 +389,10 @@ fun Composer(
                         PhosphorIcons.Bold.ArrowUp,
                         if (running && !steer) "Queue" else "Send",
                         ::send,
+                        Modifier.onLongPress(enabled = canSchedule) {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            scheduling = true
+                        },
                         variant = ButtonVariant.Primary,
                         size = ButtonSize.Small,
                         iconSize = 18.dp,

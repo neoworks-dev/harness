@@ -40,6 +40,8 @@ import dev.neoworks.neo.session.SessionScreen
 import dev.neoworks.neo.session.SessionViewModel
 import dev.neoworks.neo.sessions.SessionsScreen
 import dev.neoworks.neo.sessions.sidebar
+import dev.neoworks.neo.spend.SpendScreen
+import dev.neoworks.neo.spend.SpendViewModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -172,6 +174,10 @@ fun HomeScreen(
                 nav.show(githubRoute(cwd))
                 closeDrawer()
             }
+            override fun openSpend() {
+                nav.show("spend")
+                closeDrawer()
+            }
             override fun pair() {
                 closeDrawer()
                 onPair()
@@ -204,6 +210,7 @@ fun HomeScreen(
                     onMenu = openDrawer,
                     // On top of its chat: back returns to it.
                     onOpenGithub = { cwd -> nav.navigate(githubRoute(cwd)) },
+                    onOpenChat = openChat,
                     onOpenAgent = { run ->
                         val child = run.subagent.child
                         if (child != null) {
@@ -249,6 +256,7 @@ fun HomeScreen(
                 )
             }
             composable("inbox") { InboxScreen(onMenu = openDrawer, onOpen = openChat) }
+            composable("spend") { SpendScreen(viewModel = viewModel(), onMenu = openDrawer) }
             composable("new") {
                 NewChatScreen(
                     onMenu = openDrawer,

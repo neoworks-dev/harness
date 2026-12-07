@@ -597,6 +597,11 @@
           "items": { "type": "string" },
           "description": "The agent's reply is done, but its turn stays open while subagents it started in the background run (Claude Code keeps its prompt open for them): what they are working on. Absent while the agent itself works, or no turn runs."
         },
+        "scheduled": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/ScheduledPrompt" },
+          "description": "Prompts waiting to be sent to the session (schedule.add), the next due first. Absent when none wait."
+        },
         "unseen": {
           "type": "boolean",
           "description": "A turn ended in the session since anyone last had it open (subscribed its view): what it did waits for the user to look. Absent when not. Kept across restarts."
@@ -680,6 +685,27 @@
         }
       },
       "required": ["app", "text"],
+      "additionalProperties": false
+    },
+    "ScheduledPrompt": {
+      "description": "A prompt the daemon sends to a session later, as the user would: at a time, or when the session's turn ends. It is kept until then (also across restarts) and is gone once sent or cancelled.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "session": { "type": "string" },
+        "app": { "type": "string", "description": "App it is sent as." },
+        "text": { "type": "string" },
+        "at": {
+          "type": "integer",
+          "description": "Unix ms it is sent at. Absent for one that waits for the turn's end (afterTurn)."
+        },
+        "afterTurn": {
+          "type": "boolean",
+          "description": "Sent when the turn that runs now ends. Absent for one sent at a time (at)."
+        },
+        "createdAt": { "type": "integer", "description": "Unix ms." }
+      },
+      "required": ["id", "session", "app", "text", "createdAt"],
       "additionalProperties": false
     },
     "ToolResult": {

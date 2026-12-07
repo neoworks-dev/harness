@@ -76,6 +76,14 @@ import com.adamglin.phosphoricons.regular.Terminal
 import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.bus.Reconnect
+import dev.neoworks.neo.protocol.ContextBreakdown
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.runtime.staticCompositionLocalOf
+import com.adamglin.phosphoricons.regular.Copy
+import com.adamglin.phosphoricons.regular.GitBranch
+import com.adamglin.phosphoricons.regular.PencilSimple
+import dev.neoworks.neo.home.Shared
 import dev.neoworks.neo.protocol.SessionUsage
 import dev.neoworks.neo.protocol.TextComponent
 import dev.neoworks.neo.protocol.ViewItem
@@ -113,6 +121,8 @@ fun SessionScreen(
     onOpenAgent: (SubagentRun) -> Unit = {},
     /** Opens the GitHub page of the folder the chat works in. */
     onOpenGithub: (cwd: String) -> Unit = {},
+    /** Opens another chat (a branch of this one). */
+    onOpenChat: (String) -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // No notifications for the session the user is looking at.
@@ -149,6 +159,7 @@ fun SessionScreen(
                 title = info?.title ?: "Session",
                 subtitle = listOfNotNull(info?.cwd?.let(::projectName), info?.harness).joinToString(" · "),
                 usage = info?.usage,
+                loadContext = viewModel::context,
                 running = running,
                 offline = state.connection !is BusState.Connected,
                 panels = panels.isNotEmpty(),
@@ -165,7 +176,20 @@ fun SessionScreen(
                     LoadingSpinner(Modifier.align(Alignment.Center), color = NeoTheme.colors.muted)
                 } else {
                     // A diff or image opened full screen from a row is held here, not by the row.
-                    OverlayHost { Chat(state, viewModel, imageUrl) }
+                    // A branch opens at once, what the user said there back in its input.
+                    val scope = rememberCoroutineScope()
+                    val branch: (String) -> Unit = remember(viewModel) {
+                        { ref ->
+                            scope.launch {
+                                val made = viewModel.branch(ref) ?: return@launch
+                                made.draft?.let { app.drafts.put(made.session.id, Shared(it)) }
+                                onOpenChat(made.session.id)
+                            }
+                        }
+                    }
+                    CompositionLocalProvider(LocalBranch provides branch) {
+                        OverlayHost { Chat(state, viewModel, imageUrl) }
+                    }
                     // The browser the agent drives, live, while it does.
                     LiveOverlay(viewModel, Modifier.align(Alignment.TopEnd).padding(12.dp))
                 }
@@ -190,8 +214,12 @@ fun SessionScreen(
                 approvals = info?.approvals,
                 onApprovals = { viewModel.send("/approvals $it") },
                 unqueue = viewModel::unqueue,
+                scheduled = info?.scheduled.orEmpty(),
+                onSchedule = viewModel::schedule,
+                onCancelScheduled = viewModel::cancelScheduled,
                 incoming = draft,
                 onIncomingTaken = { app.drafts.taken(state.id) },
+                replyText = { spokenReply(state.view?.items.orEmpty()) },
             )
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
@@ -228,6 +256,7 @@ private fun TopBar(
     title: String,
     subtitle: String,
     usage: SessionUsage?,
+    loadContext: suspend () -> ContextBreakdown?,
     running: Boolean,
     offline: Boolean,
     panels: Boolean,
@@ -266,7 +295,7 @@ private fun TopBar(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    UsageChip(usage)
+                    UsageChip(usage, loadContext = loadContext)
                 }
             }
             // Offline is the strip under the bar; then nothing here is live.
@@ -405,12 +434,19 @@ private fun UserItem(item: ViewItem) {
                 SelectionContainer { RenderComponent(item.component) }
             }
         }
-        // Where it was typed, when it wasn't here.
-        item.label?.takeIf { it != "phone" }?.let {
-            Text(it, Modifier.padding(top = 4.dp, end = 6.dp), style = NeoTypography.Caption, color = colors.faint)
+        // Where it was typed, when it wasn't here; and writing it again in a branch.
+        val branch = LocalBranch.current
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            item.label?.takeIf { it != "phone" }?.let {
+                Text(it, Modifier.padding(end = 2.dp), style = NeoTypography.Caption, color = colors.faint)
+            }
+            SmallAction(PhosphorIcons.Regular.PencilSimple, "Edit in a branch") { branch(item.ref) }
         }
     }
 }
+
+/** Branches the open chat at a view item (see SessionViewModel.branch); nothing outside a chat. */
+private val LocalBranch = staticCompositionLocalOf<(String) -> Unit> { {} }
 
 @Composable
 private fun AgentItem(item: ViewItem) {
@@ -419,6 +455,29 @@ private fun AgentItem(item: ViewItem) {
             Text(it, Modifier.padding(bottom = 4.dp), style = NeoTypography.Caption, color = NeoTheme.colors.muted)
         }
         SelectionContainer { RenderComponent(item.component) }
+        // A reply's own actions, quiet under it: copy it, or try another way from here.
+        if (item.kind == "agent") ReplyActions(item)
+    }
+}
+
+@Composable
+private fun ReplyActions(item: ViewItem) {
+    val clipboard = LocalClipboardManager.current
+    val branch = LocalBranch.current
+    Row(Modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+        SmallAction(PhosphorIcons.Regular.Copy, "Copy") { clipboard.setText(AnnotatedString(item.component.plainText())) }
+        SmallAction(PhosphorIcons.Regular.GitBranch, "Branch from here") { branch(item.ref) }
+    }
+}
+
+/** A faint icon a finger can hit: 36dp, the icon 15dp. */
+@Composable
+private fun SmallAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(36.dp).clip(CircleShape).clickable(onClickLabel = label, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, label, size = 15.dp, tint = NeoTheme.colors.faint)
     }
 }
 

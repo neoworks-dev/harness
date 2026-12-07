@@ -209,10 +209,43 @@
           "$ref": "#/$defs/LiveInputMessage"
         },
         {
+          "$ref": "#/$defs/SessionBranchMessage"
+        },
+        {
+          "$ref": "#/$defs/SessionBranchedMessage"
+        },
+        {
+          "$ref": "#/$defs/SessionContextMessage"
+        },
+        {
+          "$ref": "#/$defs/SessionContextResultMessage"
+        },
+        {
           "$ref": "#/$defs/SessionSearchMessage"
         },
         {
           "$ref": "#/$defs/SessionSearchResultMessage"
+        },
+        {
+          "$ref": "#/$defs/SpendGetMessage"
+        },
+        {
+          "$ref": "#/$defs/SpendResultMessage"
+        },
+        {
+          "$ref": "#/$defs/ScheduleAddMessage"
+        },
+        {
+          "$ref": "#/$defs/ScheduleAddedMessage"
+        },
+        {
+          "$ref": "#/$defs/ScheduleListMessage"
+        },
+        {
+          "$ref": "#/$defs/ScheduleListResultMessage"
+        },
+        {
+          "$ref": "#/$defs/ScheduleCancelMessage"
         }
       ],
       "discriminator": {
@@ -2258,6 +2291,209 @@
       "required": ["type", "text"],
       "additionalProperties": false
     },
+    "SessionBranchMessage": {
+      "description": "Client → daemon: a new session in the same folder, on the same harness, that starts knowing this one's conversation up to a view item. At a reply (or any item of a turn): up to the end of its turn. At what the user said: up to before it, the text handed back to write again. Replied to with session.branched.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.branch"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionBranch"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionBranch": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string",
+          "description": "The view item to branch at (its ref: u<seq>, m-<id>, t-<id>, c-<id>)."
+        }
+      },
+      "required": ["session", "ref"],
+      "additionalProperties": false
+    },
+    "SessionBranchedMessage": {
+      "description": "Daemon → client: reply to session.branch, the new session.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.branched"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionBranched"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionBranched": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "$ref": "session.schema.json#/$defs/SessionInfo"
+        },
+        "draft": {
+          "type": "string",
+          "description": "What the user said at the branch point, for the new session's input."
+        }
+      },
+      "required": ["session"],
+      "additionalProperties": false
+    },
+    "SessionContextMessage": {
+      "description": "Client → daemon: what fills a session's agent's context, estimated from its log since the context last started over (the session's start, a compaction, /clear). Replied to with session.context_result.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.context"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionContextRequest"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionContextRequest": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": ["session"],
+      "additionalProperties": false
+    },
+    "SessionContextResultMessage": {
+      "description": "Daemon → client: reply to session.context.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.context_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionContext"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionContext": {
+      "description": "What fills an agent's context, in tokens. The parts are estimates from the log's text; when the agent reported how much is used, they are scaled to fit it and what the log doesn't hold (system prompt, tool definitions, instructions) is the part `system`.",
+      "type": "object",
+      "properties": {
+        "used": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Tokens in the context as the agent last reported; absent when it didn't."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The model's context window."
+        },
+        "since": {
+          "$ref": "#/$defs/SessionContextSince",
+          "description": "Where the context last started over."
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SessionContextPart"
+          },
+          "description": "Biggest first; parts with nothing in them left out."
+        },
+        "largest": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SessionContextItem"
+          },
+          "description": "The biggest single entries (a file read, a command's output), biggest first."
+        }
+      },
+      "required": ["since", "parts", "largest"],
+      "additionalProperties": false
+    },
+    "SessionContextSince": {
+      "type": "string",
+      "enum": ["start", "compaction", "clear"]
+    },
+    "SessionContextKind": {
+      "type": "string",
+      "enum": [
+        "system",
+        "summary",
+        "user",
+        "agent",
+        "thinking",
+        "read",
+        "edit",
+        "execute",
+        "search",
+        "fetch",
+        "tools"
+      ]
+    },
+    "SessionContextPart": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SessionContextKind"
+        },
+        "tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "How many entries it is made of (messages, tool calls)."
+        }
+      },
+      "required": ["kind", "tokens", "count"],
+      "additionalProperties": false
+    },
+    "SessionContextItem": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/SessionContextKind"
+        },
+        "label": {
+          "type": "string",
+          "description": "What it is: a tool call's title, the start of a message."
+        },
+        "tokens": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "seq": {
+          "type": "integer",
+          "description": "The event it starts at."
+        }
+      },
+      "required": ["kind", "label", "tokens", "seq"],
+      "additionalProperties": false
+    },
     "SessionSearchMessage": {
       "description": "Client → daemon: finds words in every session's conversation (what the user said, the agent's replies, tool calls' titles). Each word matches as a prefix; all must be there. Replied to with session.search_result.",
       "type": "object",
@@ -2351,6 +2587,275 @@
         }
       },
       "required": ["session", "seq", "kind", "ts", "snippet"],
+      "additionalProperties": false
+    },
+    "SpendGetMessage": {
+      "description": "Client → daemon: what the agents cost, summed from the usage events with a cost that the sessions log: per day, per project (the session's working directory) and per harness. Replied to with spend.result.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "spend.get"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SpendGet"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SpendGet": {
+      "type": "object",
+      "properties": {
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 366,
+          "description": "How many days back, today included (default 30)."
+        },
+        "utcOffset": {
+          "type": "integer",
+          "description": "Where the client's days begin: its offset from UTC in minutes, east positive (default 0)."
+        }
+      },
+      "additionalProperties": false
+    },
+    "SpendResultMessage": {
+      "description": "Daemon → client: reply to spend.get.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "spend.result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SpendResult"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SpendResult": {
+      "description": "What was spent in the days asked for, in USD. Each list has the biggest first and leaves out what cost nothing; days has every day, the oldest first.",
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "number"
+        },
+        "days": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpendDay"
+          }
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpendProject"
+          }
+        },
+        "harnesses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpendHarness"
+          }
+        }
+      },
+      "required": ["total", "days", "projects", "harnesses"],
+      "additionalProperties": false
+    },
+    "SpendDay": {
+      "type": "object",
+      "properties": {
+        "day": {
+          "type": "string",
+          "description": "YYYY-MM-DD, by the offset asked for."
+        },
+        "cost": {
+          "type": "number"
+        }
+      },
+      "required": ["day", "cost"],
+      "additionalProperties": false
+    },
+    "SpendProject": {
+      "type": "object",
+      "properties": {
+        "cwd": {
+          "type": "string",
+          "description": "The working directory the sessions that spent it are in."
+        },
+        "cost": {
+          "type": "number"
+        },
+        "sessions": {
+          "type": "integer",
+          "description": "How many sessions spent in these days."
+        }
+      },
+      "required": ["cwd", "cost", "sessions"],
+      "additionalProperties": false
+    },
+    "SpendHarness": {
+      "type": "object",
+      "properties": {
+        "harness": {
+          "type": "string",
+          "description": "The agent that spent it (neo, claude, codex…)."
+        },
+        "cost": {
+          "type": "number"
+        }
+      },
+      "required": ["harness", "cost"],
+      "additionalProperties": false
+    },
+    "ScheduleAddMessage": {
+      "description": "Client → daemon: send a prompt to a session later, as the user would, at a time (at) or when the session's running turn ends (afterTurn): exactly one of the two. The daemon keeps it across restarts. Replied to with schedule.added.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "schedule.add"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ScheduleAdd"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "ScheduleAdd": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "app": {
+          "type": "string",
+          "description": "App the prompt is sent as."
+        },
+        "text": {
+          "type": "string"
+        },
+        "at": {
+          "type": "integer",
+          "description": "Unix ms to send it at; a time already past sends it at once."
+        },
+        "afterTurn": {
+          "type": "boolean",
+          "description": "Send it when the turn that runs now ends (at once if none runs)."
+        }
+      },
+      "required": ["session", "app", "text"],
+      "additionalProperties": false
+    },
+    "ScheduleAddedMessage": {
+      "description": "Daemon → client: reply to schedule.add, the prompt as it is kept.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "schedule.added"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "session.schema.json#/$defs/ScheduledPrompt"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "ScheduleListMessage": {
+      "description": "Client → daemon: the prompts waiting to be sent, of one session or of all, the next due first. Replied to with schedule.list_result. A session's info carries its own too (scheduled).",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "schedule.list"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ScheduleList"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "ScheduleList": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "Only this session's."
+        }
+      },
+      "additionalProperties": false
+    },
+    "ScheduleListResultMessage": {
+      "description": "Daemon → client: reply to schedule.list.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "schedule.list_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ScheduleListResult"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "ScheduleListResult": {
+      "type": "object",
+      "properties": {
+        "prompts": {
+          "type": "array",
+          "items": {
+            "$ref": "session.schema.json#/$defs/ScheduledPrompt"
+          }
+        }
+      },
+      "required": ["prompts"],
+      "additionalProperties": false
+    },
+    "ScheduleCancelMessage": {
+      "description": "Client → daemon: drop a scheduled prompt before it is sent. Acked, also when it was already sent.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "schedule.cancel"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ScheduleCancel"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "ScheduleCancel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "The scheduled prompt's id."
+        }
+      },
+      "required": ["id"],
       "additionalProperties": false
     },
     "FileChangedMessage": {

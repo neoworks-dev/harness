@@ -68,8 +68,19 @@ export type Envelope =
   | LiveEndMessage
   | LiveControlMessage
   | LiveInputMessage
+  | SessionBranchMessage
+  | SessionBranchedMessage
+  | SessionContextMessage
+  | SessionContextResultMessage
   | SessionSearchMessage
-  | SessionSearchResultMessage;
+  | SessionSearchResultMessage
+  | SpendGetMessage
+  | SpendResultMessage
+  | ScheduleAddMessage
+  | ScheduleAddedMessage
+  | ScheduleListMessage
+  | ScheduleListResultMessage
+  | ScheduleCancelMessage;
 
 export type EnvelopeTag = Envelope["topic"];
 
@@ -922,6 +933,95 @@ export interface LiveText {
   text: string;
 }
 
+/** Client → daemon: a new session in the same folder, on the same harness, that starts knowing this one's conversation up to a view item. At a reply (or any item of a turn): up to the end of its turn. At what the user said: up to before it, the text handed back to write again. Replied to with session.branched. */
+export interface SessionBranchMessage {
+  topic: "session.branch";
+  id: string;
+  payload: SessionBranch;
+}
+
+export interface SessionBranch {
+  session: string;
+  /** The view item to branch at (its ref: u<seq>, m-<id>, t-<id>, c-<id>). */
+  ref: string;
+}
+
+/** Daemon → client: reply to session.branch, the new session. */
+export interface SessionBranchedMessage {
+  topic: "session.branched";
+  id: string;
+  payload: SessionBranched;
+}
+
+export interface SessionBranched {
+  session: SessionInfo;
+  /** What the user said at the branch point, for the new session's input. */
+  draft?: string;
+}
+
+/** Client → daemon: what fills a session's agent's context, estimated from its log since the context last started over (the session's start, a compaction, /clear). Replied to with session.context_result. */
+export interface SessionContextMessage {
+  topic: "session.context";
+  id: string;
+  payload: SessionContextRequest;
+}
+
+export interface SessionContextRequest {
+  session: string;
+}
+
+/** Daemon → client: reply to session.context. */
+export interface SessionContextResultMessage {
+  topic: "session.context_result";
+  id: string;
+  payload: SessionContext;
+}
+
+/** What fills an agent's context, in tokens. The parts are estimates from the log's text; when the agent reported how much is used, they are scaled to fit it and what the log doesn't hold (system prompt, tool definitions, instructions) is the part `system`. */
+export interface SessionContext {
+  /** Tokens in the context as the agent last reported; absent when it didn't. */
+  used?: number;
+  /** The model's context window. */
+  size?: number;
+  /** Where the context last started over. */
+  since: SessionContextSince;
+  /** Biggest first; parts with nothing in them left out. */
+  parts: SessionContextPart[];
+  /** The biggest single entries (a file read, a command's output), biggest first. */
+  largest: SessionContextItem[];
+}
+
+export type SessionContextSince = "start" | "compaction" | "clear";
+
+export type SessionContextKind =
+  | "system"
+  | "summary"
+  | "user"
+  | "agent"
+  | "thinking"
+  | "read"
+  | "edit"
+  | "execute"
+  | "search"
+  | "fetch"
+  | "tools";
+
+export interface SessionContextPart {
+  kind: SessionContextKind;
+  tokens: number;
+  /** How many entries it is made of (messages, tool calls). */
+  count: number;
+}
+
+export interface SessionContextItem {
+  kind: SessionContextKind;
+  /** What it is: a tool call's title, the start of a message. */
+  label: string;
+  tokens: number;
+  /** The event it starts at. */
+  seq: number;
+}
+
 /** Client → daemon: finds words in every session's conversation (what the user said, the agent's replies, tool calls' titles). Each word matches as a prefix; all must be there. Replied to with session.search_result. */
 export interface SessionSearchMessage {
   topic: "session.search";
@@ -958,6 +1058,115 @@ export interface SessionSearchHit {
   /** Unix ms. */
   ts: number;
   snippet: string;
+}
+
+/** Client → daemon: what the agents cost, summed from the usage events with a cost that the sessions log: per day, per project (the session's working directory) and per harness. Replied to with spend.result. */
+export interface SpendGetMessage {
+  topic: "spend.get";
+  id: string;
+  payload: SpendGet;
+}
+
+export interface SpendGet {
+  /** How many days back, today included (default 30). */
+  days?: number;
+  /** Where the client's days begin: its offset from UTC in minutes, east positive (default 0). */
+  utcOffset?: number;
+}
+
+/** Daemon → client: reply to spend.get. */
+export interface SpendResultMessage {
+  topic: "spend.result";
+  id: string;
+  payload: SpendResult;
+}
+
+/** What was spent in the days asked for, in USD. Each list has the biggest first and leaves out what cost nothing; days has every day, the oldest first. */
+export interface SpendResult {
+  total: number;
+  days: SpendDay[];
+  projects: SpendProject[];
+  harnesses: SpendHarness[];
+}
+
+export interface SpendDay {
+  /** YYYY-MM-DD, by the offset asked for. */
+  day: string;
+  cost: number;
+}
+
+export interface SpendProject {
+  /** The working directory the sessions that spent it are in. */
+  cwd: string;
+  cost: number;
+  /** How many sessions spent in these days. */
+  sessions: number;
+}
+
+export interface SpendHarness {
+  /** The agent that spent it (neo, claude, codex…). */
+  harness: string;
+  cost: number;
+}
+
+/** Client → daemon: send a prompt to a session later, as the user would, at a time (at) or when the session's running turn ends (afterTurn): exactly one of the two. The daemon keeps it across restarts. Replied to with schedule.added. */
+export interface ScheduleAddMessage {
+  topic: "schedule.add";
+  id: string;
+  payload: ScheduleAdd;
+}
+
+export interface ScheduleAdd {
+  session: string;
+  /** App the prompt is sent as. */
+  app: string;
+  text: string;
+  /** Unix ms to send it at; a time already past sends it at once. */
+  at?: number;
+  /** Send it when the turn that runs now ends (at once if none runs). */
+  afterTurn?: boolean;
+}
+
+/** Daemon → client: reply to schedule.add, the prompt as it is kept. */
+export interface ScheduleAddedMessage {
+  topic: "schedule.added";
+  id: string;
+  payload: ScheduledPrompt;
+}
+
+/** Client → daemon: the prompts waiting to be sent, of one session or of all, the next due first. Replied to with schedule.list_result. A session's info carries its own too (scheduled). */
+export interface ScheduleListMessage {
+  topic: "schedule.list";
+  id: string;
+  payload: ScheduleList;
+}
+
+export interface ScheduleList {
+  /** Only this session's. */
+  session?: string;
+}
+
+/** Daemon → client: reply to schedule.list. */
+export interface ScheduleListResultMessage {
+  topic: "schedule.list_result";
+  id: string;
+  payload: ScheduleListResult;
+}
+
+export interface ScheduleListResult {
+  prompts: ScheduledPrompt[];
+}
+
+/** Client → daemon: drop a scheduled prompt before it is sent. Acked, also when it was already sent. */
+export interface ScheduleCancelMessage {
+  topic: "schedule.cancel";
+  id: string;
+  payload: ScheduleCancel;
+}
+
+export interface ScheduleCancel {
+  /** The scheduled prompt's id. */
+  id: string;
 }
 
 /** Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client. */
@@ -1337,6 +1546,8 @@ export interface SessionInfo {
   asking?: number;
   /** The agent's reply is done, but its turn stays open while subagents it started in the background run (Claude Code keeps its prompt open for them): what they are working on. Absent while the agent itself works, or no turn runs. */
   waitingOn?: string[];
+  /** Prompts waiting to be sent to the session (schedule.add), the next due first. Absent when none wait. */
+  scheduled?: ScheduledPrompt[];
   /** A turn ended in the session since anyone last had it open (subscribed its view): what it did waits for the user to look. Absent when not. Kept across restarts. */
   unseen?: boolean;
   /** The latest thing said, on one line and cut to about 120 characters: the agent's last message, else the user's. */
@@ -1377,6 +1588,21 @@ export interface WaitingInput {
   images?: string[];
   /** An agent's message (a send_message, a delegated task), not the user's: no app can take it back. Absent for the user's. */
   agent?: boolean;
+}
+
+/** A prompt the daemon sends to a session later, as the user would: at a time, or when the session's turn ends. It is kept until then (also across restarts) and is gone once sent or cancelled. */
+export interface ScheduledPrompt {
+  id: string;
+  session: string;
+  /** App it is sent as. */
+  app: string;
+  text: string;
+  /** Unix ms it is sent at. Absent for one that waits for the turn's end (afterTurn). */
+  at?: number;
+  /** Sent when the turn that runs now ends. Absent for one sent at a time (at). */
+  afterTurn?: boolean;
+  /** Unix ms. */
+  createdAt: number;
 }
 
 /** A connector result returned to a guest as text ending in [result:ref]. Views draw a tool call whose text carries the ref with this result and the tool's template. */

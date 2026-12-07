@@ -55,12 +55,48 @@ data class SessionInfo(
     /** What the agents ask before they act: ask | review | edits | auto (/approvals). */
     val approvals: String? = null,
     val usage: SessionUsage? = null,
+    /** Prompts waiting to be sent to the session (schedule.add), the next due first. */
+    val scheduled: List<ScheduledPrompt>? = null,
 ) {
     val running: Boolean get() = state == "running"
 }
 
 @Serializable
 data class WaitingInput(val app: String? = null, val text: String = "", val agent: String? = null)
+
+/**
+ * A prompt the daemon sends to a session later: at [at] (Unix ms), or, with [afterTurn], when the
+ * turn that runs now ends.
+ */
+@Serializable
+data class ScheduledPrompt(
+    val id: String,
+    val session: String,
+    val app: String,
+    val text: String,
+    val at: Long? = null,
+    val afterTurn: Boolean? = null,
+    val createdAt: Long = 0,
+)
+
+/** What the agents cost over some days (spend.get), in USD; each list has the biggest first. */
+@Serializable
+data class Spend(
+    val total: Double = 0.0,
+    val days: List<SpendDay> = emptyList(),
+    val projects: List<SpendProject> = emptyList(),
+    val harnesses: List<SpendHarness> = emptyList(),
+)
+
+/** [day] is YYYY-MM-DD. */
+@Serializable
+data class SpendDay(val day: String, val cost: Double)
+
+@Serializable
+data class SpendProject(val cwd: String, val cost: Double, val sessions: Int = 0)
+
+@Serializable
+data class SpendHarness(val harness: String, val cost: Double)
 
 @Serializable
 data class SessionUsage(
@@ -186,6 +222,27 @@ data class SearchHit(val session: String, val seq: Long, val kind: String, val t
 @Serializable
 private data class SearchResultPayload(val hits: List<SearchHit> = emptyList())
 
+/** What fills an agent's context (session.context): parts biggest first, and the biggest entries. */
+@Serializable
+data class ContextBreakdown(
+    val used: Long? = null,
+    val size: Long? = null,
+    /** start | compaction | clear: where the context last started over. */
+    val since: String = "start",
+    val parts: List<ContextPart> = emptyList(),
+    val largest: List<ContextItem> = emptyList(),
+)
+
+@Serializable
+private data class BranchedPayload(val session: SessionInfo, val draft: String? = null)
+
+/** kind: system, summary, user, agent, thinking, read, edit, execute, search, fetch, tools. */
+@Serializable
+data class ContextPart(val kind: String, val tokens: Long, val count: Int = 0)
+
+@Serializable
+data class ContextItem(val kind: String, val label: String, val tokens: Long, val seq: Long)
+
 @Serializable
 private data class LiveEndPayload(val app: String, val stream: String, val session: String? = null)
 
@@ -227,6 +284,13 @@ sealed interface Incoming {
     data class SubagentEnded(val session: String, val ts: Long, val id: String, val stopReason: String?, val error: String?) : Incoming
     /** Reply to session.search: the best match first. */
     data class SearchResult(val id: String, val hits: List<SearchHit>) : Incoming
+    /** Reply to spend.get. */
+    data class SpendResult(val id: String, val spend: Spend) : Incoming
+    /** Reply to schedule.add: the prompt as the daemon keeps it. */
+    data class ScheduleAdded(val id: String, val prompt: ScheduledPrompt) : Incoming
+    data class ContextResult(val id: String, val context: ContextBreakdown) : Incoming
+    /** The chat a branch made, and what the user said at the branch point to write again. */
+    data class Branched(val id: String, val session: SessionInfo, val draft: String?) : Incoming
     /** What an app shows live while the agent drives it (Kit's tab), for a session followed. */
     data class LiveFrameIn(val frame: LiveFrame) : Incoming
     /** A live stream stopped. */
@@ -251,6 +315,8 @@ sealed interface Incoming {
             is GithubResult -> id
             is DiffResult -> id
             is SearchResult -> id
+            is SpendResult -> id
+            is ScheduleAdded -> id
             is Other -> id
             else -> null
         }
@@ -289,6 +355,10 @@ sealed interface Incoming {
                     DiffResult(id ?: return null, it.session, it.ref, it.path, it.lines)
                 }
                 "session.search_result" -> SearchResult(id ?: return null, decode(SearchResultPayload.serializer()).hits)
+                "spend.result" -> SpendResult(id ?: return null, decode(Spend.serializer()))
+                "schedule.added" -> ScheduleAdded(id ?: return null, decode(ScheduledPrompt.serializer()))
+                "session.context_result" -> ContextResult(id ?: return null, decode(ContextBreakdown.serializer()))
+                "session.branched" -> decode(BranchedPayload.serializer()).let { Branched(id ?: return null, it.session, it.draft) }
                 "live.frame" -> LiveFrameIn(decode(LiveFrame.serializer()))
                 "live.end" -> decode(LiveEndPayload.serializer()).let { LiveEnded(it.app, it.stream, it.session) }
                 "github.result" -> GithubResult(id ?: return null, (payload as? JsonObject)?.get("value") ?: JsonNull)
@@ -430,6 +500,42 @@ object Outgoing {
     fun sessionSearch(id: String, query: String, limit: Int = 60): JsonObject = frame("session.search", id) {
         put("query", query)
         put("limit", limit)
+    }
+
+    /**
+     * What the agents cost in the last [days] days; replied to with spend.result. [utcOffsetMinutes]
+     * is where the phone's days begin.
+     */
+    fun spendGet(id: String, days: Int, utcOffsetMinutes: Int): JsonObject = frame("spend.get", id) {
+        put("days", days)
+        put("utcOffset", utcOffsetMinutes)
+    }
+
+    /**
+     * Sends [text] to [session] later: at [at] (Unix ms), or, with [at] null, when the turn that
+     * runs now ends. Replied to with schedule.added.
+     */
+    fun scheduleAdd(id: String, session: String, text: String, at: Long?): JsonObject = frame("schedule.add", id) {
+        put("session", session)
+        put("app", CLIENT_NAME)
+        put("text", text)
+        if (at != null) put("at", at) else put("afterTurn", true)
+    }
+
+    /** Drops a scheduled prompt before it is sent. Acked. */
+    fun scheduleCancel(id: String, prompt: String): JsonObject = frame("schedule.cancel", id) {
+        put("id", prompt)
+    }
+
+    /** What fills [session]'s agent's context; replied to with session.context_result. */
+    fun sessionContext(id: String, session: String): JsonObject = frame("session.context", id) {
+        put("session", session)
+    }
+
+    /** A new chat that knows [session]'s conversation up to the view item [ref]; replied to with session.branched. */
+    fun sessionBranch(id: String, session: String, ref: String): JsonObject = frame("session.branch", id) {
+        put("session", session)
+        put("ref", ref)
     }
 
     /** Takes over what a live stream shows ([take]), or hands it back. Acked. */

@@ -59,6 +59,7 @@ import com.adamglin.phosphoricons.fill.PushPin
 import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.CaretUp
 import com.adamglin.phosphoricons.regular.ChatsCircle
+import com.adamglin.phosphoricons.regular.CurrencyDollar
 import com.adamglin.phosphoricons.regular.Folder
 import com.adamglin.phosphoricons.regular.GithubLogo
 import com.adamglin.phosphoricons.regular.NotePencil
@@ -85,6 +86,8 @@ interface DrawerActions {
     fun openOverview()
     /** The GitHub page of the repository in [cwd]. */
     fun openGithub(cwd: String)
+    /** What the agents cost. */
+    fun openSpend()
     fun newChat()
     fun pair()
     fun pickProject(cwd: String?)
@@ -130,6 +133,8 @@ fun Drawer(
                     NavRow(PhosphorIcons.Regular.GithubLogo, "GitHub · ${projectName(githubCwd)}", onClick = { actions.openGithub(githubCwd) })
                 }
             }
+
+            item(key = "spend") { NavRow(PhosphorIcons.Regular.CurrencyDollar, "Spend", onClick = actions::openSpend) }
 
             item(key = "project") {
                 ProjectPicker(project, lists.projects, picking, onToggle = { picking = !picking }) {

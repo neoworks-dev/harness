@@ -49,7 +49,9 @@ import { SessionSummaries } from "./summaries.ts";
 import { type ConnectUpstream, connectMcp } from "./gateway/upstream.ts";
 import { type Client, Hub, PROTOCOL_VERSION } from "./hub.ts";
 import { LiveRelay } from "./live.ts";
+import { PromptScheduler } from "./schedule.ts";
 import { SearchIndex } from "./search.ts";
+import { Spend } from "./spend.ts";
 import type { Logger } from "./log.ts";
 import type { DaemonPaths } from "./paths.ts";
 import type { RemoteListen } from "./remote.ts";
@@ -340,6 +342,16 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     if (event.type !== "user_message") return;
     if (event.app !== MESSAGES_APP && event.app !== "delegate") messenger.newRound(session);
   });
+  // Prompts the user set to be sent later (schedule.*). It sends through the hub and asks the
+  // sessions, both made below; it only needs them once something is due.
+  const scheduler = new PromptScheduler({
+    store,
+    send: ({ session, app, text }) => hub.sendInput(session, app, text),
+    running: (session) => sessions.info(session)?.state === "running",
+    exists: (session) => sessions.info(session) !== undefined,
+    changed: (session) => sessions.changed(session),
+    log,
+  });
   const sessions = new SessionManager(store, agent, {
     describe: (sessionId) => {
       const info: Partial<SessionInfo> = {
@@ -347,6 +359,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         harness: harnessOf(sessionId),
         approvals: settings.approvals(sessionId),
       };
+      const scheduled = scheduler.list(sessionId);
+      if (scheduled.length > 0) info.scheduled = scheduled;
       const asking = asker.asking(sessionId);
       if (asking > 0) info.asking = asking;
       if (store.unseen(sessionId)) info.unseen = true;
@@ -476,6 +490,9 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   );
   sessions.onRemove((session) => views.forget(session));
   sessions.onRemove((session) => search.forget(session));
+  sessions.onRemove((session) => scheduler.forget(session));
+  // Made further down, once the hub is there; the actions' Revert reaches it then.
+  let review: Review | undefined;
   const actions = new ActionRunner({
     store,
     sessions,
@@ -486,6 +503,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     cancelAgent: (session, id) => delegate.cancel(session, id) || guests.cancelNative(session, id),
     todos,
     surfaces,
+    revertFile: (session, turn, path) =>
+      review?.revertTurnFile(session, turn, path) ?? Promise.resolve(false),
   });
   const notice = (session: string, text: string, tone?: "muted" | "danger"): void => {
     store.append(
@@ -545,6 +564,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   if (agent.name === "neo") harnessOptions.own = agent.name;
   const harnesses = new Harnesses(harnessOptions);
   const terminals = new Terminals({ home: options.defaultCwd });
+  const spends = new Spend(store);
   const hub = new Hub(
     store,
     sessions,
@@ -575,8 +595,11 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       remoteTerminals: options.remote?.terminals !== false,
       live,
       search,
+      spend: (days, utcOffset) => spends.of({ days, utcOffset, now: Date.now(), main: agent.name }),
+      schedule: scheduler,
     },
   );
+  scheduler.start();
   // The agent's write/edit results carry diffs; each one means a file changed on disk.
   store.onAppend(({ session, event }) => {
     if (event.type !== "tool_call_update") return;
@@ -585,7 +608,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     }
   });
   // In edits mode the turn's edits are already written; a card offers to put them back.
-  new Review({
+  review = new Review({
     store,
     asker,
     approvals: (session) => settings.approvals(session),
@@ -653,6 +676,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       await stdioServers.close();
       await connectors.close();
       hub.close();
+      scheduler.close();
       stopSearch();
       search.close();
       store.close();

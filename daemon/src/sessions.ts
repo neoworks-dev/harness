@@ -24,6 +24,7 @@ import type {
   Work,
 } from "@neoworks-dev/neo-protocol/types";
 import type { ConnectorSnapshot } from "./gateway/registry.ts";
+import { branchEvents, seqOfRef } from "./branch.ts";
 import { handoffSummary } from "./handoff.ts";
 import type { Logger } from "./log.ts";
 import { MESSAGES_APP } from "./messages.ts";
@@ -280,6 +281,39 @@ export class SessionManager {
     // A delegated session gets its harness and settings from the delegation, not the user's last.
     if (params.parent === undefined) this.options.created?.(row.id);
     return this.toInfo(row);
+  }
+
+  /**
+   * A new chat in the same folder, on the same harness, that starts knowing `sessionId`'s
+   * conversation up to the view item `ref` (see branch.ts). `draft`: what the user said there,
+   * when the branch is at it, to write again.
+   */
+  branch(sessionId: string, ref: string): { info: SessionInfo; draft?: string } {
+    const row = this.store.getSession(sessionId);
+    if (!row) throw new NotFoundError(`no session ${sessionId}`);
+    const records = this.store.read(sessionId);
+    const seq = seqOfRef(records, ref);
+    if (seq === undefined) throw new NotFoundError(`no item ${ref} in ${sessionId}`);
+    const { events, draft } = branchEvents(records, seq);
+    const title = row.title ? `${row.title} (branch)` : undefined;
+    const info = this.create({ cwd: row.cwd, title });
+    for (const { event, ts } of events) this.store.append(info.id, event, ts);
+    // On the harness the first one runs on, whatever this one inherited.
+    const harness = this.harness(sessionId);
+    if (this.harness(info.id) !== harness) {
+      const change: SessionEvent = {
+        type: "setting_changed",
+        harness: "daemon",
+        option: "harness",
+        value: harness,
+      };
+      this.store.append(info.id, change);
+    }
+    const where = row.title ? `“${row.title}”` : "another chat";
+    this.store.append(info.id, { type: "notice", text: `Branched from ${where}` });
+    const made: { info: SessionInfo; draft?: string } = { info: this.info(info.id) ?? info };
+    if (draft !== undefined) made.draft = draft;
+    return made;
   }
 
   info(id: string): SessionInfo | undefined {

@@ -27,6 +27,16 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.neoworks.neo.protocol.SessionUsage
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import dev.neoworks.neo.protocol.ContextBreakdown
 import dev.neoworks.ui.NeoTheme
 import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoTypography
@@ -51,9 +61,34 @@ fun formatTokens(n: Long): String = when {
     else -> String.format(Locale.US, "%.1fM", n / 1_000_000.0).replace(".0M", "M")
 }
 
-/** The ring, the percentage and the cost, for the chat's top bar; nothing when nothing was used. */
+/** What a part of the context is called (session.context's kinds). */
+fun contextPartName(kind: String): String = when (kind) {
+    "system" -> "System, tools, instructions"
+    "summary" -> "Summary of earlier"
+    "user" -> "Your messages"
+    "agent" -> "Replies"
+    "thinking" -> "Thinking"
+    "read" -> "Files read"
+    "edit" -> "Edits"
+    "execute" -> "Commands"
+    "search" -> "Searches"
+    "fetch" -> "Web"
+    else -> "Other tools"
+}
+
+/** Where the context last started over, as the breakdown says under its title. */
+fun contextSince(since: String): String = when (since) {
+    "compaction" -> "Since the last compaction"
+    "clear" -> "Since /clear"
+    else -> "Since the chat started"
+}
+
+/**
+ * The ring, the percentage and the cost, for the chat's top bar; nothing when nothing was used. A
+ * tap shows the tokens, and with [loadContext] what fills the context.
+ */
 @Composable
-fun UsageChip(usage: SessionUsage?, modifier: Modifier = Modifier) {
+fun UsageChip(usage: SessionUsage?, modifier: Modifier = Modifier, loadContext: (suspend () -> ContextBreakdown?)? = null) {
     if (usage == null) return
     val colors = NeoTheme.colors
     val fraction = contextFraction(usage)
@@ -102,6 +137,11 @@ fun UsageChip(usage: SessionUsage?, modifier: Modifier = Modifier) {
                 usage.inputTokens?.let { UsageLine("Input", formatTokens(it)) }
                 usage.outputTokens?.let { UsageLine("Output", formatTokens(it)) }
                 cost?.let { UsageLine("Cost", formatCost(it)) }
+                if (loadContext != null) {
+                    var breakdown by remember { mutableStateOf<ContextBreakdown?>(null) }
+                    LaunchedEffect(Unit) { breakdown = loadContext() }
+                    breakdown?.takeIf { it.parts.isNotEmpty() }?.let { ContextParts(it) }
+                }
             }
         }
     }
@@ -112,5 +152,54 @@ private fun UsageLine(label: String, value: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(label, Modifier.weight(1f), style = NeoTypography.Caption, color = NeoTheme.colors.muted)
         Text(value, style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium))
+    }
+}
+
+/** The colours of the context's parts, in the order the parts come (biggest first). */
+@Composable
+private fun partColors(): List<Color> {
+    val c = NeoTheme.colors
+    return listOf(c.accent, c.success, c.warning, c.danger, c.muted, c.accent.copy(alpha = 0.5f), c.success.copy(alpha = 0.5f), c.warning.copy(alpha = 0.5f), c.faint)
+}
+
+/** What fills the context: a bar of its parts, each part's line, then the biggest entries. */
+@Composable
+private fun ContextParts(breakdown: ContextBreakdown) {
+    val colors = NeoTheme.colors
+    val palette = partColors()
+    val total = breakdown.parts.sumOf { it.tokens }.coerceAtLeast(1)
+    Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+        Text("What fills it", style = NeoTypography.Caption.copy(fontWeight = FontWeight.SemiBold))
+        Text(contextSince(breakdown.since), style = NeoTypography.Caption, color = colors.faint)
+        Row(Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp))) {
+            breakdown.parts.forEachIndexed { i, part ->
+                val share = part.tokens.toFloat() / total
+                if (share > 0f) Box(Modifier.weight(share).fillMaxHeight().background(palette[i % palette.size]))
+            }
+        }
+        breakdown.parts.forEachIndexed { i, part ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(8.dp).clip(CircleShape).background(palette[i % palette.size]))
+                Text(contextPartName(part.kind), Modifier.weight(1f), style = NeoTypography.Caption, color = colors.muted)
+                Text(formatTokens(part.tokens), style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium))
+            }
+        }
+        if (breakdown.largest.isNotEmpty()) {
+            Text("Biggest", Modifier.padding(top = 4.dp), style = NeoTypography.Caption.copy(fontWeight = FontWeight.SemiBold))
+            breakdown.largest.take(5).forEach { item ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        item.label.ifBlank { contextPartName(item.kind) },
+                        Modifier.weight(1f).widthIn(max = 220.dp),
+                        style = NeoTypography.Caption,
+                        color = colors.muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(formatTokens(item.tokens), style = NeoTypography.Caption)
+                }
+            }
+        }
     }
 }

@@ -119,6 +119,7 @@ fun NewChatScreen(
                 if (agent != null && agent != created.session.harness) {
                     app.bus.request { Outgoing.sessionInput(it, id, "/harness $agent") }
                 }
+                app.notifier.prompted(id)
                 app.bus.request { Outgoing.sessionInput(it, id, text, images = images) }
                 id
             }.onSuccess(onCreated).onFailure {

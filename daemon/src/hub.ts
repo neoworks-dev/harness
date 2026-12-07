@@ -8,6 +8,7 @@ import type {
   HarnessSettings,
   SessionEventRecord,
   SpeechAudio,
+  SpendResult,
   Theme,
   UiAction,
   UserSettings,
@@ -22,9 +23,11 @@ import type { SessionStore } from "./store.ts";
 import type { Terminals } from "./terminals.ts";
 import type { LiveRelay } from "./live.ts";
 import type { SearchIndex } from "./search.ts";
+import type { PromptScheduler } from "./schedule.ts";
 import type { ConnectorRegistry } from "./gateway/registry.ts";
 import { parseViewKey, type ViewManager, viewKey } from "./view/views.ts";
 import { BadRequestError, type FocusManager } from "./focus.ts";
+import { contextOf } from "./context.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -77,6 +80,10 @@ export interface HubParts {
   live?: LiveRelay<Client>;
   /** Every session's conversation, searchable (session.search). */
   search?: SearchIndex;
+  /** What the agents cost over the last `days` days (spend.get). */
+  spend?: (days: number, utcOffset: number) => SpendResult;
+  /** The prompts waiting to be sent to sessions (schedule.*). */
+  schedule?: PromptScheduler;
 }
 
 /** What a command can do with the client that ran it. */
@@ -589,7 +596,6 @@ export class Hub {
       }
       case "session.input": {
         const { session, app, text, images, steer } = msg.payload;
-        const { focus } = this.parts;
         const command = this.parts.command?.(session, text, {
           askSecret: (title, placeholder, signal) => {
             const question: Parameters<Hub["askSecret"]>[1] = { session, title };
@@ -602,18 +608,7 @@ export class Hub {
           this.settle(client, msg.id, command);
           return;
         }
-        if (text.trim() === "/clear") {
-          this.sessions.clearContext(session);
-        } else if (focus && text.trim() === "/new") {
-          if (!this.sessions.info(session)) throw new NotFoundError(`no session ${session}`);
-          focus.fresh(session, app);
-        } else {
-          // Before queueing, so the turn already sees the new focus.
-          focus?.followInput(session, app);
-          const expanded = this.parts.expand?.(session, text);
-          const sent = expanded ?? { text, shown: undefined };
-          this.sessions.input(session, app, sent.text, images, sent.shown, steer === true);
-        }
+        this.deliver(session, app, text, images, steer === true);
         if (msg.id !== undefined) this.send(client, { topic: "bus.ack", id: msg.id });
         return;
       }
@@ -847,8 +842,53 @@ export class Hub {
         this.send(client, { topic: "session.search_result", id: msg.id, payload: { hits } });
         return;
       }
+      case "session.branch": {
+        const { info, draft } = this.sessions.branch(msg.payload.session, msg.payload.ref);
+        const payload = draft === undefined ? { session: info } : { session: info, draft };
+        this.send(client, { topic: "session.branched", id: msg.id, payload });
+        return;
+      }
+      case "session.branched":
+        this.fail(client, msg.id, "bad_request", "session.branched is daemon → client only");
+        return;
+      case "session.context": {
+        const { session } = msg.payload;
+        if (!this.store.getSession(session)) throw new NotFoundError(`no session ${session}`);
+        const payload = contextOf(this.store.read(session));
+        this.send(client, { topic: "session.context_result", id: msg.id, payload });
+        return;
+      }
+      case "session.context_result":
+        this.fail(client, msg.id, "bad_request", "session.context_result is daemon → client only");
+        return;
       case "session.search_result":
         this.fail(client, msg.id, "bad_request", "session.search_result is daemon → client only");
+        return;
+      case "spend.get": {
+        if (!this.parts.spend) throw new BadRequestError("this daemon doesn't tell what it cost");
+        const { days, utcOffset } = msg.payload;
+        const payload = this.parts.spend(days ?? 30, utcOffset ?? 0);
+        this.send(client, { topic: "spend.result", id: msg.id, payload });
+        return;
+      }
+      case "schedule.add": {
+        const prompt = this.requireSchedule().add(msg.payload);
+        this.send(client, { topic: "schedule.added", id: msg.id, payload: prompt });
+        return;
+      }
+      case "schedule.list": {
+        const prompts = this.requireSchedule().list(msg.payload.session);
+        this.send(client, { topic: "schedule.list_result", id: msg.id, payload: { prompts } });
+        return;
+      }
+      case "schedule.cancel":
+        this.requireSchedule().cancel(msg.payload.id);
+        this.send(client, { topic: "bus.ack", id: msg.id });
+        return;
+      case "spend.result":
+      case "schedule.added":
+      case "schedule.list_result":
+        this.fail(client, msg.id, "bad_request", `${msg.topic} is daemon → client only`);
         return;
       case "live.frame": {
         const live = this.requireLive();
@@ -925,6 +965,50 @@ export class Hub {
       );
     }
     return terminals;
+  }
+
+  /** Input that is not a command: /clear and /new, or a prompt queued for the session's agent. */
+  private deliver(
+    session: string,
+    app: string,
+    text: string,
+    images: string[] | undefined,
+    steer: boolean,
+  ): void {
+    const { focus } = this.parts;
+    if (text.trim() === "/clear") {
+      this.sessions.clearContext(session);
+    } else if (focus && text.trim() === "/new") {
+      if (!this.sessions.info(session)) throw new NotFoundError(`no session ${session}`);
+      focus.fresh(session, app);
+    } else {
+      // Before queueing, so the turn already sees the new focus.
+      focus?.followInput(session, app);
+      const expanded = this.parts.expand?.(session, text);
+      const sent = expanded ?? { text, shown: undefined };
+      this.sessions.input(session, app, sent.text, images, sent.shown, steer);
+    }
+  }
+
+  /**
+   * Sends a prompt the way session.input would, with no client in front of it (a scheduled
+   * one). A command that needs to ask the user for a secret gets no answer.
+   */
+  sendInput(session: string, app: string, text: string): void {
+    if (!this.sessions.info(session)) throw new NotFoundError(`no session ${session}`);
+    const command = this.parts.command?.(session, text, {
+      askSecret: () => Promise.resolve(undefined),
+    });
+    if (command) {
+      command.catch((err: unknown) => this.log.error(`${session}: ${text.trim()}: ${String(err)}`));
+      return;
+    }
+    this.deliver(session, app, text, undefined, false);
+  }
+
+  private requireSchedule(): PromptScheduler {
+    if (!this.parts.schedule) throw new BadRequestError("this daemon doesn't schedule prompts");
+    return this.parts.schedule;
   }
 
   private requireLive(): LiveRelay<Client> {

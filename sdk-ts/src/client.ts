@@ -16,6 +16,7 @@ import type {
   LiveFrame,
   LiveFrameMessage,
   LiveInput,
+  ScheduledPrompt,
   SecretRequest,
   SessionCreateParams,
   SessionInfo,
@@ -23,6 +24,7 @@ import type {
   SessionSearchHit,
   WaitingInput,
   SessionSettingsPayload,
+  SpendResult,
   Theme,
   UiAction,
 } from "@neoworks-dev/neo-protocol/types";
@@ -359,6 +361,42 @@ export class Client {
   ): Promise<SessionSearchHit[]> {
     const { hits } = await this.connection.request("session.search", { query, ...options });
     return hits;
+  }
+
+  /**
+   * What the agents cost over the last `days` days (default 30): per day, per project and per
+   * harness, in USD, summed from the usage events the sessions log. `utcOffset` (minutes, east
+   * positive) is where the days begin; default UTC.
+   */
+  spend(options: { days?: number; utcOffset?: number } = {}): Promise<SpendResult> {
+    return this.connection.request("spend.get", options);
+  }
+
+  /**
+   * Sends `text` to a session later, as the user would: at the time `at` (unix ms) or, with
+   * `afterTurn`, when the turn that runs now ends. Kept by the daemon across restarts.
+   */
+  schedule(
+    session: string,
+    text: string,
+    when: { at: number } | { afterTurn: true },
+    options: { app?: string } = {},
+  ): Promise<ScheduledPrompt> {
+    const app = options.app ?? this.defaultApp();
+    return this.connection.request("schedule.add", { session, app, text, ...when });
+  }
+
+  /** The prompts waiting to be sent, of one session or of all, the next due first. */
+  async scheduled(session?: string): Promise<ScheduledPrompt[]> {
+    const payload: { session?: string } = {};
+    if (session !== undefined) payload.session = session;
+    const { prompts } = await this.connection.request("schedule.list", payload);
+    return prompts;
+  }
+
+  /** Drops a scheduled prompt before it is sent. */
+  unschedule(id: string): Promise<void> {
+    return this.connection.request("schedule.cancel", { id });
   }
 
   // ---- Live views (live.*): what an app shows while the agent drives it, for the user only ----

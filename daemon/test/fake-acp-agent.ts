@@ -356,12 +356,13 @@ async function prompt(params: {
         });
       }
     }
-    update(sessionId, {
+    const ended: Record<string, unknown> = {
       sessionUpdate: "compaction_update",
       compactionId: id,
       status: "completed",
-      ...(task === "compact whole" ? { summary: [{ type: "text", text: summary }] } : {}),
-    });
+    };
+    if (task === "compact whole") ended.summary = [{ type: "text", text: summary }];
+    update(sessionId, ended);
     return { stopReason: "end_turn" };
   } else if (task === "commands") {
     listCommands(sessionId, [{ name: "review", description: "Review again" }]);

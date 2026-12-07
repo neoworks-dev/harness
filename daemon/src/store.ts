@@ -4,6 +4,7 @@ import type {
   AppComponent,
   ConnectorKind,
   LaunchSpec,
+  ScheduledPrompt,
   SessionEvent,
   SessionEventRecord,
 } from "@neoworks-dev/neo-protocol/types";
@@ -109,7 +110,19 @@ const SCHEMA = `
     app  TEXT PRIMARY KEY,
     data TEXT NOT NULL
   ) STRICT;
+  CREATE TABLE IF NOT EXISTS scheduled (
+    id   TEXT PRIMARY KEY,
+    data TEXT NOT NULL
+  ) STRICT;
 `;
+
+/**
+ * What a session's log says about its cost, in log order: a usage event that carries a cost
+ * (the agent's cumulative total so far), or a change of the session's harness.
+ */
+export type CostEvent =
+  | { kind: "cost"; ts: number; agent?: string; cost: number }
+  | { kind: "harness"; ts: number; harness: string };
 
 function toRow(r: SessionDbRow): SessionRow {
   const row: SessionRow = {
@@ -296,6 +309,43 @@ export class SessionStore {
       .map(toRecord);
   }
 
+  /**
+   * The events of the session that say what it cost, oldest first (see spend.ts). Through the
+   * type index, so only these events are read, not the whole log.
+   */
+  costEvents(session: string): CostEvent[] {
+    const rows = this.db
+      .query<
+        {
+          type: string;
+          ts: number;
+          agent: string | null;
+          cost: number | null;
+          option: string | null;
+          value: string | null;
+        },
+        [string]
+      >(
+        `SELECT type, ts, json_extract(data, '$.agent') AS agent, json_extract(data, '$.cost') AS cost,
+                json_extract(data, '$.option') AS option, json_extract(data, '$.value') AS value
+         FROM events INDEXED BY events_by_type
+         WHERE session = ? AND type IN ('usage', 'setting_changed') ORDER BY seq`,
+      )
+      .all(session);
+    const events: CostEvent[] = [];
+    for (const row of rows) {
+      if (row.type === "usage") {
+        if (typeof row.cost !== "number") continue;
+        const event: CostEvent = { kind: "cost", ts: row.ts, cost: row.cost };
+        if (row.agent !== null) event.agent = row.agent;
+        events.push(event);
+      } else if (row.option === "harness" && row.value !== null) {
+        events.push({ kind: "harness", ts: row.ts, harness: row.value });
+      }
+    }
+    return events;
+  }
+
   /** Somebody looked at the session: what it holds now is seen. Whether that changed anything. */
   markSeen(session: string): boolean {
     const changes = this.db
@@ -360,6 +410,28 @@ export class SessionStore {
       .map((r) => {
         const connector: StoredConnector = JSON.parse(r.data);
         return connector;
+      });
+  }
+
+  /** Keeps a scheduled prompt (see schedule.ts), replacing the one with its id. */
+  saveScheduled(prompt: ScheduledPrompt): void {
+    this.db
+      .query("INSERT OR REPLACE INTO scheduled (id, data) VALUES (?, ?)")
+      .run(prompt.id, JSON.stringify(prompt));
+  }
+
+  /** Whether there was one with this id. */
+  deleteScheduled(id: string): boolean {
+    return this.db.query("DELETE FROM scheduled WHERE id = ?").run(id).changes > 0;
+  }
+
+  loadScheduled(): ScheduledPrompt[] {
+    return this.db
+      .query<{ data: string }, []>("SELECT data FROM scheduled")
+      .all()
+      .map((r) => {
+        const prompt: ScheduledPrompt = JSON.parse(r.data);
+        return prompt;
       });
   }
 

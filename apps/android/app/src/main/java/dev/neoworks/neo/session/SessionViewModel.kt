@@ -92,6 +92,8 @@ class SessionViewModel(
     private val withCommands: Boolean = false,
     /** Follow one subagent's work (view.subscribe with agent) instead of the session's view. */
     private val agent: String? = null,
+    /** Told when the user sends a message from here: the turn it starts is the phone's (a live notification). */
+    private val onPrompt: (session: String) -> Unit = {},
 ) : ViewModel() {
     private val _state = MutableStateFlow(SessionState(id, info = store?.get(id), connection = bus.state.value, agent = agent))
     val state: StateFlow<SessionState> = _state.asStateFlow()
@@ -164,6 +166,19 @@ class SessionViewModel(
         (ask { Outgoing.sessionSettings(it, id) }.first as? Incoming.Settings)?.harnesses.orEmpty()
 
     /** Writes out a recording; null when it failed (the error goes to the snackbar). */
+    /** A new chat that knows this one up to the item [ref]; null (and a failure shown) when it couldn't be made. */
+    suspend fun branch(ref: String): Incoming.Branched? {
+        val (reply, error) = ask { Outgoing.sessionBranch(it, id, ref) }
+        error?.let(::fail)
+        return reply as? Incoming.Branched
+    }
+
+    /** What fills the chat's agent's context; null when the daemon couldn't say (an older one). */
+    suspend fun context(): dev.neoworks.neo.protocol.ContextBreakdown? {
+        val (reply, _) = ask { Outgoing.sessionContext(it, id) }
+        return (reply as? Incoming.ContextResult)?.context
+    }
+
     suspend fun transcribe(base64: String, format: String): String? {
         val (reply, error) = ask { Outgoing.speechTranscribe(it, base64, format) }
         error?.let(::fail)
@@ -221,10 +236,23 @@ class SessionViewModel(
     /** [images]: desktop paths of pictures already uploaded (Assets.upload). */
     fun send(text: String, steer: Boolean = false, images: List<String> = emptyList()) {
         if (text.isBlank() && images.isEmpty()) return
+        if (agent == null) onPrompt(id)
         act { Outgoing.sessionInput(it, id, text, steer, images) }
     }
 
     fun cancel() = act { Outgoing.sessionCancel(it, id) }
+
+    /**
+     * Has the daemon send [text] to the chat later: at [at] (Unix ms), or, with null, when the turn
+     * that runs now ends. The chat's info lists it (scheduled) from then until it is sent.
+     */
+    fun schedule(text: String, at: Long?) {
+        if (text.isBlank()) return
+        act { Outgoing.scheduleAdd(it, id, text, at) }
+    }
+
+    /** Drops a scheduled prompt of the chat before it is sent. */
+    fun cancelScheduled(prompt: String) = act { Outgoing.scheduleCancel(it, prompt) }
 
     /** Takes over what is shown live ([take]) or hands it back; the agent's calls to it wait meanwhile. */
     fun liveControl(take: Boolean) {
@@ -312,7 +340,7 @@ class SessionViewModel(
 
         fun factory(app: NeoApp, id: String, withCommands: Boolean = false, agent: String? = null): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { SessionViewModel(app.bus, id, app.sessionStore, app.viewLeases, withCommands, agent) }
+                initializer { SessionViewModel(app.bus, id, app.sessionStore, app.viewLeases, withCommands, agent, app.notifier::prompted) }
             }
 
         /**

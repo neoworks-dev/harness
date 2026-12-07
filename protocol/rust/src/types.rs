@@ -88,8 +88,19 @@ pub enum Envelope {
     LiveEndMessage(LiveEndMessage),
     LiveControlMessage(LiveControlMessage),
     LiveInputMessage(LiveInputMessage),
+    SessionBranchMessage(SessionBranchMessage),
+    SessionBranchedMessage(SessionBranchedMessage),
+    SessionContextMessage(SessionContextMessage),
+    SessionContextResultMessage(SessionContextResultMessage),
     SessionSearchMessage(SessionSearchMessage),
     SessionSearchResultMessage(SessionSearchResultMessage),
+    SpendGetMessage(SpendGetMessage),
+    SpendResultMessage(SpendResultMessage),
+    ScheduleAddMessage(ScheduleAddMessage),
+    ScheduleAddedMessage(ScheduleAddedMessage),
+    ScheduleListMessage(ScheduleListMessage),
+    ScheduleListResultMessage(ScheduleListResultMessage),
+    ScheduleCancelMessage(ScheduleCancelMessage),
     /// A variant this version doesn't know; re-serializes unchanged.
     Unknown(serde_json::Value),
 }
@@ -364,12 +375,56 @@ impl Serialize for Envelope {
                 "live.input",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
+            Envelope::SessionBranchMessage(v) => (
+                "session.branch",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SessionBranchedMessage(v) => (
+                "session.branched",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SessionContextMessage(v) => (
+                "session.context",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SessionContextResultMessage(v) => (
+                "session.context_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
             Envelope::SessionSearchMessage(v) => (
                 "session.search",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::SessionSearchResultMessage(v) => (
                 "session.search_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SpendGetMessage(v) => (
+                "spend.get",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SpendResultMessage(v) => (
+                "spend.result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::ScheduleAddMessage(v) => (
+                "schedule.add",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::ScheduleAddedMessage(v) => (
+                "schedule.added",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::ScheduleListMessage(v) => (
+                "schedule.list",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::ScheduleListResultMessage(v) => (
+                "schedule.list_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::ScheduleCancelMessage(v) => (
+                "schedule.cancel",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::Unknown(v) => return v.serialize(serializer),
@@ -587,11 +642,44 @@ impl<'de> Deserialize<'de> for Envelope {
             "live.input" => serde_json::from_value(value)
                 .map(Envelope::LiveInputMessage)
                 .map_err(D::Error::custom),
+            "session.branch" => serde_json::from_value(value)
+                .map(Envelope::SessionBranchMessage)
+                .map_err(D::Error::custom),
+            "session.branched" => serde_json::from_value(value)
+                .map(Envelope::SessionBranchedMessage)
+                .map_err(D::Error::custom),
+            "session.context" => serde_json::from_value(value)
+                .map(Envelope::SessionContextMessage)
+                .map_err(D::Error::custom),
+            "session.context_result" => serde_json::from_value(value)
+                .map(Envelope::SessionContextResultMessage)
+                .map_err(D::Error::custom),
             "session.search" => serde_json::from_value(value)
                 .map(Envelope::SessionSearchMessage)
                 .map_err(D::Error::custom),
             "session.search_result" => serde_json::from_value(value)
                 .map(Envelope::SessionSearchResultMessage)
+                .map_err(D::Error::custom),
+            "spend.get" => serde_json::from_value(value)
+                .map(Envelope::SpendGetMessage)
+                .map_err(D::Error::custom),
+            "spend.result" => serde_json::from_value(value)
+                .map(Envelope::SpendResultMessage)
+                .map_err(D::Error::custom),
+            "schedule.add" => serde_json::from_value(value)
+                .map(Envelope::ScheduleAddMessage)
+                .map_err(D::Error::custom),
+            "schedule.added" => serde_json::from_value(value)
+                .map(Envelope::ScheduleAddedMessage)
+                .map_err(D::Error::custom),
+            "schedule.list" => serde_json::from_value(value)
+                .map(Envelope::ScheduleListMessage)
+                .map_err(D::Error::custom),
+            "schedule.list_result" => serde_json::from_value(value)
+                .map(Envelope::ScheduleListResultMessage)
+                .map_err(D::Error::custom),
+            "schedule.cancel" => serde_json::from_value(value)
+                .map(Envelope::ScheduleCancelMessage)
                 .map_err(D::Error::custom),
             _ => Ok(Envelope::Unknown(value)),
         }
@@ -1000,6 +1088,30 @@ impl From<LiveInputMessage> for Envelope {
     }
 }
 
+impl From<SessionBranchMessage> for Envelope {
+    fn from(v: SessionBranchMessage) -> Self {
+        Envelope::SessionBranchMessage(v)
+    }
+}
+
+impl From<SessionBranchedMessage> for Envelope {
+    fn from(v: SessionBranchedMessage) -> Self {
+        Envelope::SessionBranchedMessage(v)
+    }
+}
+
+impl From<SessionContextMessage> for Envelope {
+    fn from(v: SessionContextMessage) -> Self {
+        Envelope::SessionContextMessage(v)
+    }
+}
+
+impl From<SessionContextResultMessage> for Envelope {
+    fn from(v: SessionContextResultMessage) -> Self {
+        Envelope::SessionContextResultMessage(v)
+    }
+}
+
 impl From<SessionSearchMessage> for Envelope {
     fn from(v: SessionSearchMessage) -> Self {
         Envelope::SessionSearchMessage(v)
@@ -1009,6 +1121,48 @@ impl From<SessionSearchMessage> for Envelope {
 impl From<SessionSearchResultMessage> for Envelope {
     fn from(v: SessionSearchResultMessage) -> Self {
         Envelope::SessionSearchResultMessage(v)
+    }
+}
+
+impl From<SpendGetMessage> for Envelope {
+    fn from(v: SpendGetMessage) -> Self {
+        Envelope::SpendGetMessage(v)
+    }
+}
+
+impl From<SpendResultMessage> for Envelope {
+    fn from(v: SpendResultMessage) -> Self {
+        Envelope::SpendResultMessage(v)
+    }
+}
+
+impl From<ScheduleAddMessage> for Envelope {
+    fn from(v: ScheduleAddMessage) -> Self {
+        Envelope::ScheduleAddMessage(v)
+    }
+}
+
+impl From<ScheduleAddedMessage> for Envelope {
+    fn from(v: ScheduleAddedMessage) -> Self {
+        Envelope::ScheduleAddedMessage(v)
+    }
+}
+
+impl From<ScheduleListMessage> for Envelope {
+    fn from(v: ScheduleListMessage) -> Self {
+        Envelope::ScheduleListMessage(v)
+    }
+}
+
+impl From<ScheduleListResultMessage> for Envelope {
+    fn from(v: ScheduleListResultMessage) -> Self {
+        Envelope::ScheduleListResultMessage(v)
+    }
+}
+
+impl From<ScheduleCancelMessage> for Envelope {
+    fn from(v: ScheduleCancelMessage) -> Self {
+        Envelope::ScheduleCancelMessage(v)
     }
 }
 
@@ -2408,6 +2562,151 @@ pub struct LiveText {
     pub text: String,
 }
 
+/// Client → daemon: a new session in the same folder, on the same harness, that starts knowing this one's conversation up to a view item. At a reply (or any item of a turn): up to the end of its turn. At what the user said: up to before it, the text handed back to write again. Replied to with session.branched.
+/// Tagged `topic: "session.branch"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionBranchMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionBranch,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionBranch {
+    #[serde(rename = "session")]
+    pub session: String,
+    /// The view item to branch at (its ref: u<seq>, m-<id>, t-<id>, c-<id>).
+    #[serde(rename = "ref")]
+    pub r#ref: String,
+}
+
+/// Daemon → client: reply to session.branch, the new session.
+/// Tagged `topic: "session.branched"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionBranchedMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionBranched,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionBranched {
+    #[serde(rename = "session")]
+    pub session: SessionInfo,
+    /// What the user said at the branch point, for the new session's input.
+    #[serde(rename = "draft", default, skip_serializing_if = "Option::is_none")]
+    pub draft: Option<String>,
+}
+
+/// Client → daemon: what fills a session's agent's context, estimated from its log since the context last started over (the session's start, a compaction, /clear). Replied to with session.context_result.
+/// Tagged `topic: "session.context"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionContextMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionContextRequest,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionContextRequest {
+    #[serde(rename = "session")]
+    pub session: String,
+}
+
+/// Daemon → client: reply to session.context.
+/// Tagged `topic: "session.context_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionContextResultMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionContext,
+}
+
+/// What fills an agent's context, in tokens. The parts are estimates from the log's text; when the agent reported how much is used, they are scaled to fit it and what the log doesn't hold (system prompt, tool definitions, instructions) is the part `system`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionContext {
+    /// Tokens in the context as the agent last reported; absent when it didn't.
+    #[serde(rename = "used", default, skip_serializing_if = "Option::is_none")]
+    pub used: Option<i64>,
+    /// The model's context window.
+    #[serde(rename = "size", default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<i64>,
+    /// Where the context last started over.
+    #[serde(rename = "since")]
+    pub since: SessionContextSince,
+    /// Biggest first; parts with nothing in them left out.
+    #[serde(rename = "parts")]
+    pub parts: Vec<SessionContextPart>,
+    /// The biggest single entries (a file read, a command's output), biggest first.
+    #[serde(rename = "largest")]
+    pub largest: Vec<SessionContextItem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SessionContextSince {
+    #[serde(rename = "start")]
+    Start,
+    #[serde(rename = "compaction")]
+    Compaction,
+    #[serde(rename = "clear")]
+    Clear,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SessionContextKind {
+    #[serde(rename = "system")]
+    System,
+    #[serde(rename = "summary")]
+    Summary,
+    #[serde(rename = "user")]
+    User,
+    #[serde(rename = "agent")]
+    Agent,
+    #[serde(rename = "thinking")]
+    Thinking,
+    #[serde(rename = "read")]
+    Read,
+    #[serde(rename = "edit")]
+    Edit,
+    #[serde(rename = "execute")]
+    Execute,
+    #[serde(rename = "search")]
+    Search,
+    #[serde(rename = "fetch")]
+    Fetch,
+    #[serde(rename = "tools")]
+    Tools,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionContextPart {
+    #[serde(rename = "kind")]
+    pub kind: SessionContextKind,
+    #[serde(rename = "tokens")]
+    pub tokens: i64,
+    /// How many entries it is made of (messages, tool calls).
+    #[serde(rename = "count")]
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionContextItem {
+    #[serde(rename = "kind")]
+    pub kind: SessionContextKind,
+    /// What it is: a tool call's title, the start of a message.
+    #[serde(rename = "label")]
+    pub label: String,
+    #[serde(rename = "tokens")]
+    pub tokens: i64,
+    /// The event it starts at.
+    #[serde(rename = "seq")]
+    pub seq: i64,
+}
+
 /// Client → daemon: finds words in every session's conversation (what the user said, the agent's replies, tool calls' titles). Each word matches as a prefix; all must be there. Replied to with session.search_result.
 /// Tagged `topic: "session.search"` inside [`Envelope`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -2470,6 +2769,166 @@ pub struct SessionSearchHit {
     pub ts: i64,
     #[serde(rename = "snippet")]
     pub snippet: String,
+}
+
+/// Client → daemon: what the agents cost, summed from the usage events with a cost that the sessions log: per day, per project (the session's working directory) and per harness. Replied to with spend.result.
+/// Tagged `topic: "spend.get"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpendGetMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SpendGet,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpendGet {
+    /// How many days back, today included (default 30).
+    #[serde(rename = "days", default, skip_serializing_if = "Option::is_none")]
+    pub days: Option<i64>,
+    /// Where the client's days begin: its offset from UTC in minutes, east positive (default 0).
+    #[serde(rename = "utcOffset", default, skip_serializing_if = "Option::is_none")]
+    pub utc_offset: Option<i64>,
+}
+
+/// Daemon → client: reply to spend.get.
+/// Tagged `topic: "spend.result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpendResultMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SpendResult,
+}
+
+/// What was spent in the days asked for, in USD. Each list has the biggest first and leaves out what cost nothing; days has every day, the oldest first.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpendResult {
+    #[serde(rename = "total")]
+    pub total: f64,
+    #[serde(rename = "days")]
+    pub days: Vec<SpendDay>,
+    #[serde(rename = "projects")]
+    pub projects: Vec<SpendProject>,
+    #[serde(rename = "harnesses")]
+    pub harnesses: Vec<SpendHarness>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpendDay {
+    /// YYYY-MM-DD, by the offset asked for.
+    #[serde(rename = "day")]
+    pub day: String,
+    #[serde(rename = "cost")]
+    pub cost: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpendProject {
+    /// The working directory the sessions that spent it are in.
+    #[serde(rename = "cwd")]
+    pub cwd: String,
+    #[serde(rename = "cost")]
+    pub cost: f64,
+    /// How many sessions spent in these days.
+    #[serde(rename = "sessions")]
+    pub sessions: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpendHarness {
+    /// The agent that spent it (neo, claude, codex…).
+    #[serde(rename = "harness")]
+    pub harness: String,
+    #[serde(rename = "cost")]
+    pub cost: f64,
+}
+
+/// Client → daemon: send a prompt to a session later, as the user would, at a time (at) or when the session's running turn ends (afterTurn): exactly one of the two. The daemon keeps it across restarts. Replied to with schedule.added.
+/// Tagged `topic: "schedule.add"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleAddMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: ScheduleAdd,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleAdd {
+    #[serde(rename = "session")]
+    pub session: String,
+    /// App the prompt is sent as.
+    #[serde(rename = "app")]
+    pub app: String,
+    #[serde(rename = "text")]
+    pub text: String,
+    /// Unix ms to send it at; a time already past sends it at once.
+    #[serde(rename = "at", default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+    /// Send it when the turn that runs now ends (at once if none runs).
+    #[serde(rename = "afterTurn", default, skip_serializing_if = "Option::is_none")]
+    pub after_turn: Option<bool>,
+}
+
+/// Daemon → client: reply to schedule.add, the prompt as it is kept.
+/// Tagged `topic: "schedule.added"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleAddedMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: ScheduledPrompt,
+}
+
+/// Client → daemon: the prompts waiting to be sent, of one session or of all, the next due first. Replied to with schedule.list_result. A session's info carries its own too (scheduled).
+/// Tagged `topic: "schedule.list"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleListMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: ScheduleList,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleList {
+    /// Only this session's.
+    #[serde(rename = "session", default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+/// Daemon → client: reply to schedule.list.
+/// Tagged `topic: "schedule.list_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleListResultMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: ScheduleListResult,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleListResult {
+    #[serde(rename = "prompts")]
+    pub prompts: Vec<ScheduledPrompt>,
+}
+
+/// Client → daemon: drop a scheduled prompt before it is sent. Acked, also when it was already sent.
+/// Tagged `topic: "schedule.cancel"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleCancelMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: ScheduleCancel,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduleCancel {
+    /// The scheduled prompt's id.
+    #[serde(rename = "id")]
+    pub id: String,
 }
 
 /// Both ways, no reply: a file was changed. The daemon sends it when the agent's write/edit changes a file; an app sends it after saving, and the daemon passes it on to every other client.
@@ -3565,6 +4024,9 @@ pub struct SessionInfo {
     /// The agent's reply is done, but its turn stays open while subagents it started in the background run (Claude Code keeps its prompt open for them): what they are working on. Absent while the agent itself works, or no turn runs.
     #[serde(rename = "waitingOn", default, skip_serializing_if = "Option::is_none")]
     pub waiting_on: Option<Vec<String>>,
+    /// Prompts waiting to be sent to the session (schedule.add), the next due first. Absent when none wait.
+    #[serde(rename = "scheduled", default, skip_serializing_if = "Option::is_none")]
+    pub scheduled: Option<Vec<ScheduledPrompt>>,
     /// A turn ended in the session since anyone last had it open (subscribed its view): what it did waits for the user to look. Absent when not. Kept across restarts.
     #[serde(rename = "unseen", default, skip_serializing_if = "Option::is_none")]
     pub unseen: Option<bool>,
@@ -3632,6 +4094,29 @@ pub struct WaitingInput {
     /// An agent's message (a send_message, a delegated task), not the user's: no app can take it back. Absent for the user's.
     #[serde(rename = "agent", default, skip_serializing_if = "Option::is_none")]
     pub agent: Option<bool>,
+}
+
+/// A prompt the daemon sends to a session later, as the user would: at a time, or when the session's turn ends. It is kept until then (also across restarts) and is gone once sent or cancelled.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScheduledPrompt {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "session")]
+    pub session: String,
+    /// App it is sent as.
+    #[serde(rename = "app")]
+    pub app: String,
+    #[serde(rename = "text")]
+    pub text: String,
+    /// Unix ms it is sent at. Absent for one that waits for the turn's end (afterTurn).
+    #[serde(rename = "at", default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+    /// Sent when the turn that runs now ends. Absent for one sent at a time (at).
+    #[serde(rename = "afterTurn", default, skip_serializing_if = "Option::is_none")]
+    pub after_turn: Option<bool>,
+    /// Unix ms.
+    #[serde(rename = "createdAt")]
+    pub created_at: i64,
 }
 
 /// A connector result returned to a guest as text ending in [result:ref]. Views draw a tool call whose text carries the ref with this result and the tool's template.
