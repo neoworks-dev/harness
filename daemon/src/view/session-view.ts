@@ -5,6 +5,7 @@ import type { AppLibrary, CallTool, Program } from "@neoworks/neoui";
 import type {
   Block,
   Component,
+  DiffContent,
   DiffLine,
   ItemState,
   ListItem,
@@ -23,6 +24,7 @@ import type {
 import type { Logger } from "../log.ts";
 import { MAIN, MESSAGES_APP } from "../messages.ts";
 import { diffLines } from "./diff.ts";
+import { countOf } from "../edits.ts";
 import { GrowingMarkdown, parseMarkdown } from "./markdown.ts";
 import { isNeoUiTemplate, NeoUiDocs, templateData } from "./neoui.ts";
 import { recognize } from "./recognize.ts";
@@ -679,27 +681,26 @@ export class SessionView {
    * undefined when it changed none.
    */
   private turnFiles(seq: number): ViewOp | undefined {
-    const files = new Map<string, { before?: string; after: string }>();
+    // Each file's edits in order: a diff may be only the snippet an edit replaced (Claude Code's
+    // Edit), so the counts add up each edit's own (see edits.ts).
+    const files = new Map<string, DiffContent[]>();
     for (const call of this.turnCalls) {
       if (call.status !== "completed") continue;
       for (const c of call.content ?? []) {
         if (c.type !== "diff") continue;
-        const known = files.get(c.path);
-        if (known) known.after = c.newText;
-        else files.set(c.path, { before: c.oldText, after: c.newText });
+        files.set(c.path, [...(files.get(c.path) ?? []), c]);
       }
     }
     if (files.size === 0) return undefined;
     let added = 0;
     let removed = 0;
     const rows: Component[] = [];
-    for (const [path, { before, after }] of files) {
-      const lines = diffLines(before, after, 0);
-      const plus = lines.filter((l) => l.kind === "add").length;
-      const minus = lines.filter((l) => l.kind === "remove").length;
+    for (const [path, diffs] of files) {
+      const { added: plus, removed: minus } = countOf(diffs);
       added += plus;
       removed += minus;
-      const counts = before === undefined ? `new · +${plus}` : `+${plus} −${minus}`;
+      const created = diffs[0]?.oldText === undefined || diffs[0]?.oldText === null;
+      const counts = created ? `new · +${plus}` : `+${plus} −${minus}`;
       rows.push({
         type: "row",
         gap: "s",

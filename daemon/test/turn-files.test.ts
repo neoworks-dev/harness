@@ -93,3 +93,27 @@ test("Revert puts one file back as it was before the turn and tells the agent", 
   expect(store.read("s").at(-1)?.event).toMatchObject({ type: "edits_reverted" });
   expect(await review.revertTurnFile("s", 6, join(dir, "other.ts"))).toBe(false);
 });
+
+test("Revert undoes a snippet edit (Claude Code's Edit logs only what it replaced)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "turn-files-"));
+  const file = join(dir, "a.ts");
+  writeFileSync(file, "a\nB\nc\n");
+  const store = new SessionStore(":memory:");
+  store.createSession({ id: "s", cwd: dir });
+  const events: SessionEvent[] = [
+    { type: "user_message", app: "phone", text: "capitalise b" },
+    ...edit("e1", file, "b", "B"),
+    { type: "turn_ended", stopReason: "end_turn" },
+  ];
+  for (const event of events) store.append("s", event);
+  const review = new Review({
+    store,
+    asker: {} as never,
+    approvals: () => "ask",
+    fileChanged: () => {},
+    prompt: () => {},
+    log: silentLogger,
+  });
+  expect(await review.revertTurnFile("s", 4, file)).toBe(true);
+  expect(readFileSync(file, "utf8")).toBe("a\nb\nc\n");
+});

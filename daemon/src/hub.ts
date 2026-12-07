@@ -15,6 +15,8 @@ import type {
   ViewPage,
 } from "@neoworks-dev/neo-protocol/types";
 import { validateEnvelope } from "@neoworks-dev/neo-protocol/validate";
+import { readFile } from "node:fs/promises";
+import { isAbsolute, join } from "node:path";
 import type { AssetStore } from "./assets.ts";
 import type { GithubRun } from "./github.ts";
 import type { Logger } from "./log.ts";
@@ -871,14 +873,23 @@ export class Hub {
       }
       case "session.change": {
         const { session, path } = msg.payload;
-        if (!this.store.getSession(session)) throw new NotFoundError(`no session ${session}`);
-        const lines = changeOf(this.store.read(session), path);
-        if (!lines) throw new NotFoundError(`${session} didn't change ${path}`);
-        this.send(client, {
-          topic: "session.change_result",
-          id: msg.id,
-          payload: { session, path, lines },
-        });
+        const row = this.store.getSession(session);
+        if (!row) throw new NotFoundError(`no session ${session}`);
+        const { id } = msg;
+        // The file as it is now, which the session's edits are undone on (a relative path is the
+        // session's folder's).
+        const answer = readFile(isAbsolute(path) ? path : join(row.cwd, path), "utf8")
+          .catch(() => undefined)
+          .then((current) => {
+            const lines = changeOf(this.store.read(session), path, current);
+            if (!lines) throw new NotFoundError(`${session} didn't change ${path}`);
+            return {
+              topic: "session.change_result" as const,
+              id,
+              payload: { session, path, lines },
+            };
+          });
+        this.settle(client, id, answer);
         return;
       }
       case "session.changes_result":

@@ -14,6 +14,7 @@ import type {
   ToolCallContent,
 } from "@neoworks-dev/neo-protocol/types";
 import type { Answer, Asker } from "./asker.ts";
+import { editsOf, inStyleOf, undo } from "./edits.ts";
 import type { Logger } from "./log.ts";
 import type { Approvals } from "./settings.ts";
 import type { SessionStore } from "./store.ts";
@@ -301,7 +302,8 @@ export class Review {
 
   /**
    * Puts `path` back as it was before the turn that ended at `turnEnd` (the view's changed-files
-   * card, neo.revert), from that turn's edits in the log, if it still has the turn's last content.
+   * card, neo.revert): that turn's edits undone on the file as it is (see edits.ts), so a snippet
+   * edit reverts too, and an edit made since that touches the same text keeps it where it is.
    * Appends edits_reverted, as every revert does. False when that turn didn't change the file.
    */
   async revertTurnFile(session: string, turnEnd: number, path: string): Promise<boolean> {
@@ -309,20 +311,21 @@ export class Review {
     const end = records.find((r) => r.seq === turnEnd);
     if (end?.event.type !== "turn_ended") return false;
     const start = records.findLast((r) => r.seq < turnEnd && r.event.type === "user_message");
-    const status = new Map<string, string>();
-    const diffs = new Map<string, DiffContent[]>();
-    for (const { seq, event } of records) {
-      if (seq <= (start?.seq ?? 0) || seq > turnEnd) continue;
-      if (event.type !== "tool_call" && event.type !== "tool_call_update") continue;
-      if (event.status !== undefined) status.set(event.toolCallId, event.status);
-      if (event.type !== "tool_call_update" || event.content === undefined) continue;
-      const found = event.content.filter((c): c is DiffContent => c.type === "diff");
-      if (found.length > 0) diffs.set(event.toolCallId, found);
+    const file = editsOf(records, (start?.seq ?? 0) + 1, turnEnd).get(path);
+    if (!file) return false;
+    const name = this.display(session, path);
+    const current = await readFile(path, "utf8").catch(() => undefined);
+    const undone = undo(current, file.diffs);
+    const event: SessionEvent = { type: "edits_reverted", paths: [] };
+    if (undone === undefined) {
+      event.skipped = [name];
+    } else {
+      if (undone.before === undefined) await rm(path, { force: true });
+      else await writeFile(path, inStyleOf(undone.before, current));
+      event.paths = [name];
+      this.options.fileChanged(path, session);
     }
-    const done = [...diffs].filter(([id]) => status.get(id) === "completed").flatMap(([, d]) => d);
-    const files = fold(done);
-    if (!files.has(path)) return false;
-    await this.revert(session, files, [path]);
+    this.options.store.append(session, event);
     return true;
   }
 
