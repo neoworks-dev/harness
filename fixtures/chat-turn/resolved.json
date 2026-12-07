@@ -113,6 +113,41 @@
     "component": { "type": "code", "code": "vite v6.0.0 building for production..." }
   },
   {
+    "ref": "f14",
+    "kind": "tool",
+    "label": "changed 1 file +1 −0",
+    "state": "done",
+    "component": {
+      "type": "stack",
+      "gap": "s",
+      "children": [
+        {
+          "type": "row",
+          "gap": "s",
+          "children": [
+            {
+              "type": "text",
+              "blocks": [
+                { "type": "paragraph", "spans": [{ "text": "src/Header.tsx", "code": true }] }
+              ]
+            },
+            {
+              "type": "text",
+              "tone": "muted",
+              "blocks": [{ "type": "paragraph", "spans": [{ "text": "+1 −0" }] }]
+            },
+            {
+              "type": "button",
+              "label": "Revert",
+              "action": "neo.revert",
+              "args": { "turn": 14, "path": "src/Header.tsx" }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
     "ref": "e14",
     "kind": "notice",
     "component": {

@@ -70,6 +70,11 @@ function isCompaction(call: Call): boolean {
   return call.tool === "compact" || title === "Compact conversation";
 }
 
+/** A file as a list of them names it: its last two parts (`view/session-view.ts`). */
+function shortPath(path: string): string {
+  return path.split("/").filter(Boolean).slice(-2).join("/");
+}
+
 /** A token count the way people say it: 582788 → 583k, 1240000 → 1.2M. */
 export function tokenCount(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
@@ -304,6 +309,8 @@ export class SessionView {
   private replaying = false;
   /** Each agent's context as last reported (usage), by label ("" for the session's own). */
   private readonly used = new Map<string, number>();
+  /** The tool calls of the turn running, for the files it changed (turnFiles). */
+  private turnCalls: Call[] = [];
   /** Compactions that ended and wait for the next usage to say what the context is now. */
   private readonly compacted = new Map<string, Call>();
   private readonly unparsed = new Set<string>();
@@ -496,6 +503,7 @@ export class SessionView {
       }
       case "user_message": {
         this.prompted = true;
+        this.turnCalls = [];
         // The turn that messages from other agents start: their rows are what the chat shows.
         if (event.app === MESSAGES_APP) return [];
         const children = userParts(event.shown ?? event.text, event.images ?? []);
@@ -601,6 +609,9 @@ export class SessionView {
           if (!this.background.has(id)) this.windows.delete(id);
         }
         const finished = [...closed, ...this.finishStreams()];
+        const files = this.turnFiles(seq);
+        this.turnCalls = [];
+        if (files) finished.push(files);
         if (event.stopReason === "end_turn") return finished;
         const what = event.error ?? `stopped: ${event.stopReason.replace("_", " ")}`;
         const tone = event.stopReason === "cancelled" ? "muted" : "danger";
@@ -631,8 +642,58 @@ export class SessionView {
     if (event.agent !== undefined) call.agent = event.agent;
     if (isCompaction(call)) call.before = this.used.get(event.agent ?? "");
     this.calls.set(event.toolCallId, call);
+    this.turnCalls.push(call);
     this.awaitAnswer(call);
     return [{ op: "set", item: this.toolItem(call) }];
+  }
+
+  /**
+   * The files the turn ending at `seq` changed, as one item: each file with its line counts and
+   * a Revert (neo.revert {turn, path}: put back as it was before the turn, if unchanged since).
+   * undefined when it changed none.
+   */
+  private turnFiles(seq: number): ViewOp | undefined {
+    const files = new Map<string, { before?: string; after: string }>();
+    for (const call of this.turnCalls) {
+      if (call.status !== "completed") continue;
+      for (const c of call.content ?? []) {
+        if (c.type !== "diff") continue;
+        const known = files.get(c.path);
+        if (known) known.after = c.newText;
+        else files.set(c.path, { before: c.oldText, after: c.newText });
+      }
+    }
+    if (files.size === 0) return undefined;
+    let added = 0;
+    let removed = 0;
+    const rows: Component[] = [];
+    for (const [path, { before, after }] of files) {
+      const lines = diffLines(before, after, 0);
+      const plus = lines.filter((l) => l.kind === "add").length;
+      const minus = lines.filter((l) => l.kind === "remove").length;
+      added += plus;
+      removed += minus;
+      const counts = before === undefined ? `new · +${plus}` : `+${plus} −${minus}`;
+      rows.push({
+        type: "row",
+        gap: "s",
+        children: [
+          text([{ type: "paragraph", spans: [{ text: shortPath(path), code: true }] }]),
+          text(plain(counts), { tone: "muted" }),
+          { type: "button", label: "Revert", action: "neo.revert", args: { turn: seq, path } },
+        ],
+      });
+    }
+    const n = files.size;
+    const label = `changed ${n} ${n === 1 ? "file" : "files"} +${added} −${removed}`;
+    const item: ViewItem = {
+      ref: `f${seq}`,
+      kind: "tool",
+      label,
+      state: "done",
+      component: { type: "stack", gap: "s", children: rows },
+    };
+    return { op: "set", item };
   }
 
   /**

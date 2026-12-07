@@ -299,6 +299,33 @@ export class Review {
     }
   }
 
+  /**
+   * Puts `path` back as it was before the turn that ended at `turnEnd` (the view's changed-files
+   * card, neo.revert), from that turn's edits in the log, if it still has the turn's last content.
+   * Appends edits_reverted, as every revert does. False when that turn didn't change the file.
+   */
+  async revertTurnFile(session: string, turnEnd: number, path: string): Promise<boolean> {
+    const records = this.options.store.read(session);
+    const end = records.find((r) => r.seq === turnEnd);
+    if (end?.event.type !== "turn_ended") return false;
+    const start = records.findLast((r) => r.seq < turnEnd && r.event.type === "user_message");
+    const status = new Map<string, string>();
+    const diffs = new Map<string, DiffContent[]>();
+    for (const { seq, event } of records) {
+      if (seq <= (start?.seq ?? 0) || seq > turnEnd) continue;
+      if (event.type !== "tool_call" && event.type !== "tool_call_update") continue;
+      if (event.status !== undefined) status.set(event.toolCallId, event.status);
+      if (event.type !== "tool_call_update" || event.content === undefined) continue;
+      const found = event.content.filter((c): c is DiffContent => c.type === "diff");
+      if (found.length > 0) diffs.set(event.toolCallId, found);
+    }
+    const done = [...diffs].filter(([id]) => status.get(id) === "completed").flatMap(([, d]) => d);
+    const files = fold(done);
+    if (!files.has(path)) return false;
+    await this.revert(session, files, [path]);
+    return true;
+  }
+
   /** Puts the files back and appends edits_reverted with what was and wasn't restored. */
   private async revert(
     session: string,

@@ -19,4 +19,7 @@ I'll crop the image to ⟦bold|512×512⟧ first.
 ⟦danger bold|bash: ⟧⟦danger|npm⟧⟦danger| run build⟧
 ⟦muted|  ⎿ ⟧⟦muted|vite v6.0.0 building for production...⟧
 
+⟦bold|changed ⟧1 file +1 −0
+  ⟦fg bg:surface|src/Header.tsx⟧  ⟦muted|+1 −0⟧  [⟦accent bold|1⟧ Revert]
+
 ⟦danger|Rate limited by the provider; try again in a minute.⟧

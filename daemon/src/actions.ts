@@ -27,6 +27,8 @@ export interface Parts {
   todos?: Todos;
   /** The session's surfaces: their close button (neo.surface.close on the surface's ref). */
   surfaces?: Pick<Surfaces, "close">;
+  /** Puts a file back as before a turn (neo.revert {turn, path}); false when the turn didn't change it. */
+  revertFile?: (session: string, turn: number, path: string) => Promise<boolean>;
 }
 
 /**
@@ -234,6 +236,18 @@ export class ActionRunner {
       }
       if (!(await this.parts.sessions.background(session, toolCallId))) {
         throw new BadRequestError("this command can't be sent to the background");
+      }
+      return;
+    }
+    if (action === "neo.revert") {
+      // A file of a turn's changed-files card: args {turn (its turn_ended's seq), path}.
+      const fields: Record<string, unknown> = Object.assign({}, args);
+      const { turn, path } = fields;
+      if (typeof turn !== "number" || typeof path !== "string" || !this.parts.revertFile) {
+        throw new BadRequestError("neo.revert needs args {turn, path}");
+      }
+      if (!(await this.parts.revertFile(session, turn, path))) {
+        throw new BadRequestError(`that turn didn't change ${path}`);
       }
       return;
     }

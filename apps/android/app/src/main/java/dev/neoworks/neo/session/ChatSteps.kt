@@ -103,7 +103,9 @@ private fun stepKind(item: ViewItem): StepKind {
     val label = (item.label ?: "").substringAfter(": ").lowercase()
     return when {
         label.startsWith("read") || label.startsWith("view") || label.startsWith("list") -> StepKind.Read
-        label.startsWith("edit") || label.startsWith("write") || label.startsWith("create") ||
+        // A turn's changed files (with Revert) open at once, as an edit's diff does.
+        label.startsWith("changed ") ||
+            label.startsWith("edit") || label.startsWith("write") || label.startsWith("create") ||
             label.startsWith("update") || label.startsWith("multiedit") || label.startsWith("apply") -> StepKind.Edit
         label.startsWith("grep") || label.startsWith("glob") || label.startsWith("search") || label.startsWith("find") -> StepKind.Search
         label.startsWith("fetch") || label.startsWith("web") -> StepKind.Web
