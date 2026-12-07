@@ -35,6 +35,12 @@
           "$ref": "#/$defs/SessionSettingsResult"
         },
         {
+          "$ref": "#/$defs/SessionCommands"
+        },
+        {
+          "$ref": "#/$defs/SessionCommandsResult"
+        },
+        {
           "$ref": "#/$defs/SessionSubscribe"
         },
         {
@@ -507,6 +513,63 @@
         }
       },
       "required": ["harnesses"],
+      "additionalProperties": false
+    },
+    "SessionCommands": {
+      "description": "Client → daemon: the session's / menu, for a client to draw. Replied to with session.commands_result. The menu changes with the harness the session runs on (/harness) and with what that harness offers (commands_available), so ask again when the menu opens rather than keeping it. Answered from what the daemon knows: nothing is started.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.commands"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionCommandsQuery"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionCommandsQuery": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        }
+      },
+      "required": ["session"],
+      "additionalProperties": false
+    },
+    "SessionCommandsResult": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.commands_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionCommandsPayload"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "SessionCommandsPayload": {
+      "type": "object",
+      "properties": {
+        "commands": {
+          "type": "array",
+          "description": "In menu order: the daemon's own commands, one per configured guest (/claude <task>), then those of the harness the session runs on (harness set). Names are unique; on a clash the daemon's win. A client adds its own after them.",
+          "items": {
+            "$ref": "session.schema.json#/$defs/SlashCommand"
+          }
+        }
+      },
+      "required": ["commands"],
       "additionalProperties": false
     },
     "HarnessSettings": {

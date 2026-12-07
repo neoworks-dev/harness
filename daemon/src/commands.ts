@@ -35,6 +35,7 @@ import type { CommandContext } from "./hub.ts";
 import { actionFor, mcpChoice, parseMcpStatus } from "./mcp-picker.ts";
 import type { Logger } from "./log.ts";
 import type { Login } from "./login.ts";
+import { DAEMON_MENU } from "./menu.ts";
 import type { PluginCommands } from "./plugins/command.ts";
 import type { Surfaces } from "./surfaces.ts";
 import { NotFoundError, type SessionManager } from "./sessions.ts";
@@ -63,27 +64,9 @@ import type { Titles } from "./titles.ts";
 /**
  * The commands the daemon answers itself (and /clear and /new, which the hub answers): a
  * harness's or a plugin's command of the same name is reached some other way, see
- * plugin-commands.ts.
+ * plugin-commands.ts. Described for the / menu in menu.ts.
  */
-export const DAEMON_COMMANDS: readonly string[] = [
-  ...Object.keys(CATEGORIES),
-  "clear",
-  "new",
-  "resume",
-  "approvals",
-  "safesearch",
-  "settings",
-  "system-prompt",
-  "harness",
-  "cd",
-  "title",
-  "title-model",
-  "login",
-  "logout",
-  "accounts",
-  "plugin",
-  "surface",
-];
+export const DAEMON_COMMANDS: readonly string[] = DAEMON_MENU.map((command) => command.name);
 
 /** How long a harness gets to tell its options before the picker shows it without them. */
 export const SETTINGS_TIMEOUT_MS = 5000;

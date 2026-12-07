@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -101,6 +101,18 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "session.settings_result":
 		var v SessionSettingsResult
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.commands":
+		var v SessionCommands
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.commands_result":
+		var v SessionCommandsResult
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -756,6 +768,48 @@ func (v SessionSettingsResult) MarshalJSON() ([]byte, error) {
 type SessionSettingsPayload struct {
 	// Every harness the session can switch to (the same list /harness offers): the daemon's own agent first, then the configured guests.
 	Harnesses []HarnessSettings `json:"harnesses"`
+}
+
+// SessionCommands: Client → daemon: the session's / menu, for a client to draw. Replied to with session.commands_result. The menu changes with the harness the session runs on (/harness) and with what that harness offers (commands_available), so ask again when the menu opens rather than keeping it. Answered from what the daemon knows: nothing is started.
+type SessionCommands struct {
+	ID      string               `json:"id"`
+	Payload SessionCommandsQuery `json:"payload"`
+}
+
+func (SessionCommands) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionCommands) MarshalJSON() ([]byte, error) {
+	type plain SessionCommands
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.commands", plain(v)})
+}
+
+type SessionCommandsQuery struct {
+	Session string `json:"session"`
+}
+
+type SessionCommandsResult struct {
+	ID      string                 `json:"id"`
+	Payload SessionCommandsPayload `json:"payload"`
+}
+
+func (SessionCommandsResult) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionCommandsResult) MarshalJSON() ([]byte, error) {
+	type plain SessionCommandsResult
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.commands_result", plain(v)})
+}
+
+type SessionCommandsPayload struct {
+	// In menu order: the daemon's own commands, one per configured guest (/claude <task>), then those of the harness the session runs on (harness set). Names are unique; on a clash the daemon's win. A client adds its own after them.
+	Commands []SlashCommand `json:"commands"`
 }
 
 type HarnessSettings struct {
@@ -3788,6 +3842,10 @@ type SlashCommand struct {
 	Description *string `json:"description,omitempty"`
 	// What the arguments are, e.g. branch or PR.
 	Hint *string `json:"hint,omitempty"`
+	// It does nothing without arguments: picking it in a menu puts `/name ` in the input instead of sending it. Set in session.commands_result.
+	Required *bool `json:"required,omitempty"`
+	// The harness that offers it (claude, codex, neo for plugins), when it isn't the daemon's own. Set in session.commands_result.
+	Harness *string `json:"harness,omitempty"`
 }
 
 // NoticeTone: muted unless set.

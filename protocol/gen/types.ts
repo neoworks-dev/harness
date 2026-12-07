@@ -10,6 +10,8 @@ export type Envelope =
   | SessionListResult
   | SessionSettings
   | SessionSettingsResult
+  | SessionCommands
+  | SessionCommandsResult
   | SessionSubscribe
   | SessionUnsubscribe
   | SessionSubscribed
@@ -186,6 +188,28 @@ export interface SessionSettingsResult {
 export interface SessionSettingsPayload {
   /** Every harness the session can switch to (the same list /harness offers): the daemon's own agent first, then the configured guests. */
   harnesses: HarnessSettings[];
+}
+
+/** Client → daemon: the session's / menu, for a client to draw. Replied to with session.commands_result. The menu changes with the harness the session runs on (/harness) and with what that harness offers (commands_available), so ask again when the menu opens rather than keeping it. Answered from what the daemon knows: nothing is started. */
+export interface SessionCommands {
+  topic: "session.commands";
+  id: string;
+  payload: SessionCommandsQuery;
+}
+
+export interface SessionCommandsQuery {
+  session: string;
+}
+
+export interface SessionCommandsResult {
+  topic: "session.commands_result";
+  id: string;
+  payload: SessionCommandsPayload;
+}
+
+export interface SessionCommandsPayload {
+  /** In menu order: the daemon's own commands, one per configured guest (/claude <task>), then those of the harness the session runs on (harness set). Names are unique; on a clash the daemon's win. A client adds its own after them. */
+  commands: SlashCommand[];
 }
 
 export interface HarnessSettings {
@@ -1762,6 +1786,10 @@ export interface SlashCommand {
   description?: string;
   /** What the arguments are, e.g. branch or PR. */
   hint?: string;
+  /** It does nothing without arguments: picking it in a menu puts `/name ` in the input instead of sending it. Set in session.commands_result. */
+  required?: boolean;
+  /** The harness that offers it (claude, codex, neo for plugins), when it isn't the daemon's own. Set in session.commands_result. */
+  harness?: string;
 }
 
 /** muted unless set. */

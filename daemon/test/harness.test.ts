@@ -8,7 +8,13 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { fauxToolCall } from "@earendil-works/pi-ai";
 import { createNeoAgent } from "@neoworks-dev/neo";
-import type { Envelope, HarnessSettings, SessionEvent } from "@neoworks-dev/neo-protocol/types";
+import type {
+  Envelope,
+  HarnessSettings,
+  SessionEvent,
+  SlashCommand,
+} from "@neoworks-dev/neo-protocol/types";
+import { DAEMON_COMMANDS } from "../src/commands.ts";
 import { validateEnvelope } from "@neoworks-dev/neo-protocol/validate";
 import { fakeModel, reply, TEST_CONFIG, TEST_NEO, withUsage } from "../../neo/test/fake-model.ts";
 import type { GuestConfig } from "../src/guests/guests.ts";
@@ -395,6 +401,81 @@ describe("session.settings", () => {
   test("a session that doesn't exist is not_found", async () => {
     const { daemon } = await setup();
     const reply = await askSettings(daemon, "s_nope");
+    expect(reply).toMatchObject({ topic: "bus.error", id: "1", payload: { code: "not_found" } });
+  });
+});
+
+/** Asks for session.commands over the hub, as a client would; resolves with the reply frame. */
+function askCommands(daemon: TestDaemon, session: string): Promise<Envelope> {
+  return new Promise((resolve, reject) => {
+    const handle = daemon.hub.connect({
+      send(frame) {
+        const result = validateEnvelope(JSON.parse(frame));
+        if (!result.ok) return reject(new Error(result.error));
+        if ("id" in result.value && result.value.id === "1") resolve(result.value);
+      },
+    });
+    const send = (frame: Record<string, unknown>): void => handle.receive(JSON.stringify(frame));
+    send({ topic: "bus.hello", payload: { protocol: 1, client: "test" } });
+    send({ topic: "session.commands", id: "1", payload: { session } });
+  });
+}
+
+async function menuOf(daemon: TestDaemon, session: string): Promise<SlashCommand[]> {
+  const reply = await askCommands(daemon, session);
+  if (reply.topic !== "session.commands_result") throw new Error(`got ${reply.topic}`);
+  return reply.payload.commands;
+}
+
+describe("session.commands", () => {
+  test("the daemon's own, a task command per guest, then the session harness's", async () => {
+    const { daemon, session } = await setup();
+    daemon.store.append(session, {
+      type: "commands_available",
+      harness: "main",
+      commands: [{ name: "old", description: "replaced by the next list" }],
+    });
+    daemon.store.append(session, {
+      type: "commands_available",
+      harness: "main",
+      // model clashes with the daemon's own, which wins.
+      commands: [{ name: "deploy", hint: "env" }, { name: "model" }],
+    });
+    daemon.store.append(session, {
+      type: "commands_available",
+      harness: "fake",
+      commands: [{ name: "review", description: "Review the changes" }],
+    });
+
+    const menu = await menuOf(daemon, session);
+    const names = menu.map((command) => command.name);
+    expect(names.slice(0, DAEMON_COMMANDS.length)).toEqual([...DAEMON_COMMANDS]);
+    expect(names.slice(DAEMON_COMMANDS.length)).toEqual(["fake", "other", "deploy"]);
+    expect(new Set(names).size).toBe(names.length);
+    expect(menu.find((command) => command.name === "harness")?.hint).toBe("[main|fake|other]");
+    expect(menu.find((command) => command.name === "other")).toEqual({
+      name: "other",
+      description: "Give a task to Other",
+      hint: "<task>",
+      required: true,
+    });
+    expect(menu.at(-1)).toEqual({ name: "deploy", hint: "env", harness: "main" });
+    for (const command of menu.slice(0, DAEMON_COMMANDS.length)) {
+      expect(command.description).toBeString();
+    }
+
+    // On another harness, that one's commands follow instead.
+    await daemon.commands.run(session, "/harness fake");
+    expect((await menuOf(daemon, session)).at(-1)).toEqual({
+      name: "review",
+      description: "Review the changes",
+      harness: "fake",
+    });
+  });
+
+  test("a session that doesn't exist is not_found", async () => {
+    const { daemon } = await setup();
+    const reply = await askCommands(daemon, "s_nope");
     expect(reply).toMatchObject({ topic: "bus.error", id: "1", payload: { code: "not_found" } });
   });
 });

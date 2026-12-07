@@ -917,6 +917,14 @@
         "hint": {
           "type": "string",
           "description": "What the arguments are, e.g. branch or PR."
+        },
+        "required": {
+          "type": "boolean",
+          "description": "It does nothing without arguments: picking it in a menu puts `/name ` in the input instead of sending it. Set in session.commands_result."
+        },
+        "harness": {
+          "type": "string",
+          "description": "The harness that offers it (claude, codex, neo for plugins), when it isn't the daemon's own. Set in session.commands_result."
         }
       },
       "required": ["name"],

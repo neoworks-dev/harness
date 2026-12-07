@@ -30,6 +30,8 @@ pub enum Envelope {
     SessionListResult(SessionListResult),
     SessionSettings(SessionSettings),
     SessionSettingsResult(SessionSettingsResult),
+    SessionCommands(SessionCommands),
+    SessionCommandsResult(SessionCommandsResult),
     SessionSubscribe(SessionSubscribe),
     SessionUnsubscribe(SessionUnsubscribe),
     SessionSubscribed(SessionSubscribed),
@@ -146,6 +148,14 @@ impl Serialize for Envelope {
             ),
             Envelope::SessionSettingsResult(v) => (
                 "session.settings_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SessionCommands(v) => (
+                "session.commands",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SessionCommandsResult(v) => (
+                "session.commands_result",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::SessionSubscribe(v) => (
@@ -488,6 +498,12 @@ impl<'de> Deserialize<'de> for Envelope {
             "session.settings_result" => serde_json::from_value(value)
                 .map(Envelope::SessionSettingsResult)
                 .map_err(D::Error::custom),
+            "session.commands" => serde_json::from_value(value)
+                .map(Envelope::SessionCommands)
+                .map_err(D::Error::custom),
+            "session.commands_result" => serde_json::from_value(value)
+                .map(Envelope::SessionCommandsResult)
+                .map_err(D::Error::custom),
             "session.subscribe" => serde_json::from_value(value)
                 .map(Envelope::SessionSubscribe)
                 .map_err(D::Error::custom),
@@ -769,6 +785,18 @@ impl From<SessionSettings> for Envelope {
 impl From<SessionSettingsResult> for Envelope {
     fn from(v: SessionSettingsResult) -> Self {
         Envelope::SessionSettingsResult(v)
+    }
+}
+
+impl From<SessionCommands> for Envelope {
+    fn from(v: SessionCommands) -> Self {
+        Envelope::SessionCommands(v)
+    }
+}
+
+impl From<SessionCommandsResult> for Envelope {
+    fn from(v: SessionCommandsResult) -> Self {
+        Envelope::SessionCommandsResult(v)
     }
 }
 
@@ -1374,6 +1402,38 @@ pub struct SessionSettingsPayload {
     /// Every harness the session can switch to (the same list /harness offers): the daemon's own agent first, then the configured guests.
     #[serde(rename = "harnesses")]
     pub harnesses: Vec<HarnessSettings>,
+}
+
+/// Client → daemon: the session's / menu, for a client to draw. Replied to with session.commands_result. The menu changes with the harness the session runs on (/harness) and with what that harness offers (commands_available), so ask again when the menu opens rather than keeping it. Answered from what the daemon knows: nothing is started.
+/// Tagged `topic: "session.commands"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionCommands {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionCommandsQuery,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionCommandsQuery {
+    #[serde(rename = "session")]
+    pub session: String,
+}
+
+/// Tagged `topic: "session.commands_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionCommandsResult {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: SessionCommandsPayload,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionCommandsPayload {
+    /// In menu order: the daemon's own commands, one per configured guest (/claude <task>), then those of the harness the session runs on (harness set). Names are unique; on a clash the daemon's win. A client adds its own after them.
+    #[serde(rename = "commands")]
+    pub commands: Vec<SlashCommand>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -4396,6 +4456,12 @@ pub struct SlashCommand {
     /// What the arguments are, e.g. branch or PR.
     #[serde(rename = "hint", default, skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// It does nothing without arguments: picking it in a menu puts `/name ` in the input instead of sending it. Set in session.commands_result.
+    #[serde(rename = "required", default, skip_serializing_if = "Option::is_none")]
+    pub required: Option<bool>,
+    /// The harness that offers it (claude, codex, neo for plugins), when it isn't the daemon's own. Set in session.commands_result.
+    #[serde(rename = "harness", default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
 }
 
 /// muted unless set.

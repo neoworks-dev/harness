@@ -67,6 +67,29 @@ export const examples: Record<string, Envelope> = {
       ],
     },
   },
+  "session-commands": { topic: "session.commands", id: "6", payload: { session } },
+  "session-commands-result": {
+    topic: "session.commands_result",
+    id: "6",
+    payload: {
+      commands: [
+        { name: "clear", description: "Clear the agent's context, keep the chat" },
+        { name: "model", description: "Show or set the model", hint: "[harness] [model]" },
+        {
+          name: "claude",
+          description: "Give a task to Claude Code",
+          hint: "<task>",
+          required: true,
+        },
+        {
+          name: "review",
+          description: "Review the changes",
+          hint: "branch or PR",
+          harness: "claude",
+        },
+      ],
+    },
+  },
   "session-settings": { topic: "session.settings", id: "6", payload: { session } },
   "session-settings-result": {
     topic: "session.settings_result",

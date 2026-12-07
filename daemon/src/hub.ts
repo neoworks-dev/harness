@@ -7,6 +7,7 @@ import type {
   HarnessInfo,
   HarnessSettings,
   SessionEventRecord,
+  SlashCommand,
   SpeechAudio,
   SpendResult,
   Theme,
@@ -73,6 +74,8 @@ export interface HubParts {
   expand?: (session: string, text: string) => { text: string; shown: string } | undefined;
   /** The harnesses a session can switch to with their options (session.settings). */
   settings?: (session: string, known?: boolean) => Promise<HarnessSettings[]>;
+  /** The session's / menu (session.commands). */
+  menu?: (session: string) => SlashCommand[];
   /** The agents a session can run on, for the user to pick from (harnesses.list). */
   harnesses?: () => HarnessInfo[];
   /** Shells clients open and drive (terminal.*). */
@@ -563,6 +566,18 @@ export class Hub {
         );
         return;
       }
+      case "session.commands": {
+        const { session } = msg.payload;
+        const { menu } = this.parts;
+        if (!menu) throw new BadRequestError("this daemon has no command menu");
+        if (!this.sessions.info(session)) throw new NotFoundError(`no session ${session}`);
+        this.send(client, {
+          topic: "session.commands_result",
+          id: msg.id,
+          payload: { commands: menu(session) },
+        });
+        return;
+      }
       case "session.subscribe": {
         const { session, fromSeq = 1, skipTypes = [], withoutResults = [] } = msg.payload;
         const info = this.sessions.info(session);
@@ -966,6 +981,7 @@ export class Hub {
       case "session.info":
       case "session.list_result":
       case "session.settings_result":
+      case "session.commands_result":
       case "session.subscribed":
       case "session.events":
       case "session.removed":

@@ -37,6 +37,7 @@ import { loadPluginCommands, type PluginCommand, pluginPrompt } from "./plugins/
 import { Asker } from "./asker.ts";
 import { ToolFolders, userToolsDir } from "./tool-folders.ts";
 import { Commands, DAEMON_COMMANDS } from "./commands.ts";
+import { slashMenu } from "./menu.ts";
 import { PluginCommands } from "./plugins/command.ts";
 import { Login } from "./login.ts";
 import { MESSAGES_APP, Messenger } from "./messages.ts";
@@ -590,6 +591,21 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         return pluginPrompt(pluginCommands(), text);
       },
       settings: (session, known) => commands.settings(session, known),
+      menu: (session) => {
+        const harness = harnessOf(session);
+        let offered: SlashCommand[] = [];
+        for (const { event } of store.readTypes(session, ["commands_available"])) {
+          if (event.type === "commands_available" && event.harness === harness) {
+            offered = event.commands;
+          }
+        }
+        return slashMenu({
+          guests: guests.names().map((name) => ({ name, title: guests.title(name) })),
+          harnesses: [agent.name, ...guests.names()],
+          harness,
+          offered,
+        });
+      },
       harnesses: () => harnesses.list(),
       terminals,
       remoteTerminals: options.remote?.terminals !== false,

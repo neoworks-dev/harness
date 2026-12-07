@@ -24,6 +24,7 @@ import type {
   SessionSearchHit,
   WaitingInput,
   SessionSettingsPayload,
+  SlashCommand,
   SpendResult,
   Theme,
   UiAction,
@@ -207,6 +208,18 @@ export class Client {
    */
   sessionSettings(session: string, known?: boolean): Promise<SessionSettingsPayload> {
     return this.connection.request("session.settings", known ? { session, known } : { session });
+  }
+
+  /**
+   * The session's / menu, in order: the daemon's own commands, one per guest (`/claude <task>`),
+   * then the ones the harness it runs on offers (`harness` set). A command with `required` does
+   * nothing without arguments, so picking it should complete it rather than send it. The menu
+   * changes with the session's harness and what that offers: ask when the menu opens. Picking is
+   * sending `/name args` as the session's input.
+   */
+  async sessionCommands(session: string): Promise<SlashCommand[]> {
+    const { commands } = await this.connection.request("session.commands", { session });
+    return commands;
   }
 
   /** Starts a new session (in `params.cwd`, by default the daemon's home directory). */
