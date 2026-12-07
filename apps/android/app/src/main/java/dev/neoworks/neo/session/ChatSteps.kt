@@ -222,8 +222,14 @@ private fun StepLine(item: ViewItem, viewModel: SessionViewModel, imageUrl: susp
                 }
             }
         }
-        // What it was asked and what it answered, each under its header, in a frame.
-        if (open) StepBody(item, env.env, Modifier.padding(top = 2.dp, bottom = 8.dp))
+        // A turn's changed files as a list of its own; any other step, what it was asked and what
+        // it answered, each under its header, in a frame.
+        val turnFiles = remember(item) { turnFilesOf(item) }
+        if (open && turnFiles != null) {
+            TurnFilesCard(turnFiles, env.env) { path -> viewModel.change(path) }
+        } else if (open) {
+            StepBody(item, env.env, Modifier.padding(top = 2.dp, bottom = 8.dp))
+        }
     }
 }
 
