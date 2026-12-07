@@ -35,6 +35,55 @@ export const examples: Record<string, Envelope> = {
     payload: { cwd: "/home/user/site", title: "Logo work" },
   },
   "session-create-defaults": { topic: "session.create", id: "1", payload: {} },
+  "session-create-agent": {
+    topic: "session.create",
+    id: "1",
+    payload: { cwd: "/home/user/site", agent: "support" },
+  },
+  "session-info-agent": {
+    topic: "session.info",
+    id: "1",
+    payload: {
+      id: session,
+      cwd: "/home/user/site",
+      createdAt: 1760565600000,
+      lastActivity: 1760565600000,
+      lastSeq: 4,
+      state: "idle",
+      queued: 0,
+      harness: "claude",
+      approvals: "auto",
+      agent: "support",
+    },
+  },
+  "agents-list": { topic: "agents.list", id: "12", payload: { session } },
+  "agents-list-result": {
+    topic: "agents.list_result",
+    id: "12",
+    payload: {
+      agents: [
+        {
+          name: "support",
+          description: "Answers support chats for the user.",
+          source: "project",
+          harness: "claude",
+          model: "sonnet",
+          effort: "low",
+          approvals: "auto",
+          frontmatter: {
+            name: "support",
+            description: "Answers support chats for the user.",
+            harness: "claude",
+            model: "sonnet",
+            effort: "low",
+            approvals: "auto",
+            sites: ["*.example.com", "help.example.org"],
+            "always-ask": "true",
+          },
+        },
+      ],
+    },
+  },
   "session-info": {
     topic: "session.info",
     id: "1",
@@ -824,6 +873,31 @@ export const examples: Record<string, Envelope> = {
       context: { file: "/home/user/site/src/Header.tsx", line: "40" },
     },
   },
+  "app-ask": {
+    topic: "app.ask",
+    id: "31",
+    payload: {
+      app: "kit",
+      session,
+      title: "Click “Buy now”?",
+      detail: "The agent wants to press this button on shop.example.com.",
+      options: [
+        { id: "allow", name: "Allow", kind: "allow_once" },
+        { id: "deny", name: "Deny", kind: "reject_once" },
+      ],
+    },
+  },
+  "app-ask-minimal": {
+    topic: "app.ask",
+    id: "32",
+    payload: {
+      title: "Fill in the form?",
+      options: [{ id: "ok", name: "OK", kind: "allow_once" }],
+    },
+  },
+  "app-ask-result": { topic: "app.ask_result", id: "31", payload: { option: "allow" } },
+  "app-ask-result-declined": { topic: "app.ask_result", id: "32", payload: {} },
+  "app-ask-cancel": { topic: "app.ask_cancel", id: "33", payload: { ask: "31" } },
   "event-app-reconnected": {
     topic: "session.events",
     payload: {

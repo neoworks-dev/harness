@@ -16,6 +16,11 @@ export const DAEMON_MENU: readonly SlashCommand[] = [
   { name: "mode", description: "Show or set the agent mode", hint: "[harness] [mode]" },
   { name: "harness", description: "Switch this session's agent", hint: "[{harnesses}]" },
   {
+    name: "agent",
+    description: "Run this session as an agent definition, with its settings",
+    hint: "[name|none]",
+  },
+  {
     name: "resume",
     description: "Continue an earlier conversation of a guest",
     hint: "[{guests}]",

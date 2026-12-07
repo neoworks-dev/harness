@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentsList, AgentsListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, AppAsk, AppAskResult, AppAskCancel, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -201,6 +201,18 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 			return err
 		}
 		u.Value = v
+	case "agents.list":
+		var v AgentsList
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "agents.list_result":
+		var v AgentsListResult
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
 	case "agent.focus":
 		var v AgentFocusMessage
 		if err := json.Unmarshal(data, &v); err != nil {
@@ -353,6 +365,24 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "app.context":
 		var v AppContextMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "app.ask":
+		var v AppAsk
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "app.ask_result":
+		var v AppAskResult
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "app.ask_cancel":
+		var v AppAskCancel
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -688,6 +718,8 @@ type SessionCreateParams struct {
 	// Working directory; defaults to the daemon's home dir.
 	Cwd   *string `json:"cwd,omitempty"`
 	Title *string `json:"title,omitempty"`
+	// Start the session as this agent definition (see agents.list), as if /agent <name> were the first thing typed: its harness, model, effort and approvals apply and its instructions are in the system prompt from the first turn. An unknown name is refused.
+	Agent *string `json:"agent,omitempty"`
 }
 
 // SessionList: Client → daemon. Replied to with session.list_result.
@@ -1073,6 +1105,81 @@ func (v HarnessesListResult) MarshalJSON() ([]byte, error) {
 type HarnessesListPayload struct {
 	Harnesses []HarnessInfo `json:"harnesses"`
 }
+
+// AgentsList: Client → daemon: the agent definitions (markdown files with frontmatter, in Claude Code's format) a session can run as with /agent or session.create {agent}: the directory's .neo/agents, the user's and the enabled plugins'. Replied to with agents.list_result. For an app that draws a picker, or matches the frontmatter keys of its own (a definition may carry any).
+type AgentsList struct {
+	ID      string          `json:"id"`
+	Payload AgentsListQuery `json:"payload"`
+}
+
+func (AgentsList) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v AgentsList) MarshalJSON() ([]byte, error) {
+	type plain AgentsList
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"agents.list", plain(v)})
+}
+
+type AgentsListQuery struct {
+	// Whose directory's definitions to list. Wins over cwd.
+	Session *string `json:"session,omitempty"`
+	// The directory a session would start in (for the project's own definitions). Default: the daemon's home directory.
+	Cwd *string `json:"cwd,omitempty"`
+}
+
+type AgentsListResult struct {
+	ID      string            `json:"id"`
+	Payload AgentsListPayload `json:"payload"`
+}
+
+func (AgentsListResult) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v AgentsListResult) MarshalJSON() ([]byte, error) {
+	type plain AgentsListResult
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"agents.list_result", plain(v)})
+}
+
+type AgentsListPayload struct {
+	// One per name (the project's wins over the user's, which wins over a plugin's), in that order.
+	Agents []AgentDefinitionInfo `json:"agents"`
+}
+
+// AgentDefinitionInfo: An agent definition a session can run as. The daemon reads harness, model, effort and approvals; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask).
+type AgentDefinitionInfo struct {
+	// What /agent takes.
+	Name string `json:"name"`
+	// When it is for: the frontmatter's description, cut to its first part.
+	Description string                `json:"description"`
+	Source      AgentDefinitionSource `json:"source"`
+	// The plugin's name, for a plugin's definition (`plugin:name` also finds it).
+	Plugin *string `json:"plugin,omitempty"`
+	// As written in the frontmatter.
+	Harness *string `json:"harness,omitempty"`
+	// As written in the frontmatter.
+	Model *string `json:"model,omitempty"`
+	// As written in the frontmatter.
+	Effort *string `json:"effort,omitempty"`
+	// As written in the frontmatter.
+	Approvals *string `json:"approvals,omitempty"`
+	// Every key of the frontmatter as written, the ones above and name, description and tools too. Each value is a string (quotes taken off; a block scalar is its text) or an array of strings (a YAML list or an inline [a, b] list). Nothing is converted: true and 3 stay text.
+	Frontmatter map[string]json.RawMessage `json:"frontmatter"`
+}
+
+// AgentDefinitionSource: Where a definition was found: the project's .neo/agents, the user's agents folder, or an enabled plugin.
+type AgentDefinitionSource string
+
+const (
+	AgentDefinitionSourceProject AgentDefinitionSource = "project"
+	AgentDefinitionSourceUser    AgentDefinitionSource = "user"
+	AgentDefinitionSourcePlugin  AgentDefinitionSource = "plugin"
+)
 
 // HarnessInfo: An agent a session can run on: neo's own, or a guest (Claude Code, Codex, others from config.json).
 type HarnessInfo struct {
@@ -2786,6 +2893,80 @@ type AppContext struct {
 	Context map[string]string `json:"context"`
 }
 
+// AppAsk: App → daemon: the app asks the user a question and waits (an approval before it acts, say). The daemon logs it as a permission_request in the session, the way its own questions are logged, so the session's asking counts it, every client draws it and the phone notifies; any client answers it (action neo.permit). The reply is app.ask_result once someone picked an option, or with none when nobody did (the turn was cancelled, the session removed). It can take as long as the user does: no timeout applies. If the app disconnects or sends app.ask_cancel, the question is withdrawn. A note the user adds to the answer reaches the agent as a user_note, as it does for any question whose tool result can't carry it.
+type AppAsk struct {
+	ID      string       `json:"id"`
+	Payload AppAskParams `json:"payload"`
+}
+
+func (AppAsk) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v AppAsk) MarshalJSON() ([]byte, error) {
+	type plain AppAsk
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"app.ask", plain(v)})
+}
+
+type AppAskParams struct {
+	// The app that asks, one registered on this connection (app.presence). Default: the connection's first registered app.
+	App *string `json:"app,omitempty"`
+	// The session to ask in. Default: the agent's current session (agent.focus).
+	Session *string `json:"session,omitempty"`
+	// The question, short: what the app wants to do.
+	Title string `json:"title"`
+	// More about it, as text under the title.
+	Detail *string `json:"detail,omitempty"`
+	// The buttons, with distinct ids. Their kind (allow_once, reject_once…) tells clients, notifications included, which one allows.
+	Options []PermissionOption `json:"options"`
+}
+
+// AppAskResult: Daemon → app: the answer to app.ask (same id).
+type AppAskResult struct {
+	ID      string       `json:"id"`
+	Payload AppAskAnswer `json:"payload"`
+}
+
+func (AppAskResult) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v AppAskResult) MarshalJSON() ([]byte, error) {
+	type plain AppAskResult
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"app.ask_result", plain(v)})
+}
+
+type AppAskAnswer struct {
+	// The id of the option the user picked. Absent when nobody did: the turn was cancelled, the session removed, or the question withdrawn. Treat that as declined.
+	Option *string `json:"option,omitempty"`
+}
+
+// AppAskCancel: App → daemon: withdraws an open app.ask, as if the app had disconnected (its card is closed, the ask is answered with no option). Acked when id is set; withdrawing one that is already answered is not an error.
+type AppAskCancel struct {
+	ID      *string          `json:"id,omitempty"`
+	Payload AppAskWithdrawal `json:"payload"`
+}
+
+func (AppAskCancel) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v AppAskCancel) MarshalJSON() ([]byte, error) {
+	type plain AppAskCancel
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"app.ask_cancel", plain(v)})
+}
+
+type AppAskWithdrawal struct {
+	// The id of the app.ask to withdraw.
+	Ask string `json:"ask"`
+}
+
 // SessionChangedMessage: Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth.
 type SessionChangedMessage struct {
 	Payload SessionInfo `json:"payload"`
@@ -3609,6 +3790,8 @@ type SessionInfo struct {
 	Harness *string `json:"harness,omitempty"`
 	// What the agents ask before they act (/approvals).
 	Approvals *Approvals `json:"approvals,omitempty"`
+	// The name of the agent definition the session's own agent runs as (/agent, session.create {agent}); absent: the plain agent.
+	Agent *string `json:"agent,omitempty"`
 	// What the session's agents (its own and guests) used, from their usage events. Absent before the first one.
 	Usage *SessionUsage `json:"usage,omitempty"`
 }
@@ -4011,7 +4194,7 @@ const (
 	PermissionOptionKindRejectAlways PermissionOptionKind = "reject_always"
 )
 
-// SettingChanged: The user changed a setting for this session. model, effort, mode: a harness's (/model, /effort, /mode; the last one per harness and option wins, and new sessions start with the user's last choice). harness (harness "neo", value neo, claude or codex…): the harness that runs the session's following turns (/harness); the user's last choice is the default for new sessions (logged at creation when it isn't the daemon's own agent). approvals (harness "neo", value ask, review, edits or auto; /approvals cycles them in that order): ask asks before file edits, commands, starting a guest and guests' requests; review writes each edit right away and then asks Keep or Revert for that edit, and asks for the rest; edits writes edits right away (the user can revert them after the turn) and asks for the rest; auto asks for nothing. Reads are allowed in every mode except sensitive files (.env, keys, credentials), which ask in every mode, as do commands that mention one (in auto mode, declined when nobody answers within 3 minutes, or what /settings secret-wait says). Per session, ask unless set. title_model (harness "neo", value "<harness> <model>", "<harness>" for the harness's own default model, or "default" for neo's choice; /title-model): the model that writes session titles. Not per session: the user's last choice applies to every session.
+// SettingChanged: The user changed a setting for this session. model, effort, mode: a harness's (/model, /effort, /mode; the last one per harness and option wins, and new sessions start with the user's last choice). harness (harness "neo", value neo, claude or codex…): the harness that runs the session's following turns (/harness); the user's last choice is the default for new sessions (logged at creation when it isn't the daemon's own agent). approvals (harness "neo", value ask, review, edits or auto; /approvals cycles them in that order): ask asks before file edits, commands, starting a guest and guests' requests; review writes each edit right away and then asks Keep or Revert for that edit, and asks for the rest; edits writes edits right away (the user can revert them after the turn) and asks for the rest; auto asks for nothing. Reads are allowed in every mode except sensitive files (.env, keys, credentials), which ask in every mode, as do commands that mention one (in auto mode, declined when nobody answers within 3 minutes, or what /settings secret-wait says). Per session, ask unless set. title_model (harness "neo", value "<harness> <model>", "<harness>" for the harness's own default model, or "default" for neo's choice; /title-model): the model that writes session titles. Not per session: the user's last choice applies to every session. agent (harness "daemon", value the definition's name, or "none"; /agent, session.create {agent}): the agent definition the session's own agent runs as. The settings the definition carries (harness, model, effort, approvals) are logged too, as if typed, the agent event after the harness; a session starts as no definition, and the choice is never carried over to new sessions.
 type SettingChanged struct {
 	// neo, claude, codex…
 	Harness string      `json:"harness"`
@@ -4039,6 +4222,7 @@ const (
 	SettingNameApprovals  SettingName = "approvals"
 	SettingNameHarness    SettingName = "harness"
 	SettingNameTitleModel SettingName = "title_model"
+	SettingNameAgent      SettingName = "agent"
 )
 
 type ChoiceOption struct {

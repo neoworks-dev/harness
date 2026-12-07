@@ -58,6 +58,8 @@ interface Runtime {
   agentSessions: Map<string, Promise<AgentSession>>;
   /** Whoever runs the current turn: the agent session, or a guest the user addressed. */
   active?: AgentSession;
+  /** The agent sessions are loaded again, with the history, before the next turn (see reload). */
+  reloading: boolean;
   /** Set when cancel() arrives while the agent session is still loading. */
   cancelRequested: boolean;
   /** The running turn was cancelled: nothing more is steered into it. */
@@ -205,6 +207,11 @@ export interface SessionManagerOptions {
   safeSearch?: () => SafeSearch | undefined;
   /** The user's words for the agent's system prompt (see Settings.promptAddition). */
   promptAddition?: () => string | undefined;
+  /**
+   * The instructions of the agent definition the session runs as (/agent), for its system prompt
+   * before the user's words; undefined for the plain agent.
+   */
+  agentInstructions?: (sessionId: string) => string | undefined;
   /** What the user does with neo (see Settings.work); undefined: not chosen, coding. */
   work?: () => Work | undefined;
   /** Called for each new session (it may start on a harness the user chose before). */
@@ -364,6 +371,24 @@ export class SessionManager {
     }
     for (const listener of this.moveListeners) listener(sessionId);
     this.stateChanged(sessionId);
+  }
+
+  /**
+   * The system prompt changed (/agent): the agent sessions the session loaded close and are
+   * loaded again with the history when something needs them, which brings the new prompt. Unlike
+   * move() it works while a turn runs: that turn goes on with the prompt it began with and the
+   * agent sessions close before the next one. A harness's SessionEnd and SessionStart hooks run
+   * again for it.
+   */
+  reload(sessionId: string): void {
+    if (!this.store.getSession(sessionId)) throw new NotFoundError(`no session ${sessionId}`);
+    const rt = this.runtime(sessionId);
+    if (rt.running) {
+      rt.reloading = true;
+      return;
+    }
+    closeAgentSessions(rt);
+    rt.agentSessions.clear();
   }
 
   /**
@@ -762,6 +787,7 @@ export class SessionManager {
       queue: [],
       running: false,
       agentSessions: new Map(),
+      reloading: false,
       cancelRequested: false,
       cancelling: false,
       steering: false,
@@ -807,6 +833,11 @@ export class SessionManager {
     const ended: TurnEnded = { type: "turn_ended", stopReason: "error" };
     let userLogged = false;
     try {
+      if (rt.reloading) {
+        rt.reloading = false;
+        closeAgentSessions(rt);
+        rt.agentSessions.clear();
+      }
       let harness = this.harness(sessionId);
       let agentSession = await this.agentSession(sessionId, harness);
       // A /harness while it loaded: the turn runs on the one the user chose last.
@@ -992,9 +1023,14 @@ export class SessionManager {
       params.requestPermission = this.options.requestPermission(sessionId);
     }
     if (isDefault && this.options.safeSearch) params.safeSearch = this.options.safeSearch;
-    // The user's words for the system prompt (an ACP harness gets them from its adapter).
-    const addition = isDefault ? this.options.promptAddition?.() : undefined;
-    if (addition !== undefined) params.promptAddition = addition;
+    // The definition's instructions, then the user's words, for the system prompt (an ACP
+    // harness gets them from its adapter, see GuestManager).
+    const additions: (string | undefined)[] = [];
+    if (isDefault) {
+      additions.push(this.options.agentInstructions?.(sessionId), this.options.promptAddition?.());
+    }
+    const addition = additions.filter((part) => part !== undefined).join("\n\n");
+    if (addition !== "") params.promptAddition = addition;
     // What the user does with neo decides neo's own tools; an ACP harness keeps its own.
     const work = isDefault ? this.options.work?.() : undefined;
     if (work !== undefined) params.work = work;

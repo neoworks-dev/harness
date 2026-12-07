@@ -4,9 +4,12 @@
 //   /resume [guest]                           pick a stored guest conversation to continue
 //   /approvals [ask|review|edits|auto]        how much the agents ask first; no value: next mode
 //   /harness [name]                           the harness the session runs on; no name: pick one
+//   /agent [name|none]                        run the session's own agent as an agent definition
+//                                             (its settings, its instructions); none: the plain
+//                                             agent; no name: pick one
 //   /cd [dir]                                 move the session to another directory; none: where
 //                                             it is
-//   /title                                    write the session's title again, with a model
+//   /title                                  write the session's title again, with a model
 //   /title-model [harness] [model|default]    the model that writes titles (for every session)
 //   /safesearch [strict|moderate|off]         what neo's web search may return, for every session
 //   /settings [setting [value]]               the user's settings ("Show, don't tell.", side-by-side
@@ -25,7 +28,12 @@ import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 
-import type { ConfigOption, SafeSearch } from "@neoworks-dev/neo-protocol/agent";
+import {
+  type ConfigOption,
+  findAgent,
+  listAgents,
+  type SafeSearch,
+} from "@neoworks-dev/neo-protocol/agent";
 import type { ChoiceOption, HarnessSettings } from "@neoworks-dev/neo-protocol/types";
 
 import type { Asker, Choice } from "./asker.ts";
@@ -36,6 +44,7 @@ import { actionFor, mcpChoice, parseMcpStatus } from "./mcp-picker.ts";
 import type { Logger } from "./log.ts";
 import type { Login } from "./login.ts";
 import { DAEMON_MENU } from "./menu.ts";
+import type { AgentDefinition } from "./plugins/agents.ts";
 import type { PluginCommands } from "./plugins/command.ts";
 import type { Surfaces } from "./surfaces.ts";
 import { NotFoundError, type SessionManager } from "./sessions.ts";
@@ -96,6 +105,8 @@ export interface CommandParts {
   harness: (session: string) => string;
   /** Every harness a session can run on (the daemon's agent and the configured guests). */
   harnesses: () => string[];
+  /** Every agent definition a session in `cwd` can run as, the winner of a name first. */
+  agents: (cwd: string) => AgentDefinition[];
   /** Per harness, how long `settings` waits for its options. Defaults to SETTINGS_TIMEOUT_MS. */
   settingsTimeoutMs?: number | undefined;
 }
@@ -141,6 +152,9 @@ const GUEST_TOOLS: readonly GuestTools[] = ["own", "neo"];
 const NEW_CONVERSATIONS =
   "a conversation going on keeps the prompt it started with (/new or /clear starts another).";
 
+/** What /agent takes to go back to the plain agent. */
+const NO_AGENT = "none";
+
 /** The option of a group of /settings that goes back to all of them. */
 const BACK = "back";
 
@@ -166,6 +180,7 @@ export class Commands {
     if (name === "settings") return this.toggleCommand(session, args);
     if (name === "system-prompt") return this.systemPrompt(session, text.trim().slice(head.length));
     if (name === "harness") return this.harness(session, args);
+    if (name === "agent") return this.agent(session, text.trim().slice(head.length));
     if (name === "cd") return this.cd(session, args);
     if (name === "title") return this.titleCommand(session, args);
     if (name === "title-model") return this.titleModel(session, args);
@@ -388,12 +403,16 @@ export class Commands {
     return this.parts.guests.configOptions(session, harness);
   }
 
-  /** Sets it on the running harness (which rejects values it doesn't take), then records it. */
+  /**
+   * Sets it on the running harness (which rejects values it doesn't take), then records it; as
+   * the user's last choice too unless `remember` is false (Settings.set).
+   */
   private async apply(
     session: string,
     harness: string,
     name: HarnessSettingName,
     value: string,
+    remember = true,
   ): Promise<void> {
     const category = CATEGORIES[name];
     if (this.isSessionAgent(session, harness)) {
@@ -401,7 +420,7 @@ export class Commands {
     } else {
       await this.parts.guests.configure(session, harness, category, value);
     }
-    this.parts.settings.set(session, harness, name, value);
+    this.parts.settings.set(session, harness, name, value, remember);
   }
 
   private approvals(session: string, args: string[]): Promise<void> {
@@ -795,6 +814,122 @@ export class Commands {
       })
       .catch((err: unknown) => this.parts.log.warn(`/harness: ${String(err)}`));
     return Promise.resolve();
+  }
+
+  /**
+   * /agent [name|none]: the session's own agent runs as the definition (agents.ts), or as the
+   * plain agent again. No name picks one.
+   */
+  private async agent(session: string, rest: string): Promise<void> {
+    const name = rest.trim();
+    if (name !== "") return this.runAs(session, name);
+    const { settings, sessions, asker, notice } = this.parts;
+    const cwd = sessions.info(session)?.cwd;
+    if (cwd === undefined) throw new NotFoundError(`no session ${session}`);
+    const definitions = listAgents(this.parts.agents(cwd));
+    const now = settings.agent(session);
+    if (definitions.length === 0 && now === undefined) {
+      notice(
+        session,
+        "No agent definitions: write one as a markdown file with frontmatter in .neo/agents/ " +
+          "of the project or the user's agents folder.",
+        "muted",
+      );
+      return;
+    }
+    const options: ChoiceOption[] = [
+      { id: NO_AGENT, name: NO_AGENT, description: "The plain agent" },
+      ...definitions.map((d) => ({ id: d.name, name: d.name, description: d.description })),
+    ];
+    const choice: Omit<Choice, "id"> = {
+      type: "choice",
+      title: `Agent (now: ${now ?? NO_AGENT})`,
+      options,
+    };
+    const current = now ?? NO_AGENT;
+    if (options.some((o) => o.id === current)) choice.current = current;
+    // The answer comes later, from a button; the command is done once the choice is shown.
+    void asker
+      .ask(session, choice)
+      .then((picked) => (picked === undefined ? undefined : this.runAs(session, picked)))
+      .catch((err: unknown) => this.parts.log.warn(`/agent: ${String(err)}`));
+  }
+
+  /**
+   * Runs the session's own agent as the definition: its harness, model, effort and approvals are
+   * applied as if the user had typed /harness, /model, /effort and /approvals (setting_changed
+   * is logged for each), and the agent sessions are loaded again with its instructions in the
+   * system prompt, from the next turn on. `none` goes back to the plain agent; the settings stay
+   * as they are. Everything that can be checked without trying
+   * is checked first, so a definition naming a harness that isn't there changes nothing. A model
+   * or effort the harness refuses is told to the user and the rest applies. Also what
+   * session.create {agent} does for a new session.
+   */
+  async runAs(session: string, name: string): Promise<void> {
+    const { settings, sessions, notice } = this.parts;
+    const cwd = sessions.info(session)?.cwd;
+    if (cwd === undefined) throw new NotFoundError(`no session ${session}`);
+    const wanted = name.trim();
+    if (wanted.toLowerCase() === NO_AGENT) {
+      if (settings.agent(session) === undefined) {
+        notice(session, "Already the plain agent.", "muted");
+        return;
+      }
+      settings.setAgent(session, undefined);
+      sessions.reload(session);
+      return;
+    }
+    const definitions = this.parts.agents(cwd);
+    const found = findAgent(definitions, wanted);
+    if (!found) {
+      const names = listAgents(definitions).map((d) => d.name);
+      const known = names.length > 0 ? `: ${names.join(", ")}` : ".";
+      throw new BadRequestError(`no agent definition named ${wanted}${known}`);
+    }
+    const harnesses = this.parts.harnesses();
+    if (found.harness !== undefined && !harnesses.includes(found.harness)) {
+      throw new BadRequestError(
+        `${found.name} wants harness ${found.harness}, which is not one of ${harnesses.join(", ")}`,
+      );
+    }
+    const approvals = found.approvals === undefined ? undefined : parseApprovals(found.approvals);
+    if (found.approvals !== undefined && approvals === undefined) {
+      throw new BadRequestError(
+        `${found.name} wants approvals ${found.approvals}, which is not one of ${APPROVALS.join(", ")}`,
+      );
+    }
+    // The definition's settings are the bot's, not the user's: they stay in this session and
+    // don't become what new sessions start on.
+    let harness = this.parts.harness(session);
+    if (found.harness !== undefined && found.harness !== harness) {
+      settings.setHarness(session, found.harness, false);
+      harness = found.harness;
+    }
+    // The agent sessions close before the settings below load one: the one they load is the one
+    // that has the instructions. The name is as it finds the definition again: a plugin's keeps
+    // its plugin when it was asked for with one.
+    settings.setAgent(
+      session,
+      wanted.includes(":") && found.plugin ? `${found.plugin}:${found.name}` : found.name,
+    );
+    sessions.reload(session);
+    // inherit and default are Claude Code's words for "no choice of its own". No follow-up (the
+    // host of an OpenRouter model): a definition says the whole model, `@host` included.
+    const wantsModel = found.model !== undefined && !["inherit", "default"].includes(found.model);
+    const chosen: [HarnessSettingName, string | undefined][] = [
+      ["model", wantsModel ? found.model : undefined],
+      ["effort", found.effort],
+    ];
+    for (const [setting, value] of chosen) {
+      if (value === undefined) continue;
+      try {
+        await this.apply(session, harness, setting, value, false);
+      } catch (err) {
+        const why = err instanceof Error ? err.message : String(err);
+        notice(session, `${found.name}: ${setting} ${value} not set: ${why}`, "danger");
+      }
+    }
+    if (approvals !== undefined) settings.setApprovals(session, approvals);
   }
 
   private async titleCommand(session: string, args: string[]): Promise<void> {

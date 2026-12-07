@@ -83,6 +83,12 @@
           "$ref": "#/$defs/HarnessesListResult"
         },
         {
+          "$ref": "#/$defs/AgentsList"
+        },
+        {
+          "$ref": "#/$defs/AgentsListResult"
+        },
+        {
           "$ref": "#/$defs/AgentFocusMessage"
         },
         {
@@ -159,6 +165,15 @@
         },
         {
           "$ref": "#/$defs/AppContextMessage"
+        },
+        {
+          "$ref": "#/$defs/AppAsk"
+        },
+        {
+          "$ref": "#/$defs/AppAskResult"
+        },
+        {
+          "$ref": "#/$defs/AppAskCancel"
         },
         {
           "$ref": "#/$defs/SessionChangedMessage"
@@ -407,6 +422,10 @@
         },
         "title": {
           "type": "string"
+        },
+        "agent": {
+          "type": "string",
+          "description": "Start the session as this agent definition (see agents.list), as if /agent <name> were the first thing typed: its harness, model, effort and approvals apply and its instructions are in the system prompt from the first turn. An unknown name is refused."
         }
       },
       "additionalProperties": false
@@ -903,6 +922,116 @@
       },
       "required": ["harnesses"],
       "additionalProperties": false
+    },
+    "AgentsList": {
+      "description": "Client → daemon: the agent definitions (markdown files with frontmatter, in Claude Code's format) a session can run as with /agent or session.create {agent}: the directory's .neo/agents, the user's and the enabled plugins'. Replied to with agents.list_result. For an app that draws a picker, or matches the frontmatter keys of its own (a definition may carry any).",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "agents.list"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AgentsListQuery"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "AgentsListQuery": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "Whose directory's definitions to list. Wins over cwd."
+        },
+        "cwd": {
+          "type": "string",
+          "description": "The directory a session would start in (for the project's own definitions). Default: the daemon's home directory."
+        }
+      },
+      "additionalProperties": false
+    },
+    "AgentsListResult": {
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "agents.list_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AgentsListPayload"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "AgentsListPayload": {
+      "type": "object",
+      "properties": {
+        "agents": {
+          "type": "array",
+          "description": "One per name (the project's wins over the user's, which wins over a plugin's), in that order.",
+          "items": {
+            "$ref": "#/$defs/AgentDefinitionInfo"
+          }
+        }
+      },
+      "required": ["agents"],
+      "additionalProperties": false
+    },
+    "AgentDefinitionInfo": {
+      "description": "An agent definition a session can run as. The daemon reads harness, model, effort and approvals; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "What /agent takes."
+        },
+        "description": {
+          "type": "string",
+          "description": "When it is for: the frontmatter's description, cut to its first part."
+        },
+        "source": {
+          "$ref": "#/$defs/AgentDefinitionSource"
+        },
+        "plugin": {
+          "type": "string",
+          "description": "The plugin's name, for a plugin's definition (`plugin:name` also finds it)."
+        },
+        "harness": {
+          "type": "string",
+          "description": "As written in the frontmatter."
+        },
+        "model": {
+          "type": "string",
+          "description": "As written in the frontmatter."
+        },
+        "effort": {
+          "type": "string",
+          "description": "As written in the frontmatter."
+        },
+        "approvals": {
+          "type": "string",
+          "description": "As written in the frontmatter."
+        },
+        "frontmatter": {
+          "type": "object",
+          "description": "Every key of the frontmatter as written, the ones above and name, description and tools too. Each value is a string (quotes taken off; a block scalar is its text) or an array of strings (a YAML list or an inline [a, b] list). Nothing is converted: true and 3 stay text.",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["name", "description", "source", "frontmatter"],
+      "additionalProperties": false
+    },
+    "AgentDefinitionSource": {
+      "description": "Where a definition was found: the project's .neo/agents, the user's agents folder, or an enabled plugin.",
+      "type": "string",
+      "enum": ["project", "user", "plugin"]
     },
     "HarnessInfo": {
       "description": "An agent a session can run on: neo's own, or a guest (Claude Code, Codex, others from config.json).",
@@ -3152,6 +3281,109 @@
         }
       },
       "required": ["app", "context"],
+      "additionalProperties": false
+    },
+    "AppAsk": {
+      "description": "App → daemon: the app asks the user a question and waits (an approval before it acts, say). The daemon logs it as a permission_request in the session, the way its own questions are logged, so the session's asking counts it, every client draws it and the phone notifies; any client answers it (action neo.permit). The reply is app.ask_result once someone picked an option, or with none when nobody did (the turn was cancelled, the session removed). It can take as long as the user does: no timeout applies. If the app disconnects or sends app.ask_cancel, the question is withdrawn. A note the user adds to the answer reaches the agent as a user_note, as it does for any question whose tool result can't carry it.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "app.ask"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AppAskParams"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "AppAskParams": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "description": "The app that asks, one registered on this connection (app.presence). Default: the connection's first registered app."
+        },
+        "session": {
+          "type": "string",
+          "description": "The session to ask in. Default: the agent's current session (agent.focus)."
+        },
+        "title": {
+          "type": "string",
+          "description": "The question, short: what the app wants to do."
+        },
+        "detail": {
+          "type": "string",
+          "description": "More about it, as text under the title."
+        },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The buttons, with distinct ids. Their kind (allow_once, reject_once…) tells clients, notifications included, which one allows.",
+          "items": {
+            "$ref": "session.schema.json#/$defs/PermissionOption"
+          }
+        }
+      },
+      "required": ["title", "options"],
+      "additionalProperties": false
+    },
+    "AppAskResult": {
+      "description": "Daemon → app: the answer to app.ask (same id).",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "app.ask_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AppAskAnswer"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "AppAskAnswer": {
+      "type": "object",
+      "properties": {
+        "option": {
+          "type": "string",
+          "description": "The id of the option the user picked. Absent when nobody did: the turn was cancelled, the session removed, or the question withdrawn. Treat that as declined."
+        }
+      },
+      "additionalProperties": false
+    },
+    "AppAskCancel": {
+      "description": "App → daemon: withdraws an open app.ask, as if the app had disconnected (its card is closed, the ask is answered with no option). Acked when id is set; withdrawing one that is already answered is not an error.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "app.ask_cancel"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AppAskWithdrawal"
+        }
+      },
+      "required": ["topic", "payload"],
+      "additionalProperties": false
+    },
+    "AppAskWithdrawal": {
+      "type": "object",
+      "properties": {
+        "ask": {
+          "type": "string",
+          "description": "The id of the app.ask to withdraw."
+        }
+      },
+      "required": ["ask"],
       "additionalProperties": false
     },
     "SessionChangedMessage": {

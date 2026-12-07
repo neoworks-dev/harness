@@ -2,7 +2,12 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { findEnvKeys, getProviders } from "@earendil-works/pi-ai/compat";
-import type { Agent, McpServer } from "@neoworks-dev/neo-protocol/agent";
+import {
+  type Agent,
+  findAgent,
+  listAgents,
+  type McpServer,
+} from "@neoworks-dev/neo-protocol/agent";
 import { type OAuthProvider, oauthProviders } from "./accounts.ts";
 import type {
   DiffContent,
@@ -34,6 +39,13 @@ import {
 import { Harnesses } from "./harnesses.ts";
 import { loadMcpServers, projectMcpAllowed } from "./gateway/mcp-config.ts";
 import { loadPluginCommands, type PluginCommand, pluginPrompt } from "./plugins/commands.ts";
+import {
+  type AgentDefinition,
+  type AgentDirs,
+  agentDefinitionInfo,
+  loadAgents,
+  sessionInstructions,
+} from "./plugins/agents.ts";
 import { Asker } from "./asker.ts";
 import { ToolFolders, userToolsDir } from "./tool-folders.ts";
 import { Commands, DAEMON_COMMANDS } from "./commands.ts";
@@ -49,6 +61,7 @@ import { secretWaitMs, Settings } from "./settings.ts";
 import { SessionSummaries } from "./summaries.ts";
 import { type ConnectUpstream, connectMcp } from "./gateway/upstream.ts";
 import { type Client, Hub, PROTOCOL_VERSION } from "./hub.ts";
+import { AppAsks } from "./app-ask.ts";
 import { LiveRelay } from "./live.ts";
 import { PromptScheduler } from "./schedule.ts";
 import { SearchIndex } from "./search.ts";
@@ -80,6 +93,8 @@ export interface DaemonOptions {
   toolsDir?: string;
   /** The user's surface files; default NEO_SURFACES_DIR, else ~/.config/neo/surfaces. */
   surfacesDir?: string;
+  /** The user's agent definitions (/agent, agents.list); none besides projects' and plugins' without. */
+  agentsDir?: string;
   /** Served to every client; the built-in default when absent. */
   theme?: Theme;
   /** Replaces the MCP client used to reach apps; for tests. */
@@ -254,6 +269,21 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     const name = settings.harness(session);
     return name === agent.name || guests.has(name) ? name : agent.name;
   };
+  /** The agent definitions a session in `cwd` can run as (/agent): the winner of a name first. */
+  const agentDefinitions = (cwd: string): AgentDefinition[] => {
+    const dirs: AgentDirs = {};
+    if (options.agentsDir !== undefined) dirs.user = options.agentsDir;
+    if (options.plugins !== undefined) dirs.plugins = options.plugins;
+    return loadAgents(cwd, dirs);
+  };
+  /** What the definition the session runs as adds to its system prompt, read as an agent starts. */
+  const agentInstructions = (session: string): string | undefined => {
+    const name = settings.agent(session);
+    const cwd = store.getSession(session)?.cwd;
+    if (name === undefined || cwd === undefined) return undefined;
+    const found = findAgent(agentDefinitions(cwd), name);
+    return found === undefined ? undefined : sessionInstructions(found);
+  };
   // "Show, don't tell." (/settings): each agent is told with its next prompt, and given the UI
   // library as ui_library would return it then.
   const showDontTell = (): ShowDontTellSetting => ({
@@ -283,9 +313,11 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     neo: options.neo ?? (agent.name === "neo" ? agent : undefined),
     resolveAsset: (handle) => assets.resolve(handle),
     requestPermission: (session, name) => permissions.hook(session, name),
-    // The user's words, neo's file tools.
-    prompts: (harness) => {
+    // The session's agent definition, the user's words, neo's file tools.
+    prompts: (harness, session) => {
       const prompts: GuestPrompts = {};
+      const instructions = session === undefined ? undefined : agentInstructions(session);
+      if (instructions !== undefined) prompts.agent = instructions;
       const addition = settings.promptAddition();
       if (addition !== undefined) prompts.addition = addition;
       if (settings.guestTools(harness) === "neo") prompts.fileTools = true;
@@ -360,6 +392,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         harness: harnessOf(sessionId),
         approvals: settings.approvals(sessionId),
       };
+      const agentName = settings.agent(sessionId);
+      if (agentName !== undefined) info.agent = agentName;
       const scheduled = scheduler.list(sessionId);
       if (scheduled.length > 0) info.scheduled = scheduled;
       const asking = asker.asking(sessionId);
@@ -387,6 +421,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       permissions.hook(sessionId, agent.name, () => sessions.stopTurn(sessionId)),
     safeSearch: () => settings.safeSearch(),
     promptAddition: () => settings.promptAddition(),
+    agentInstructions,
     work: () => settings.work(),
     created: (sessionId) => {
       settings.inheritHarness(sessionId, (name) => name === agent.name || guests.has(name));
@@ -458,6 +493,15 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   });
   const todos = new Todos(store);
   const live = new LiveRelay<Client>();
+  // Apps asking the user (Kit before it acts in a page): asked through the asker like the daemon's
+  // own questions; a cancelled turn declines them.
+  const appAsks = new AppAsks<Client>({
+    asker,
+    current: () => focus?.current().session,
+    exists: (session) => sessions.info(session) !== undefined,
+    title: (app) => connectors.presenceOf(app)?.title,
+  });
+  sessions.onCancel((session) => appAsks.cancel(session));
   const gateway = new Gateway(connectors, {
     log,
     called: (app, session) => live.called(app, session),
@@ -554,6 +598,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     main: agent.name,
     harness: harnessOf,
     harnesses: () => [agent.name, ...guests.names()],
+    agents: agentDefinitions,
     settingsTimeoutMs: options.settingsTimeoutMs,
   });
   const harnessOptions: ConstructorParameters<typeof Harnesses>[0] = {
@@ -607,9 +652,13 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
         });
       },
       harnesses: () => harnesses.list(),
+      agents: (cwd) =>
+        listAgents(agentDefinitions(cwd ?? options.defaultCwd)).map(agentDefinitionInfo),
+      runAs: (session, name) => commands.runAs(session, name),
       terminals,
       remoteTerminals: options.remote?.terminals !== false,
       live,
+      appAsks,
       search,
       spend: (days, utcOffset) => spends.of({ days, utcOffset, now: Date.now(), main: agent.name }),
       schedule: scheduler,

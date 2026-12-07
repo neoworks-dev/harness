@@ -1,6 +1,8 @@
 // Bus hub: protocol handling for one daemon, independent of the transport (server.ts adapts it to
 // WebSocket-over-Unix-socket; tests drive it directly).
+import { findAgent } from "@neoworks-dev/neo-protocol/agent";
 import type {
+  AgentDefinitionInfo,
   Envelope,
   ErrorCode,
   FileChanged,
@@ -18,6 +20,7 @@ import type {
 import { validateEnvelope } from "@neoworks-dev/neo-protocol/validate";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
+import type { AppAsks } from "./app-ask.ts";
 import type { AssetStore } from "./assets.ts";
 import type { GithubRun } from "./github.ts";
 import type { Logger } from "./log.ts";
@@ -78,12 +81,18 @@ export interface HubParts {
   menu?: (session: string) => SlashCommand[];
   /** The agents a session can run on, for the user to pick from (harnesses.list). */
   harnesses?: () => HarnessInfo[];
+  /** The agent definitions a session in `cwd` (default: the daemon's) can run as (agents.list). */
+  agents?: (cwd?: string) => AgentDefinitionInfo[];
+  /** Makes the session run as the definition, as /agent <name> does (session.create {agent}). */
+  runAs?: (session: string, agent: string) => Promise<void>;
   /** Shells clients open and drive (terminal.*). */
   terminals?: Terminals;
   /** Whether clients on the remote listener may use them too (config.json remote.terminals). */
   remoteTerminals?: boolean;
   /** What apps show while the agent drives them, for the user (live.*). */
   live?: LiveRelay<Client>;
+  /** The questions apps ask the user (app.ask). */
+  appAsks?: AppAsks<Client>;
   /** Every session's conversation, searchable (session.search). */
   search?: SearchIndex;
   /** What the agents cost over the last `days` days (spend.get). */
@@ -249,6 +258,8 @@ export class Hub {
           pending.resolve(undefined);
         }
         void this.parts.connectors?.disconnect(client);
+        // Its questions are withdrawn: the cards close, nobody is left to answer them.
+        this.parts.appAsks?.disconnect(client);
         for (const end of this.parts.live?.disconnect(client) ?? []) {
           this.toFollowers(end.session, { topic: "live.end", payload: end });
         }
@@ -500,6 +511,28 @@ export class Hub {
     );
   }
 
+  /**
+   * A new session that runs as an agent definition from the start: its settings are logged and
+   * its instructions are in force before it is told about. One whose definition can't be
+   * applied (its harness is gone) is not left behind empty.
+   */
+  private async createAs(
+    id: string,
+    params: { cwd?: string; title?: string },
+    agent: string,
+    runAs: (session: string, agent: string) => Promise<void>,
+  ): Promise<Envelope> {
+    const created = this.sessions.create(params);
+    try {
+      await runAs(created.id, agent);
+    } catch (err) {
+      if (this.sessions.removable(created.id)) this.sessions.remove(created.id);
+      throw err;
+    }
+    const info = this.sessions.info(created.id) ?? created;
+    return { topic: "session.info", id, payload: info };
+  }
+
   /** Fails a request with the error's kind. */
   private failed(client: Client, id: string | undefined, err: unknown): void {
     if (err instanceof NotFoundError) this.fail(client, id, "not_found", err.message);
@@ -536,13 +569,40 @@ export class Hub {
           this.send(client, { topic: "user.settings", payload: this.parts.userSettings.get() });
         }
         return;
-      case "session.create":
+      case "session.create": {
+        const { agent, ...params } = msg.payload;
+        if (agent === undefined) {
+          this.send(client, {
+            topic: "session.info",
+            id: msg.id,
+            payload: this.sessions.create(params),
+          });
+          return;
+        }
+        // An unknown name is refused before a session exists.
+        const { agents, runAs } = this.parts;
+        if (!agents || !runAs) throw new BadRequestError("this daemon has no agent definitions");
+        if (!findAgent(agents(params.cwd), agent)) {
+          throw new BadRequestError(`no agent definition named ${agent}`);
+        }
+        this.settle(client, msg.id, this.createAs(msg.id, params, agent, runAs));
+        return;
+      }
+      case "agents.list": {
+        const { session, cwd } = msg.payload;
+        let dir = cwd;
+        if (session !== undefined) {
+          const info = this.sessions.info(session);
+          if (!info) throw new NotFoundError(`no session ${session}`);
+          dir = info.cwd;
+        }
         this.send(client, {
-          topic: "session.info",
+          topic: "agents.list_result",
           id: msg.id,
-          payload: this.sessions.create(msg.payload),
+          payload: { agents: this.parts.agents?.(dir) ?? [] },
         });
         return;
+      }
       case "session.list":
         this.send(client, {
           topic: "session.list_result",
@@ -656,6 +716,32 @@ export class Hub {
         if (msg.id !== undefined) this.send(client, { topic: "bus.ack", id: msg.id });
         return;
       }
+      case "app.ask": {
+        const { appAsks, connectors } = this.parts;
+        if (!appAsks) throw new BadRequestError("this daemon doesn't take questions from apps");
+        const mine = connectors?.appsOf(client) ?? [];
+        const app = msg.payload.app ?? this.actingApp(client);
+        // A client speaks for the apps it registered, no others; one with none is by its name.
+        if (mine.length > 0 && !mine.includes(app)) {
+          throw new BadRequestError(`${app} isn't registered on this connection`);
+        }
+        const { id } = msg;
+        appAsks.ask(client, id, app, msg.payload).then(
+          (option) => {
+            // The app is gone when it disconnected: nobody to tell.
+            if (!this.clients.has(client)) return;
+            const payload: Extract<Envelope, { topic: "app.ask_result" }>["payload"] = {};
+            if (option !== undefined) payload.option = option;
+            this.send(client, { topic: "app.ask_result", id, payload });
+          },
+          (err: unknown) => this.failed(client, id, err),
+        );
+        return;
+      }
+      case "app.ask_cancel":
+        this.parts.appAsks?.withdraw(client, msg.payload.ask);
+        if (msg.id !== undefined) this.send(client, { topic: "bus.ack", id: msg.id });
+        return;
       case "agent.move":
         if (!this.parts.focus) {
           this.fail(client, msg.id, "bad_request", "this daemon doesn't track the agent's focus");
@@ -969,6 +1055,7 @@ export class Hub {
         }
         return;
       }
+      case "app.ask_result":
       case "terminal.info":
       case "terminal.list_result":
       case "terminal.attached":
@@ -982,6 +1069,7 @@ export class Hub {
       case "session.list_result":
       case "session.settings_result":
       case "session.commands_result":
+      case "agents.list_result":
       case "session.subscribed":
       case "session.events":
       case "session.removed":

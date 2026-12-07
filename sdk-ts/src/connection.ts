@@ -52,7 +52,15 @@ export interface ConnectionOptions {
 interface PendingReply {
   resolve: (reply: Envelope) => void;
   reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+  /** Absent for a request that waits on the user (see `requestPatiently`). */
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+/** What makes a request wait for as long as the user does. */
+interface Patience {
+  signal: AbortSignal | undefined;
+  /** The frame that takes the request back, given its id. */
+  withdraw: (id: string) => Envelope;
 }
 
 interface PendingWelcome {
@@ -100,6 +108,24 @@ export class Connection {
     // topic was just checked against it: this is the one place that relies on that pairing.
     const { payload } = reply as { payload?: unknown };
     return payload as ReplyPayload<T>;
+  }
+
+  /**
+   * Like `request`, for a reply that takes as long as the user does: no timeout, it fails only
+   * when the connection drops. When `signal` aborts, the frame `withdraw` makes for the request's
+   * id is sent; the daemon still answers the request itself, so this resolves with that answer.
+   */
+  async requestPatiently<T extends RequestTopic>(
+    topic: T,
+    payload: PayloadArgs<T>[0],
+    patience: Patience,
+  ): Promise<ReplyPayload<T>> {
+    const reply = await this.sendRequest(topic, payload, patience);
+    if (reply.topic !== REPLY_TOPICS[topic]) {
+      throw new Error(`unexpected ${reply.topic} reply to ${topic}`);
+    }
+    const { payload: answer } = reply as { payload?: unknown };
+    return answer as ReplyPayload<T>;
   }
 
   /** Sends a frame that has no reply. Throws `DisconnectedError` when there is no connection. */
@@ -226,25 +252,56 @@ export class Connection {
     }
   }
 
-  private sendRequest(topic: RequestTopic, payload: unknown): Promise<Envelope> {
+  private sendRequest(
+    topic: RequestTopic,
+    payload: unknown,
+    patience?: Patience,
+  ): Promise<Envelope> {
     if (!this.socket) return Promise.reject(new DisconnectedError(NOT_CONNECTED));
     const id = String(this.nextRequestId++);
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pendingReplies.delete(id);
-        reject(
-          new TimeoutError(
-            `${topic} request ${id} got no reply in ${this.options.replyTimeoutMs} ms`,
-          ),
-        );
-      }, this.options.replyTimeoutMs);
-      this.pendingReplies.set(id, { resolve, reject, timer });
+      const pending: PendingReply = { resolve, reject };
+      if (!patience) {
+        pending.timer = setTimeout(() => {
+          this.pendingReplies.delete(id);
+          reject(
+            new TimeoutError(
+              `${topic} request ${id} got no reply in ${this.options.replyTimeoutMs} ms`,
+            ),
+          );
+        }, this.options.replyTimeoutMs);
+      }
+      this.pendingReplies.set(id, pending);
       try {
         this.send({ topic, id, payload } as Envelope);
       } catch (error) {
-        clearTimeout(timer);
+        clearTimeout(pending.timer);
         this.pendingReplies.delete(id);
         reject(asError(error));
+        return;
+      }
+      const { signal, withdraw } = patience ?? {};
+      if (!signal || !withdraw) return;
+      const onAbort = (): void => {
+        try {
+          this.send(withdraw(id));
+        } catch {
+          // Not connected: the request fails with the connection.
+        }
+      };
+      if (signal.aborted) onAbort();
+      else {
+        signal.addEventListener("abort", onAbort, { once: true });
+        // Whichever way the request ends, the listener must not outlive it.
+        const forget = (): void => signal.removeEventListener("abort", onAbort);
+        pending.resolve = (reply) => {
+          forget();
+          resolve(reply);
+        };
+        pending.reject = (error) => {
+          forget();
+          reject(error);
+        };
       }
     });
   }

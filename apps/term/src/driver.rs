@@ -348,6 +348,7 @@ fn work(client: &Arc<Client>, app: &str, jobs: &mpsc::Receiver<Job>, msgs: &mpsc
                     .create_session(SessionCreateParams {
                         cwd: Some(cwd),
                         title: None,
+                        agent: None,
                     })
                     .map(Box::new)
                     .map_err(|e| e.to_string());
@@ -557,6 +558,7 @@ pub fn start(options: StartOptions) -> Result<Started, StartError> {
             .create_session(SessionCreateParams {
                 cwd: Some(options.cwd.clone()),
                 title: None,
+                agent: None,
             })
             .map_err(|e| other("creating a session", e))?,
     };

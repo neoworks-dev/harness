@@ -1,8 +1,10 @@
 // The client an app holds: requests to the daemon, and the values and subscriptions it keeps
 // current. The wire work is in connection.ts, the following of sessions in subscriptions.ts.
 import type {
+  AgentDefinitionInfo,
   AgentFocus,
   AgentMove,
+  AppAskParams,
   AppPresence,
   Asset,
   AssetPut,
@@ -192,6 +194,29 @@ export class Client {
     await this.connection.request("app.context", { app: this.presence.app, context });
   }
 
+  /**
+   * Asks the user a question (an approval before the app acts) and waits for the answer. The
+   * daemon puts it in the session as a permission request, so every client shows it and the
+   * phone notifies about it, and any of them can answer. Resolves with the id of the option the
+   * user picked, or `undefined` when nobody did: the turn was cancelled, the session removed, or
+   * `signal` aborted (the question is then withdrawn). Treat `undefined` as declined. There is no
+   * timeout: it takes as long as the user does. Rejects with `DisconnectedError` when the
+   * connection drops, since the daemon withdraws the question with it, and with `NeoError`
+   * `bad_request` / `not_found` for a question it refuses. Without `question.session` it is asked
+   * in the agent's current session; without `question.app`, as the app registered by the presence.
+   */
+  async ask(
+    question: AppAskParams,
+    options: { signal?: AbortSignal } = {},
+  ): Promise<string | undefined> {
+    if (options.signal?.aborted) return undefined;
+    const { option } = await this.connection.requestPatiently("app.ask", question, {
+      signal: options.signal,
+      withdraw: (ask) => ({ topic: "app.ask_cancel", payload: { ask } }),
+    });
+    return option;
+  }
+
   /** Fetches the sessions from the daemon. Also what `sessions` is filled from. */
   async listSessions(): Promise<SessionInfo[]> {
     const { sessions } = await this.connection.request("session.list");
@@ -240,6 +265,20 @@ export class Client {
   async listHarnesses(): Promise<HarnessInfo[]> {
     const { harnesses } = await this.connection.request("harnesses.list");
     return harnesses;
+  }
+
+  /**
+   * The agent definitions a session can run as (`/agent name`, or `createSession({agent})`),
+   * with the frontmatter of each as written: the daemon reads `harness`, `model`, `effort` and
+   * `approvals`, every other key (an app's own) is only passed on, as a string or a list of
+   * strings. For a session's directory (its project's definitions come with the user's and the
+   * plugins'), or one a session would start in; none: the daemon's home directory.
+   */
+  async listAgentDefinitions(
+    where: { session?: string; cwd?: string } = {},
+  ): Promise<AgentDefinitionInfo[]> {
+    const { agents } = await this.connection.request("agents.list", where);
+    return agents;
   }
 
   /**

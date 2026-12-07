@@ -173,6 +173,7 @@ Requests resolve when the daemon has acted.
 | `moveAgent({ app?, session? })`              | Moves the agent to an app (home without `app`) and/or makes a session current.             |
 | `setPresence(presence)`                      | Replaces the registration, now and on reconnects.                                          |
 | `setContext(context)`                        | Updates what the app shows, without re-sending the presence.                               |
+| `ask(question, { signal? })`                 | Asks the user in every client; the picked option's id, or `undefined` if nobody picked.    |
 | `listConnectors()`                           | The connected apps and their tools.                                                        |
 | `putAsset({ path? \| data?, name?, mime? })` | Stores a file or base64 bytes; resolves with an `Asset` whose `handle` others can use.     |
 | `getAsset(handle)`                           | Looks an asset up (`not_found` if unknown).                                                |

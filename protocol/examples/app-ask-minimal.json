@@ -1,0 +1,8 @@
+{
+  "topic": "app.ask",
+  "id": "32",
+  "payload": {
+    "title": "Fill in the form?",
+    "options": [{ "id": "ok", "name": "OK", "kind": "allow_once" }]
+  }
+}

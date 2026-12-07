@@ -114,6 +114,7 @@ fn sessions_echo_presence_and_connectors() {
         .create_session(SessionCreateParams {
             cwd: Some("/tmp".into()),
             title: Some("sdk test".into()),
+            agent: None,
         })
         .expect("create session");
     assert!(
@@ -196,6 +197,7 @@ fn a_view_of_one_agents_work_is_told_apart_from_the_sessions() {
         .create_session(SessionCreateParams {
             cwd: Some("/tmp".into()),
             title: None,
+            agent: None,
         })
         .expect("create session")
         .id;
@@ -271,6 +273,7 @@ fn the_agent_moves_between_apps() {
         .create_session(SessionCreateParams {
             cwd: None,
             title: None,
+            agent: None,
         })
         .expect("create");
     pad.move_agent(None, Some(&other.id))

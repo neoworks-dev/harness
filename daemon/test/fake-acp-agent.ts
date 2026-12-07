@@ -766,6 +766,12 @@ async function handle(message: Record<string, unknown>): Promise<void> {
       cwd = params.cwd as string;
       sessionId = params.sessionId as string;
       started = "resume";
+      // The instructions it is resumed with (a /agent changes them mid-conversation).
+      const resumed = (params._meta ?? {}) as {
+        jetbrains?: { air?: { customInstructions?: string } };
+      };
+      instructions = resumed.jetbrains?.air?.customInstructions?.slice(0, 40);
+      instructionsEnd = resumed.jetbrains?.air?.customInstructions?.slice(-20);
       result = { configOptions: configOptions() };
     } else if (method === "session/list") {
       result = {

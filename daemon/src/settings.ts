@@ -11,7 +11,10 @@ import type { SettingName, UserSettings, Work } from "@neoworks-dev/neo-protocol
 import type { SessionStore } from "./store.ts";
 
 /** The settings that belong to a harness (approvals and harness are neo's own). */
-export type HarnessSettingName = Exclude<SettingName, "approvals" | "harness" | "title_model">;
+export type HarnessSettingName = Exclude<
+  SettingName,
+  "approvals" | "harness" | "title_model" | "agent"
+>;
 
 export const CATEGORIES: Record<HarnessSettingName, ConfigCategory> = {
   model: "model",
@@ -132,9 +135,20 @@ export class Settings {
     return out;
   }
 
-  set(session: string, harness: string, option: HarnessSettingName, value: string): void {
+  /**
+   * Logs the choice in the session and, unless `remember` is false, keeps it as the user's last
+   * choice for new sessions. An agent definition's settings (/agent) are the bot's, not the
+   * user's: they stay in the session.
+   */
+  set(
+    session: string,
+    harness: string,
+    option: HarnessSettingName,
+    value: string,
+    remember = true,
+  ): void {
     this.store.append(session, { type: "setting_changed", harness, option, value });
-    this.store.setMeta(metaKey(harness, option), value);
+    if (remember) this.store.setMeta(metaKey(harness, option), value);
   }
 
   /** What the user chose to write titles, or undefined: neo's choice (see titles.ts). */
@@ -155,6 +169,30 @@ export class Settings {
     this.store.setMeta(metaKey("daemon", "title_model"), text);
   }
 
+  /**
+   * The agent definition the session's own agent runs as (/agent): the last choice in its log,
+   * undefined for the plain agent. Per session; a new one starts plain.
+   */
+  agent(session: string): string | undefined {
+    let value: string | undefined;
+    for (const { event } of this.store.readTypes(session, ["setting_changed"])) {
+      if (event.type === "setting_changed" && event.option === "agent") {
+        value = event.value === "none" ? undefined : event.value;
+      }
+    }
+    return value;
+  }
+
+  /** `undefined` goes back to the plain agent (logged as "none"). */
+  setAgent(session: string, name: string | undefined): void {
+    this.store.append(session, {
+      type: "setting_changed",
+      harness: "daemon",
+      option: "agent",
+      value: name ?? "none",
+    });
+  }
+
   /** The harness the session's turns run on: the last /harness choice in its log, else main. */
   harness(session: string): string {
     let value = this.main;
@@ -164,15 +202,18 @@ export class Settings {
     return value;
   }
 
-  /** Chooses the harness for the session's following turns; also the default for new sessions. */
-  setHarness(session: string, value: string): void {
+  /**
+   * Chooses the harness for the session's following turns; also the default for new sessions,
+   * unless `remember` is false (an agent definition's harness, see set).
+   */
+  setHarness(session: string, value: string, remember = true): void {
     this.store.append(session, {
       type: "setting_changed",
       harness: "daemon",
       option: "harness",
       value,
     });
-    this.store.setMeta(metaKey("daemon", "harness"), value);
+    if (remember) this.store.setMeta(metaKey("daemon", "harness"), value);
     this.carryOver(session, value);
   }
 

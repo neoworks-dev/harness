@@ -58,6 +58,7 @@ async function main(): Promise<void> {
     titles: process.env.NEO_TITLES !== "off",
     accounts: authPaths(),
     plugins: join(neoConfigDir(), "plugins"),
+    agentsDir: join(neoConfigDir(), "agents"),
     fileTools: neoFileTools,
     mcp: { configFile: join(neoConfigDir(), "config.json") },
   });

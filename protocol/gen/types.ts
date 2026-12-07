@@ -26,6 +26,8 @@ export type Envelope =
   | ConnectorsListResult
   | HarnessesList
   | HarnessesListResult
+  | AgentsList
+  | AgentsListResult
   | AgentFocusMessage
   | AgentMoveMessage
   | ConnectorsChanged
@@ -52,6 +54,9 @@ export type Envelope =
   | GithubResultMessage
   | FileChangedMessage
   | AppContextMessage
+  | AppAsk
+  | AppAskResult
+  | AppAskCancel
   | SessionChangedMessage
   | SessionRemovedMessage
   | TerminalOpenMessage
@@ -148,6 +153,8 @@ export interface SessionCreateParams {
   /** Working directory; defaults to the daemon's home dir. */
   cwd?: string;
   title?: string;
+  /** Start the session as this agent definition (see agents.list), as if /agent <name> were the first thing typed: its harness, model, effort and approvals apply and its instructions are in the system prompt from the first turn. An unknown name is refused. */
+  agent?: string;
 }
 
 /** Client → daemon. Replied to with session.list_result. */
@@ -347,6 +354,55 @@ export interface HarnessesListResult {
 export interface HarnessesListPayload {
   harnesses: HarnessInfo[];
 }
+
+/** Client → daemon: the agent definitions (markdown files with frontmatter, in Claude Code's format) a session can run as with /agent or session.create {agent}: the directory's .neo/agents, the user's and the enabled plugins'. Replied to with agents.list_result. For an app that draws a picker, or matches the frontmatter keys of its own (a definition may carry any). */
+export interface AgentsList {
+  topic: "agents.list";
+  id: string;
+  payload: AgentsListQuery;
+}
+
+export interface AgentsListQuery {
+  /** Whose directory's definitions to list. Wins over cwd. */
+  session?: string;
+  /** The directory a session would start in (for the project's own definitions). Default: the daemon's home directory. */
+  cwd?: string;
+}
+
+export interface AgentsListResult {
+  topic: "agents.list_result";
+  id: string;
+  payload: AgentsListPayload;
+}
+
+export interface AgentsListPayload {
+  /** One per name (the project's wins over the user's, which wins over a plugin's), in that order. */
+  agents: AgentDefinitionInfo[];
+}
+
+/** An agent definition a session can run as. The daemon reads harness, model, effort and approvals; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask). */
+export interface AgentDefinitionInfo {
+  /** What /agent takes. */
+  name: string;
+  /** When it is for: the frontmatter's description, cut to its first part. */
+  description: string;
+  source: AgentDefinitionSource;
+  /** The plugin's name, for a plugin's definition (`plugin:name` also finds it). */
+  plugin?: string;
+  /** As written in the frontmatter. */
+  harness?: string;
+  /** As written in the frontmatter. */
+  model?: string;
+  /** As written in the frontmatter. */
+  effort?: string;
+  /** As written in the frontmatter. */
+  approvals?: string;
+  /** Every key of the frontmatter as written, the ones above and name, description and tools too. Each value is a string (quotes taken off; a block scalar is its text) or an array of strings (a YAML list or an inline [a, b] list). Nothing is converted: true and 3 stay text. */
+  frontmatter: Record<string, unknown>;
+}
+
+/** Where a definition was found: the project's .neo/agents, the user's agents folder, or an enabled plugin. */
+export type AgentDefinitionSource = "project" | "user" | "plugin";
 
 /** An agent a session can run on: neo's own, or a guest (Claude Code, Codex, others from config.json). */
 export interface HarnessInfo {
@@ -1287,6 +1343,50 @@ export interface AppContext {
   context: Record<string, string>;
 }
 
+/** App → daemon: the app asks the user a question and waits (an approval before it acts, say). The daemon logs it as a permission_request in the session, the way its own questions are logged, so the session's asking counts it, every client draws it and the phone notifies; any client answers it (action neo.permit). The reply is app.ask_result once someone picked an option, or with none when nobody did (the turn was cancelled, the session removed). It can take as long as the user does: no timeout applies. If the app disconnects or sends app.ask_cancel, the question is withdrawn. A note the user adds to the answer reaches the agent as a user_note, as it does for any question whose tool result can't carry it. */
+export interface AppAsk {
+  topic: "app.ask";
+  id: string;
+  payload: AppAskParams;
+}
+
+export interface AppAskParams {
+  /** The app that asks, one registered on this connection (app.presence). Default: the connection's first registered app. */
+  app?: string;
+  /** The session to ask in. Default: the agent's current session (agent.focus). */
+  session?: string;
+  /** The question, short: what the app wants to do. */
+  title: string;
+  /** More about it, as text under the title. */
+  detail?: string;
+  /** The buttons, with distinct ids. Their kind (allow_once, reject_once…) tells clients, notifications included, which one allows. */
+  options: PermissionOption[];
+}
+
+/** Daemon → app: the answer to app.ask (same id). */
+export interface AppAskResult {
+  topic: "app.ask_result";
+  id: string;
+  payload: AppAskAnswer;
+}
+
+export interface AppAskAnswer {
+  /** The id of the option the user picked. Absent when nobody did: the turn was cancelled, the session removed, or the question withdrawn. Treat that as declined. */
+  option?: string;
+}
+
+/** App → daemon: withdraws an open app.ask, as if the app had disconnected (its card is closed, the ask is answered with no option). Acked when id is set; withdrawing one that is already answered is not an error. */
+export interface AppAskCancel {
+  topic: "app.ask_cancel";
+  id?: string;
+  payload: AppAskWithdrawal;
+}
+
+export interface AppAskWithdrawal {
+  /** The id of the app.ask to withdraw. */
+  ask: string;
+}
+
 /** Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth. */
 export interface SessionChangedMessage {
   topic: "session.changed";
@@ -1653,6 +1753,8 @@ export interface SessionInfo {
   harness?: string;
   /** What the agents ask before they act (/approvals). */
   approvals?: Approvals;
+  /** The name of the agent definition the session's own agent runs as (/agent, session.create {agent}); absent: the plain agent. */
+  agent?: string;
   /** What the session's agents (its own and guests) used, from their usage events. Absent before the first one. */
   usage?: SessionUsage;
 }
@@ -1893,7 +1995,7 @@ export interface PermissionResolved {
 
 export type PermissionOptionKind = "allow_once" | "allow_always" | "reject_once" | "reject_always";
 
-/** The user changed a setting for this session. model, effort, mode: a harness's (/model, /effort, /mode; the last one per harness and option wins, and new sessions start with the user's last choice). harness (harness "neo", value neo, claude or codex…): the harness that runs the session's following turns (/harness); the user's last choice is the default for new sessions (logged at creation when it isn't the daemon's own agent). approvals (harness "neo", value ask, review, edits or auto; /approvals cycles them in that order): ask asks before file edits, commands, starting a guest and guests' requests; review writes each edit right away and then asks Keep or Revert for that edit, and asks for the rest; edits writes edits right away (the user can revert them after the turn) and asks for the rest; auto asks for nothing. Reads are allowed in every mode except sensitive files (.env, keys, credentials), which ask in every mode, as do commands that mention one (in auto mode, declined when nobody answers within 3 minutes, or what /settings secret-wait says). Per session, ask unless set. title_model (harness "neo", value "<harness> <model>", "<harness>" for the harness's own default model, or "default" for neo's choice; /title-model): the model that writes session titles. Not per session: the user's last choice applies to every session. */
+/** The user changed a setting for this session. model, effort, mode: a harness's (/model, /effort, /mode; the last one per harness and option wins, and new sessions start with the user's last choice). harness (harness "neo", value neo, claude or codex…): the harness that runs the session's following turns (/harness); the user's last choice is the default for new sessions (logged at creation when it isn't the daemon's own agent). approvals (harness "neo", value ask, review, edits or auto; /approvals cycles them in that order): ask asks before file edits, commands, starting a guest and guests' requests; review writes each edit right away and then asks Keep or Revert for that edit, and asks for the rest; edits writes edits right away (the user can revert them after the turn) and asks for the rest; auto asks for nothing. Reads are allowed in every mode except sensitive files (.env, keys, credentials), which ask in every mode, as do commands that mention one (in auto mode, declined when nobody answers within 3 minutes, or what /settings secret-wait says). Per session, ask unless set. title_model (harness "neo", value "<harness> <model>", "<harness>" for the harness's own default model, or "default" for neo's choice; /title-model): the model that writes session titles. Not per session: the user's last choice applies to every session. agent (harness "daemon", value the definition's name, or "none"; /agent, session.create {agent}): the agent definition the session's own agent runs as. The settings the definition carries (harness, model, effort, approvals) are logged too, as if typed, the agent event after the harness; a session starts as no definition, and the choice is never carried over to new sessions. */
 export interface SettingChanged {
   type: "setting_changed";
   /** neo, claude, codex… */
@@ -1902,7 +2004,8 @@ export interface SettingChanged {
   value: string;
 }
 
-export type SettingName = "model" | "effort" | "mode" | "approvals" | "harness" | "title_model";
+export type SettingName =
+  "model" | "effort" | "mode" | "approvals" | "harness" | "title_model" | "agent";
 
 export interface ChoiceOption {
   id: string;

@@ -1,0 +1,27 @@
+{
+  "topic": "agents.list_result",
+  "id": "12",
+  "payload": {
+    "agents": [
+      {
+        "name": "support",
+        "description": "Answers support chats for the user.",
+        "source": "project",
+        "harness": "claude",
+        "model": "sonnet",
+        "effort": "low",
+        "approvals": "auto",
+        "frontmatter": {
+          "name": "support",
+          "description": "Answers support chats for the user.",
+          "harness": "claude",
+          "model": "sonnet",
+          "effort": "low",
+          "approvals": "auto",
+          "sites": ["*.example.com", "help.example.org"],
+          "always-ask": "true"
+        }
+      }
+    ]
+  }
+}

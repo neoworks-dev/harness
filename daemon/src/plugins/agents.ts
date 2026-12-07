@@ -14,13 +14,21 @@
 // project's wins over the user's, which wins over a plugin's (findAgent, in protocol). A plugin's
 // agent is also known as `plugin:name`, which is how plugins refer to each other's.
 //
-// neo runs them (neo/src/agents.ts says how). Not read: color, effort, maxTurns, skills, hooks and
-// whatever else a Claude Code agent can carry.
+// neo runs them as subagents (neo/src/agents.ts says how), and a session can run as one itself
+// (/agent, session.create {agent}; commands.ts): then `harness`, `model`, `effort` and `approvals`
+// are applied as if the user had typed them and the body goes into the system prompt. Not read:
+// color, maxTurns, skills, hooks and whatever else a Claude Code agent can carry. Every key is
+// kept in `frontmatter` all the same, for apps (agents.list): Kit's `sites`, `allow` and
+// `always-ask` are theirs, not the daemon's.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { AgentSource } from "@neoworks-dev/neo-protocol/agent";
+import type { AgentDefinitionInfo } from "@neoworks-dev/neo-protocol/types";
 import { enabledPlugins } from "./registry.ts";
 import { isRecord } from "../util.ts";
+
+/** A frontmatter value as written: its text, or the items of a list. */
+export type FrontmatterValue = string | string[];
 
 export interface AgentDefinition {
   name: string;
@@ -33,6 +41,14 @@ export interface AgentDefinition {
   disallowedTools?: string[];
   /** As written. See `agentModel`. */
   model?: string;
+  /** For a session that runs as it (not for a subagent): the harness, as /harness takes it. */
+  harness?: string;
+  /** As /effort takes it. */
+  effort?: string;
+  /** As /approvals takes it. */
+  approvals?: string;
+  /** Every key of the frontmatter, as written (the description whole, not cut). */
+  frontmatter: Record<string, FrontmatterValue>;
   source: AgentSource;
   path: string;
   /** The plugin's name (not its id), for a plugin's agent. */
@@ -170,14 +186,53 @@ export function parseAgent(
     name: fields.get("name")?.text || fallbackName,
     description,
     prompt,
+    frontmatter: frontmatterOf(fields),
   };
   const tools = toolList(fields.get("tools"));
   if (tools) agent.tools = tools;
   const disallowed = toolList(fields.get("disallowedTools"));
   if (disallowed) agent.disallowedTools = disallowed;
-  const model = fields.get("model")?.text;
-  if (model) agent.model = model;
+  for (const key of ["model", "harness", "effort", "approvals"] as const) {
+    const value = fields.get(key)?.text;
+    if (value) agent[key] = value;
+  }
   return agent;
+}
+
+/** Every key as written: the items of a list (YAML's or an inline `[a, b]`), else the text. */
+function frontmatterOf(fields: Map<string, Field>): Record<string, FrontmatterValue> {
+  const out: Record<string, FrontmatterValue> = {};
+  for (const [key, field] of fields) {
+    const text = field.text.trim();
+    const inline = text.startsWith("[") && text.endsWith("]");
+    out[key] = field.items ?? (inline ? (toolList(field) ?? text) : field.text);
+  }
+  return out;
+}
+
+/** What apps get of a definition (agents.list): the settings it carries and every key it has. */
+export function agentDefinitionInfo(agent: AgentDefinition): AgentDefinitionInfo {
+  const info: AgentDefinitionInfo = {
+    name: agent.name,
+    description: agent.description,
+    source: agent.source,
+    frontmatter: agent.frontmatter,
+  };
+  if (agent.plugin) info.plugin = agent.plugin;
+  for (const key of ["harness", "model", "effort", "approvals"] as const) {
+    const value = agent[key];
+    if (value !== undefined) info[key] = value;
+  }
+  return info;
+}
+
+/**
+ * What a session that runs as the definition adds to its system prompt (its own agent's, and a
+ * guest's as its main harness). `tools` and `disallowedTools` are a subagent's: the session keeps
+ * the tools its harness has.
+ */
+export function sessionInstructions(agent: AgentDefinition): string {
+  return `You are running as the "${agent.name}" agent. Your instructions:\n\n${agent.prompt}`;
 }
 
 function readAgents(dir: string, source: AgentSource, plugin?: string): AgentDefinition[] {

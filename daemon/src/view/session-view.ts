@@ -594,6 +594,8 @@ export class SessionView {
         }
         // The session's harness is not one harness's setting: "harness: claude".
         if (event.option === "harness") return [this.notice(`n${seq}`, `harness: ${event.value}`)];
+        // Nor is the agent definition: "agent: support".
+        if (event.option === "agent") return [this.notice(`n${seq}`, `agent: ${event.value}`)];
         return [this.notice(`n${seq}`, `${event.harness} ${event.option}: ${event.value}`)];
       case "edits_reverted": {
         const parts: string[] = [];

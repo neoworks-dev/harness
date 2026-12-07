@@ -1,0 +1,14 @@
+{
+  "topic": "app.ask",
+  "id": "31",
+  "payload": {
+    "app": "kit",
+    "session": "s_7k2m9q4x1c",
+    "title": "Click “Buy now”?",
+    "detail": "The agent wants to press this button on shop.example.com.",
+    "options": [
+      { "id": "allow", "name": "Allow", "kind": "allow_once" },
+      { "id": "deny", "name": "Deny", "kind": "reject_once" }
+    ]
+  }
+}

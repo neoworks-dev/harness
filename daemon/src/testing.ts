@@ -70,6 +70,7 @@ export async function startTestDaemon(
     port: 0,
     defaultCwd: dir,
     toolsDir: join(dir, "tools"),
+    agentsDir: join(dir, "agents"),
     surfacesDir: join(dir, "surfaces"),
     guests: options.guests,
     neo: options.neo,

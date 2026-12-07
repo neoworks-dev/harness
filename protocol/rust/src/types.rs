@@ -46,6 +46,8 @@ pub enum Envelope {
     ConnectorsListResult(ConnectorsListResult),
     HarnessesList(HarnessesList),
     HarnessesListResult(HarnessesListResult),
+    AgentsList(AgentsList),
+    AgentsListResult(AgentsListResult),
     AgentFocusMessage(AgentFocusMessage),
     AgentMoveMessage(AgentMoveMessage),
     ConnectorsChanged(ConnectorsChanged),
@@ -72,6 +74,9 @@ pub enum Envelope {
     GithubResultMessage(GithubResultMessage),
     FileChangedMessage(FileChangedMessage),
     AppContextMessage(AppContextMessage),
+    AppAsk(AppAsk),
+    AppAskResult(AppAskResult),
+    AppAskCancel(AppAskCancel),
     SessionChangedMessage(SessionChangedMessage),
     SessionRemovedMessage(SessionRemovedMessage),
     TerminalOpenMessage(TerminalOpenMessage),
@@ -214,6 +219,14 @@ impl Serialize for Envelope {
                 "harnesses.list_result",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
+            Envelope::AgentsList(v) => (
+                "agents.list",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::AgentsListResult(v) => (
+                "agents.list_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
             Envelope::AgentFocusMessage(v) => (
                 "agent.focus",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
@@ -315,6 +328,18 @@ impl Serialize for Envelope {
             ),
             Envelope::AppContextMessage(v) => (
                 "app.context",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::AppAsk(v) => (
+                "app.ask",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::AppAskResult(v) => (
+                "app.ask_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::AppAskCancel(v) => (
+                "app.ask_cancel",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::SessionChangedMessage(v) => (
@@ -546,6 +571,12 @@ impl<'de> Deserialize<'de> for Envelope {
             "harnesses.list_result" => serde_json::from_value(value)
                 .map(Envelope::HarnessesListResult)
                 .map_err(D::Error::custom),
+            "agents.list" => serde_json::from_value(value)
+                .map(Envelope::AgentsList)
+                .map_err(D::Error::custom),
+            "agents.list_result" => serde_json::from_value(value)
+                .map(Envelope::AgentsListResult)
+                .map_err(D::Error::custom),
             "agent.focus" => serde_json::from_value(value)
                 .map(Envelope::AgentFocusMessage)
                 .map_err(D::Error::custom),
@@ -623,6 +654,15 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "app.context" => serde_json::from_value(value)
                 .map(Envelope::AppContextMessage)
+                .map_err(D::Error::custom),
+            "app.ask" => serde_json::from_value(value)
+                .map(Envelope::AppAsk)
+                .map_err(D::Error::custom),
+            "app.ask_result" => serde_json::from_value(value)
+                .map(Envelope::AppAskResult)
+                .map_err(D::Error::custom),
+            "app.ask_cancel" => serde_json::from_value(value)
+                .map(Envelope::AppAskCancel)
                 .map_err(D::Error::custom),
             "session.changed" => serde_json::from_value(value)
                 .map(Envelope::SessionChangedMessage)
@@ -884,6 +924,18 @@ impl From<HarnessesListResult> for Envelope {
     }
 }
 
+impl From<AgentsList> for Envelope {
+    fn from(v: AgentsList) -> Self {
+        Envelope::AgentsList(v)
+    }
+}
+
+impl From<AgentsListResult> for Envelope {
+    fn from(v: AgentsListResult) -> Self {
+        Envelope::AgentsListResult(v)
+    }
+}
+
 impl From<AgentFocusMessage> for Envelope {
     fn from(v: AgentFocusMessage) -> Self {
         Envelope::AgentFocusMessage(v)
@@ -1037,6 +1089,24 @@ impl From<FileChangedMessage> for Envelope {
 impl From<AppContextMessage> for Envelope {
     fn from(v: AppContextMessage) -> Self {
         Envelope::AppContextMessage(v)
+    }
+}
+
+impl From<AppAsk> for Envelope {
+    fn from(v: AppAsk) -> Self {
+        Envelope::AppAsk(v)
+    }
+}
+
+impl From<AppAskResult> for Envelope {
+    fn from(v: AppAskResult) -> Self {
+        Envelope::AppAskResult(v)
+    }
+}
+
+impl From<AppAskCancel> for Envelope {
+    fn from(v: AppAskCancel) -> Self {
+        Envelope::AppAskCancel(v)
     }
 }
 
@@ -1344,6 +1414,9 @@ pub struct SessionCreateParams {
     pub cwd: Option<String>,
     #[serde(rename = "title", default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// Start the session as this agent definition (see agents.list), as if /agent <name> were the first thing typed: its harness, model, effort and approvals apply and its instructions are in the system prompt from the first turn. An unknown name is refused.
+    #[serde(rename = "agent", default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
 }
 
 /// Client → daemon. Replied to with session.list_result.
@@ -1646,6 +1719,84 @@ pub struct HarnessesListResult {
 pub struct HarnessesListPayload {
     #[serde(rename = "harnesses")]
     pub harnesses: Vec<HarnessInfo>,
+}
+
+/// Client → daemon: the agent definitions (markdown files with frontmatter, in Claude Code's format) a session can run as with /agent or session.create {agent}: the directory's .neo/agents, the user's and the enabled plugins'. Replied to with agents.list_result. For an app that draws a picker, or matches the frontmatter keys of its own (a definition may carry any).
+/// Tagged `topic: "agents.list"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentsList {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: AgentsListQuery,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentsListQuery {
+    /// Whose directory's definitions to list. Wins over cwd.
+    #[serde(rename = "session", default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The directory a session would start in (for the project's own definitions). Default: the daemon's home directory.
+    #[serde(rename = "cwd", default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+}
+
+/// Tagged `topic: "agents.list_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentsListResult {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: AgentsListPayload,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentsListPayload {
+    /// One per name (the project's wins over the user's, which wins over a plugin's), in that order.
+    #[serde(rename = "agents")]
+    pub agents: Vec<AgentDefinitionInfo>,
+}
+
+/// An agent definition a session can run as. The daemon reads harness, model, effort and approvals; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AgentDefinitionInfo {
+    /// What /agent takes.
+    #[serde(rename = "name")]
+    pub name: String,
+    /// When it is for: the frontmatter's description, cut to its first part.
+    #[serde(rename = "description")]
+    pub description: String,
+    #[serde(rename = "source")]
+    pub source: AgentDefinitionSource,
+    /// The plugin's name, for a plugin's definition (`plugin:name` also finds it).
+    #[serde(rename = "plugin", default, skip_serializing_if = "Option::is_none")]
+    pub plugin: Option<String>,
+    /// As written in the frontmatter.
+    #[serde(rename = "harness", default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    /// As written in the frontmatter.
+    #[serde(rename = "model", default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// As written in the frontmatter.
+    #[serde(rename = "effort", default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// As written in the frontmatter.
+    #[serde(rename = "approvals", default, skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<String>,
+    /// Every key of the frontmatter as written, the ones above and name, description and tools too. Each value is a string (quotes taken off; a block scalar is its text) or an array of strings (a YAML list or an inline [a, b] list). Nothing is converted: true and 3 stay text.
+    #[serde(rename = "frontmatter")]
+    pub frontmatter: BTreeMap<String, serde_json::Value>,
+}
+
+/// Where a definition was found: the project's .neo/agents, the user's agents folder, or an enabled plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AgentDefinitionSource {
+    #[serde(rename = "project")]
+    Project,
+    #[serde(rename = "user")]
+    User,
+    #[serde(rename = "plugin")]
+    Plugin,
 }
 
 /// An agent a session can run on: neo's own, or a guest (Claude Code, Codex, others from config.json).
@@ -3178,6 +3329,69 @@ pub struct AppContext {
     pub context: BTreeMap<String, String>,
 }
 
+/// App → daemon: the app asks the user a question and waits (an approval before it acts, say). The daemon logs it as a permission_request in the session, the way its own questions are logged, so the session's asking counts it, every client draws it and the phone notifies; any client answers it (action neo.permit). The reply is app.ask_result once someone picked an option, or with none when nobody did (the turn was cancelled, the session removed). It can take as long as the user does: no timeout applies. If the app disconnects or sends app.ask_cancel, the question is withdrawn. A note the user adds to the answer reaches the agent as a user_note, as it does for any question whose tool result can't carry it.
+/// Tagged `topic: "app.ask"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppAsk {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: AppAskParams,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppAskParams {
+    /// The app that asks, one registered on this connection (app.presence). Default: the connection's first registered app.
+    #[serde(rename = "app", default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// The session to ask in. Default: the agent's current session (agent.focus).
+    #[serde(rename = "session", default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The question, short: what the app wants to do.
+    #[serde(rename = "title")]
+    pub title: String,
+    /// More about it, as text under the title.
+    #[serde(rename = "detail", default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+    /// The buttons, with distinct ids. Their kind (allow_once, reject_once…) tells clients, notifications included, which one allows.
+    #[serde(rename = "options")]
+    pub options: Vec<PermissionOption>,
+}
+
+/// Daemon → app: the answer to app.ask (same id).
+/// Tagged `topic: "app.ask_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppAskResult {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: AppAskAnswer,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppAskAnswer {
+    /// The id of the option the user picked. Absent when nobody did: the turn was cancelled, the session removed, or the question withdrawn. Treat that as declined.
+    #[serde(rename = "option", default, skip_serializing_if = "Option::is_none")]
+    pub option: Option<String>,
+}
+
+/// App → daemon: withdraws an open app.ask, as if the app had disconnected (its card is closed, the ask is answered with no option). Acked when id is set; withdrawing one that is already answered is not an error.
+/// Tagged `topic: "app.ask_cancel"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppAskCancel {
+    #[serde(rename = "id", default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    #[serde(rename = "payload")]
+    pub payload: AppAskWithdrawal,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppAskWithdrawal {
+    /// The id of the app.ask to withdraw.
+    #[serde(rename = "ask")]
+    pub ask: String,
+}
+
 /// Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth.
 /// Tagged `topic: "session.changed"` inside [`Envelope`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -4256,6 +4470,9 @@ pub struct SessionInfo {
     /// What the agents ask before they act (/approvals).
     #[serde(rename = "approvals", default, skip_serializing_if = "Option::is_none")]
     pub approvals: Option<Approvals>,
+    /// The name of the agent definition the session's own agent runs as (/agent, session.create {agent}); absent: the plain agent.
+    #[serde(rename = "agent", default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
     /// What the session's agents (its own and guests) used, from their usage events. Absent before the first one.
     #[serde(rename = "usage", default, skip_serializing_if = "Option::is_none")]
     pub usage: Option<SessionUsage>,
@@ -4638,7 +4855,7 @@ pub enum PermissionOptionKind {
     RejectAlways,
 }
 
-/// The user changed a setting for this session. model, effort, mode: a harness's (/model, /effort, /mode; the last one per harness and option wins, and new sessions start with the user's last choice). harness (harness "neo", value neo, claude or codex…): the harness that runs the session's following turns (/harness); the user's last choice is the default for new sessions (logged at creation when it isn't the daemon's own agent). approvals (harness "neo", value ask, review, edits or auto; /approvals cycles them in that order): ask asks before file edits, commands, starting a guest and guests' requests; review writes each edit right away and then asks Keep or Revert for that edit, and asks for the rest; edits writes edits right away (the user can revert them after the turn) and asks for the rest; auto asks for nothing. Reads are allowed in every mode except sensitive files (.env, keys, credentials), which ask in every mode, as do commands that mention one (in auto mode, declined when nobody answers within 3 minutes, or what /settings secret-wait says). Per session, ask unless set. title_model (harness "neo", value "<harness> <model>", "<harness>" for the harness's own default model, or "default" for neo's choice; /title-model): the model that writes session titles. Not per session: the user's last choice applies to every session.
+/// The user changed a setting for this session. model, effort, mode: a harness's (/model, /effort, /mode; the last one per harness and option wins, and new sessions start with the user's last choice). harness (harness "neo", value neo, claude or codex…): the harness that runs the session's following turns (/harness); the user's last choice is the default for new sessions (logged at creation when it isn't the daemon's own agent). approvals (harness "neo", value ask, review, edits or auto; /approvals cycles them in that order): ask asks before file edits, commands, starting a guest and guests' requests; review writes each edit right away and then asks Keep or Revert for that edit, and asks for the rest; edits writes edits right away (the user can revert them after the turn) and asks for the rest; auto asks for nothing. Reads are allowed in every mode except sensitive files (.env, keys, credentials), which ask in every mode, as do commands that mention one (in auto mode, declined when nobody answers within 3 minutes, or what /settings secret-wait says). Per session, ask unless set. title_model (harness "neo", value "<harness> <model>", "<harness>" for the harness's own default model, or "default" for neo's choice; /title-model): the model that writes session titles. Not per session: the user's last choice applies to every session. agent (harness "daemon", value the definition's name, or "none"; /agent, session.create {agent}): the agent definition the session's own agent runs as. The settings the definition carries (harness, model, effort, approvals) are logged too, as if typed, the agent event after the harness; a session starts as no definition, and the choice is never carried over to new sessions.
 /// Tagged `type: "setting_changed"` inside [`SessionEvent`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SettingChanged {
@@ -4665,6 +4882,8 @@ pub enum SettingName {
     Harness,
     #[serde(rename = "title_model")]
     TitleModel,
+    #[serde(rename = "agent")]
+    Agent,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

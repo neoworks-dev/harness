@@ -83,6 +83,11 @@ export interface GuestConfig {
 
 /** What the user set for a guest's system prompt (/system-prompt, /settings), read as it starts. */
 export interface GuestPrompts {
+  /**
+   * The instructions of the agent definition the session runs as (/agent), for the guest that is
+   * the session's own agent only: one it is delegated to is another agent, with its own task.
+   */
+  agent?: string;
   /** The user's own words, after the rest of the system prompt. */
   addition?: string;
   /** neo's hashline read, edit and write in place of the harness's own (Claude Code). */
@@ -181,7 +186,7 @@ export interface GuestManagerOptions {
   /** What the session lists about itself changed (its agent is only waiting, or not any more). */
   changed?: (session: string) => void;
   /** What the user set for this harness's system prompt and tools; read as its adapter starts. */
-  prompts?: (harness: string) => GuestPrompts;
+  prompts?: (harness: string, session?: string) => GuestPrompts;
 }
 
 /** A conversation the adapter has stored (session/list), for /resume. */
@@ -1387,9 +1392,14 @@ export class GuestManager {
       main && this.ownSubagents(name) && this.options.nativeSubagents?.(session) === true;
     const adapter = this.options.configs[name]?.adapter;
     let prompts: GuestPrompts = {};
-    if (adapter !== undefined) prompts = this.options.prompts?.(name) ?? prompts;
-    // Ours after the harness's own prompt, the user's words after that.
-    const ours = [main ? MAIN_PROMPT : GUEST_PROMPT, prompts.addition];
+    if (adapter !== undefined) prompts = this.options.prompts?.(name, session) ?? prompts;
+    // Ours after the harness's own prompt, the definition's the session runs as, then the
+    // user's words.
+    const ours = [
+      main ? MAIN_PROMPT : GUEST_PROMPT,
+      main ? prompts.agent : undefined,
+      prompts.addition,
+    ];
     const fileTools = prompts.fileTools === true && adapter === "claude";
     const conn = this.spawn(name, cwd, target, route ?? undefined, native);
     void conn.exited.then((code) => {

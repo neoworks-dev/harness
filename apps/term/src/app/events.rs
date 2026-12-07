@@ -239,6 +239,7 @@ impl App {
                     SettingName::Approvals => "approvals",
                     SettingName::Harness => "harness",
                     SettingName::TitleModel => "title_model",
+                    SettingName::Agent => "agent",
                 };
                 self.on_setting(&change.harness, option, &change.value);
             }

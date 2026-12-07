@@ -27,6 +27,52 @@ test("the issue's own example parses", () => {
     prompt: "You review diffs.",
     tools: ["Read", "Grep", "Bash"],
     model: "sonnet",
+    frontmatter: {
+      name: "reviewer",
+      description: "Reviews a diff for correctness. Use after a change is made.",
+      tools: "Read, Grep, Bash",
+      model: "sonnet",
+    },
+  });
+});
+
+test("every frontmatter key is kept as written, the ones the daemon doesn't know too", () => {
+  const text = `---
+name: support
+description: Answers support chats.
+harness: claude
+model: sonnet
+effort: low
+approvals: auto
+sites: ["*.example.com", help.example.org]
+allow:
+  - read
+  - "web_fetch"
+always-ask: true
+notes: >
+  Folded
+  text.
+---
+Be brief.`;
+  const agent = parseAgent(text, "file");
+  expect(agent).toMatchObject({
+    harness: "claude",
+    model: "sonnet",
+    effort: "low",
+    approvals: "auto",
+  });
+  expect(agent?.frontmatter).toEqual({
+    name: "support",
+    description: "Answers support chats.",
+    harness: "claude",
+    model: "sonnet",
+    effort: "low",
+    approvals: "auto",
+    // An inline list and a YAML list are both lists; true stays text.
+    sites: ["*.example.com", "help.example.org"],
+    allow: ["read", "web_fetch"],
+    "always-ask": "true",
+    notes: "Folded text.",
   });
 });
 
@@ -91,6 +137,13 @@ Body`;
     tools: ["Read", "Bash"],
     disallowedTools: ["Write"],
     model: "openrouter/deepseek/x",
+    frontmatter: {
+      name: "quoted",
+      description: "First line of the text.\nSecond paragraph.",
+      tools: ["Read", "Bash"],
+      disallowedTools: ["Write"],
+      model: "openrouter/deepseek/x",
+    },
   });
   const colon = "---\ndescription: Use when: the user asks, e.g. this\n---\nBody";
   expect(parseAgent(colon, "file-name")).toMatchObject({
