@@ -48,6 +48,7 @@ import { type FocusTarget, type ShowDontTellSetting, ToldState } from "../told.t
 import { AcpConnection, AcpError } from "./acp.ts";
 import { CLAUDE_AGENT_TOOLS, withCodexSubagents } from "./config.ts";
 import type { GuestAccounts, Route, RouteKind } from "./accounts.ts";
+import { allowedMode, lockedMode, shownOptions } from "./modes.ts";
 import { GUEST_PROMPT, MAIN_PROMPT } from "./prompt.ts";
 import type { GuestRunResult, RunOptions } from "./run.ts";
 import { NEO, NeoSubagents, type SubagentOptions } from "./subagent.ts";
@@ -650,6 +651,14 @@ export function isNeoTool(call: Record<string, unknown>): boolean {
   return isRecord(input) && input.server === "neo" && tool !== undefined && isCoreToolName(tool);
 }
 
+/** The mode an adapter says it is in now (current_mode_update, or config_option_update's). */
+export function modeUpdate(update: Record<string, unknown>): string | undefined {
+  if (update.sessionUpdate === "current_mode_update") return str(update.currentModeId);
+  if (update.sessionUpdate !== "config_option_update") return undefined;
+  const options = configOptionsOf(update.configOptions);
+  return [...options.values()].find((o) => o.category === "mode")?.current;
+}
+
 /** ACP config options (flat or grouped selects) → ours, keyed by config id. */
 export function configOptionsOf(value: unknown): Map<string, ConfigOption> {
   const out = new Map<string, ConfigOption>();
@@ -954,7 +963,7 @@ export class GuestManager {
           return false;
         }
       },
-      configOptions: () => [...guest.config.values()],
+      configOptions: () => this.shown(guest),
       loadConfigOptions: () => this.optionsOf(guest),
       setConfigOption: async (category, value) => {
         guest = await this.configureGuest(guest, category, value);
@@ -977,9 +986,14 @@ export class GuestManager {
   async knownOptions(session: string, name: string): Promise<ConfigOption[] | undefined> {
     if (name === NEO && this.subagents) return this.subagents.configOptions(session);
     for (const guest of this.live) {
-      if (guest.name === name) return [...guest.config.values()];
+      if (guest.name === name) return this.shown(guest);
     }
     return undefined;
+  }
+
+  /** The guest's options as the user may set them (see modes.ts). */
+  private shown(guest: Guest): ConfigOption[] {
+    return shownOptions(this.options.configs[guest.name]?.adapter, [...guest.config.values()]);
   }
 
   /** The guest's settable options (starts it for this session if it isn't running). */
@@ -992,7 +1006,7 @@ export class GuestManager {
    * `provider/model` values that start it on that key.
    */
   private async optionsOf(guest: Guest): Promise<ConfigOption[]> {
-    const options = [...guest.config.values()];
+    const options = this.shown(guest);
     const kind = this.options.configs[guest.name]?.route;
     const { accounts } = this.options;
     if (kind === undefined || !accounts) return options;
@@ -1033,7 +1047,13 @@ export class GuestManager {
     category: ConfigCategory,
     value: string,
   ): Promise<Guest> {
-    const kind = this.options.configs[guest.name]?.route;
+    const config = this.options.configs[guest.name];
+    if (category === "mode" && !allowedMode(config?.adapter, value)) {
+      throw new BadRequestError(
+        `${this.title(guest.name)}: mode ${value} is not offered: /approvals decides what asks`,
+      );
+    }
+    const kind = config?.route;
     const { accounts } = this.options;
     if (category !== "model" || kind === undefined || !accounts) {
       await this.setOption(guest, category, value);
@@ -1464,16 +1484,20 @@ export class GuestManager {
       target.guest = guest;
       this.live.add(guest);
       if (target.commands) this.setCommands(guest, target.commands);
-      // Only what the user chose: everything else stays the guest's own default.
+      // Only what the user chose: everything else stays the guest's own default, but for its
+      // permission mode (modes.ts), which a mode chosen before that existed doesn't change.
+      const adapter = this.options.configs[name]?.adapter;
       for (const [category, value] of Object.entries(this.options.settings(session, name))) {
         // The model of a key was given at launch.
         if (route && category === "model") continue;
+        if (category === "mode" && !allowedMode(adapter, value)) continue;
         try {
           await this.setOption(guest, category as ConfigCategory, value);
         } catch (err) {
           log.warn(`${name}: setting ${category} to ${value} failed: ${errorText(err)}`);
         }
       }
+      await this.lockMode(guest);
       if (main && resume === undefined) {
         // So a restarted daemon continues this conversation.
         this.options.append(session, {
@@ -1494,6 +1518,47 @@ export class GuestManager {
       for (const secret of route.secrets) text = text.replaceAll(secret, "***");
       throw new Error(text);
     }
+  }
+
+  /**
+   * Puts the guest back in its locked mode when it is in one it may not run in (it started in
+   * its own default, or switched by itself, as Claude Code does on leaving plan mode).
+   */
+  private async lockMode(guest: Guest): Promise<void> {
+    const adapter = this.options.configs[guest.name]?.adapter;
+    const locked = lockedMode(adapter);
+    const option = [...guest.config.values()].find((o) => o.category === "mode");
+    if (locked === undefined || option === undefined) return;
+    if (option.current !== undefined && allowedMode(adapter, option.current)) return;
+    try {
+      await this.setOption(guest, "mode", locked);
+    } catch (err) {
+      this.options.log.warn(`${guest.name}: setting mode ${locked} failed: ${errorText(err)}`);
+    }
+  }
+
+  /**
+   * The adapter changed its mode itself (current_mode_update, config_option_update): kept, and
+   * set back when it isn't allowed. A change from what the session has is logged, so every
+   * client shows the mode the guest is in.
+   */
+  private async modeChanged(guest: Guest, value: string): Promise<void> {
+    const option = [...guest.config.values()].find((o) => o.category === "mode");
+    if (option === undefined || option.current === value) return;
+    option.current = value;
+    await this.lockMode(guest);
+    // (Setting it may have replaced the options.)
+    const now = [...guest.config.values()].find((o) => o.category === "mode")?.current;
+    const chosen = this.options.settings(guest.session, guest.name).mode;
+    const locked = lockedMode(this.options.configs[guest.name]?.adapter);
+    if (now === undefined || !guest.main || chosen === now) return;
+    if (chosen === undefined && now === locked) return;
+    this.options.append(guest.session, {
+      type: "setting_changed",
+      harness: guest.name,
+      option: "mode",
+      value: now,
+    });
   }
 
   private async setOption(guest: Guest, category: ConfigCategory, value: string): Promise<void> {
@@ -1609,6 +1674,13 @@ export class GuestManager {
     if (!guest) return;
     const update = params.update;
     const sessionId = str(params.sessionId);
+    if (sessionId === undefined || sessionId === guest.acpSession) {
+      const mode = modeUpdate(update);
+      if (mode !== undefined) {
+        void this.modeChanged(guest, mode);
+        return;
+      }
+    }
     if (this.nativeLifecycle(guest, update)) return;
     if (sessionId !== undefined && sessionId !== guest.acpSession) {
       const child = guest.children.get(sessionId);

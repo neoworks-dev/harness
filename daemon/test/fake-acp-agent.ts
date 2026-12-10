@@ -33,6 +33,7 @@
 //   listen        calls neo's wait (5 s) and reports "heard: …"
 //   poll          calls tools_search until a message rides on a result, and reports it
 //   commands      replaces its slash commands with one (review) and says so
+//   switch <mode> changes its mode by itself (current_mode_update) and says so
 //   subagent      runs Claude Code's Agent tool as the ACP RFD has it: an Explore subagent in a
 //                 session of its own (sub-1), announced and ended with subagent_update ("subagent
 //                 ask": it asks for permission in its session first)
@@ -41,8 +42,8 @@
 //   spawn         Codex's spawn_agent as AIR has it: subagent_spawned, then it fails
 // It lists slash commands (available_commands_update) when a conversation starts or resumes: after
 // the answer to session/new, or before it with FAKE_ACP_COMMANDS_FIRST in the environment.
-// It offers a model option (small, large) and an effort option (low, high), and one stored
-// conversation, "old-1", for session/list and session/resume.
+// It offers a model option (small, large) and an effort option (low, high), a mode option with
+// FAKE_ACP_MODES, and one stored conversation, "old-1", for session/list and session/resume.
 //   anything else sends a plan (one entry with an unknown status), a usage_update, and replies
 //   "Done: <task>"
 // FAKE_ACP_HANG in the environment makes session/new never answer. FAKE_ACP_STEERING makes it
@@ -82,7 +83,9 @@ let authenticated: unknown;
 const steered: string[] = [];
 
 const VALUES: Record<string, string[]> = { model: ["small", "large"], effort: ["low", "high"] };
-const CATEGORY: Record<string, string> = { model: "model", effort: "thought_level" };
+const CATEGORY: Record<string, string> = { model: "model", effort: "thought_level", mode: "mode" };
+// FAKE_ACP_MODES: a mode option too, these comma-separated modes, starting in the first.
+if (process.env.FAKE_ACP_MODES !== undefined) VALUES.mode = process.env.FAKE_ACP_MODES.split(",");
 
 function configOptions(): unknown[] {
   return Object.entries(VALUES).map(([id, values]) => ({
@@ -363,6 +366,12 @@ async function prompt(params: {
     };
     if (task === "compact whole") ended.summary = [{ type: "text", text: summary }];
     update(sessionId, ended);
+    return { stopReason: "end_turn" };
+  } else if (task.startsWith("switch ")) {
+    // Changes its mode by itself, as Claude Code does on leaving plan mode.
+    config.mode = task.slice(7);
+    update(sessionId, { sessionUpdate: "current_mode_update", currentModeId: config.mode });
+    say(sessionId, `switched to ${String(config.mode)}`);
     return { stopReason: "end_turn" };
   } else if (task === "commands") {
     listCommands(sessionId, [{ name: "review", description: "Review again" }]);
