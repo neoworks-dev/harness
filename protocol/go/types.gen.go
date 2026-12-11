@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentsList, AgentsListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, AppAsk, AppAskResult, AppAskCancel, AppMessage, AppDraft, SessionDraftMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentsList, AgentsListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, AppAsk, AppAskResult, AppAskCancel, AppMessage, AppDraft, SessionDraftMessage, AppCall, AppCallResult, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -401,6 +401,18 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "session.draft":
 		var v SessionDraftMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "app.call":
+		var v AppCall
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "app.call_result":
+		var v AppCallResult
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -3058,6 +3070,56 @@ type SessionDraft struct {
 	// The app it came from.
 	App  string `json:"app"`
 	Text string `json:"text"`
+}
+
+// AppCall: Client → daemon: runs an open app's tool for the user, not in any session (term opening a file in the user's nvim: app nvim, tool show). Unlike a button's ui.action it isn't recorded in a chat and the agent hears nothing of it. Replied to with app.call_result; an app that isn't open or has no such tool is not_found.
+type AppCall struct {
+	ID      string        `json:"id"`
+	Payload AppCallParams `json:"payload"`
+}
+
+func (AppCall) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v AppCall) MarshalJSON() ([]byte, error) {
+	type plain AppCall
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"app.call", plain(v)})
+}
+
+type AppCallParams struct {
+	App string `json:"app"`
+	// The tool's name, without the app in front.
+	Tool string `json:"tool"`
+	// An object, checked against the tool's schema. Default: {}.
+	Args json.RawMessage `json:"args,omitempty"`
+}
+
+// AppCallResult: Daemon → client: what the app's tool returned (app.call).
+type AppCallResult struct {
+	ID      string         `json:"id"`
+	Payload AppCallOutcome `json:"payload"`
+}
+
+func (AppCallResult) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v AppCallResult) MarshalJSON() ([]byte, error) {
+	type plain AppCallResult
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"app.call_result", plain(v)})
+}
+
+type AppCallOutcome struct {
+	// The tool failed; text says why.
+	Error *bool  `json:"error,omitempty"`
+	Text  string `json:"text"`
+	// Its structured result, when it has one.
+	Structured json.RawMessage `json:"structured,omitempty"`
 }
 
 // SessionChangedMessage: Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth.

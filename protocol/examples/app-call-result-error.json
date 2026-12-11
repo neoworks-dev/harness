@@ -1,0 +1,5 @@
+{
+  "topic": "app.call_result",
+  "id": "39",
+  "payload": { "error": true, "text": "nvim didn't answer in 10 s" }
+}

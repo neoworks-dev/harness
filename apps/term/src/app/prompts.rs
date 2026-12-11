@@ -84,12 +84,14 @@ impl App {
         }
         // q would close it: it closes with the card instead.
         view.key(key);
-        if let Some((path, line)) = view.take_edit() {
-            fx.push(Effect::Edit { path, line });
-        }
+        let edit = view.take_edit();
         // Its comments go with the answer, not into the prompt.
         view.take_comment_changes();
-        if let Some(text) = view.take_copy() {
+        let copy = view.take_copy();
+        if let Some((path, line)) = edit {
+            fx.push(self.open_file(path, line));
+        }
+        if let Some(text) = copy {
             self.copy(text, fx);
         }
         true

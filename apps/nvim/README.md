@@ -5,6 +5,7 @@ Write code in nvim and talk to the agent in term, beside it.
 - **Ask about code:** select lines and run `:Neo`. `@src/parse.ts:12-30` lands in term's prompt for you to finish and send. A file with unsaved changes sends the lines too.
 - **The agent shows you code:** it moves your window to the place it is talking about, highlights the lines and puts a note beside them. For several places it fills the quickfix list for you to step through with `]q`.
 - **The agent sees what you see:** your file and cursor, the lines in sight and your selection, so "this" means what you are looking at.
+- **Term opens files here:** `<leader>e` on a file in term shows it in nvim instead of handing term's screen to `$EDITOR`.
 - **Both of you edit:** a file the agent changes reloads in nvim. If you have unsaved changes in it, you get a warning instead and your buffer stays. Saving a file tells the agent.
 
 It works whatever the layout: term in nvim's `:terminal`, or nvim and term in tmux or WezTerm splits.
@@ -31,11 +32,11 @@ The plugin finds the helper in the repo's `target/`, else `neo-nvim` on the PATH
 
 ## Commands
 
-| | |
-|---|---|
-| `:Neo [question]` | The line, or the range or selection, into term's prompt; the question after it |
-| `:NeoClear` | Takes away what the agent highlighted |
-| `:NeoStart` / `:NeoStop` | Connect and disconnect |
+|                          |                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------ |
+| `:Neo [question]`        | The line, or the range or selection, into term's prompt; the question after it |
+| `:NeoClear`              | Takes away what the agent highlighted                                          |
+| `:NeoStart` / `:NeoStop` | Connect and disconnect                                                         |
 
 Highlights: `NeoShown` (the lines shown, linked to `Visual`) and `NeoNote` (the note).
 

@@ -99,6 +99,15 @@ export interface HubParts {
   appAsks?: AppAsks<Client>;
   /** What apps tell the session's agent (app.message). */
   appMessages?: AppMessages;
+  /**
+   * Runs an open app's tool for a client, in no session (app.call); rejects with NotFoundError
+   * when the app isn't open or hasn't the tool.
+   */
+  callApp?: (
+    app: string,
+    tool: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ error: boolean; text: string; structured?: unknown }>;
   /** Every session's conversation, searchable (session.search). */
   search?: SearchIndex;
   /** What the agents cost over the last `days` days (spend.get). */
@@ -763,6 +772,28 @@ export class Hub {
         this.send(client, { topic: "bus.ack", id: msg.id });
         return;
       }
+      case "app.call": {
+        const { callApp } = this.parts;
+        if (!callApp) throw new BadRequestError("this daemon doesn't run apps' tools for clients");
+        const { app, tool, args } = msg.payload;
+        if (
+          args !== undefined &&
+          (typeof args !== "object" || args === null || Array.isArray(args))
+        ) {
+          throw new BadRequestError("app.call: args must be an object");
+        }
+        const { id } = msg;
+        callApp(app, tool, (args ?? {}) as Record<string, unknown>).then(
+          ({ error, text, structured }) => {
+            const payload: { error?: boolean; text: string; structured?: unknown } = { text };
+            if (error) payload.error = true;
+            if (structured !== undefined) payload.structured = structured;
+            this.send(client, { topic: "app.call_result", id, payload });
+          },
+          (err: unknown) => this.failed(client, id, err),
+        );
+        return;
+      }
       case "app.draft": {
         // Text for the user to send (an editor's `@path:12-30`): into the input of the clients
         // that show the session. The agent hears nothing until the user sends it.
@@ -1116,6 +1147,7 @@ export class Hub {
       case "session.events":
       case "session.removed":
       case "session.draft":
+      case "app.call_result":
       case "connectors.list_result":
       case "connectors.changed":
       case "agent.focus":

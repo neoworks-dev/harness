@@ -170,6 +170,7 @@ fn reply_id(envelope: &Envelope) -> Option<&str> {
         Envelope::ViewPageResult(m) => Some(&m.id),
         Envelope::AssetInfoMessage(m) => Some(&m.id),
         Envelope::SpeechTextMessage(m) => Some(&m.id),
+        Envelope::AppCallResult(m) => Some(&m.id),
         _ => None,
     }
 }
@@ -525,6 +526,7 @@ fn request_id(envelope: &Envelope) -> Option<String> {
         Envelope::AssetFetchMessage(m) => Some(m.id.clone()),
         Envelope::SpeechTranscribeMessage(m) => Some(m.id.clone()),
         Envelope::AppDraft(m) => Some(m.id.clone()),
+        Envelope::AppCall(m) => Some(m.id.clone()),
         _ => None,
     }
 }

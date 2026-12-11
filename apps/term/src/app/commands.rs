@@ -3,6 +3,47 @@ use super::*;
 impl App {
     // ---- sending and commands ----
 
+    /// Opening a file at a line: in the user's nvim when one is connected (it shows it in the
+    /// window they are in, term stays), else in `$EDITOR` with the screen handed over.
+    pub(super) fn open_file(&self, path: std::path::PathBuf, line: Option<usize>) -> Effect {
+        match self.nvim_for(&path.to_string_lossy()) {
+            Some(app) => Effect::ShowIn { app, path, line },
+            None => Effect::Edit { path, line },
+        }
+    }
+
+    /// The connected nvim to show `path` in: of several, the one whose directory holds it, else
+    /// the one in term's directory, else the first.
+    fn nvim_for(&self, path: &str) -> Option<String> {
+        let nvims: Vec<&neo_protocol::ConnectorInfo> = self
+            .connectors
+            .iter()
+            .filter(|c| {
+                (c.app == "nvim" || c.app.starts_with("nvim-"))
+                    && c.connected
+                    && c.tools.iter().any(|t| t.name == "show")
+            })
+            .collect();
+        let cwd = |c: &neo_protocol::ConnectorInfo| {
+            c.context
+                .as_ref()
+                .and_then(|ctx| ctx.get("cwd"))
+                .map(|d| d.trim_end_matches('/').to_string())
+        };
+        let holds = |c: &&&neo_protocol::ConnectorInfo| {
+            cwd(c).is_some_and(|d| path.starts_with(&format!("{d}/")))
+        };
+        let here = |c: &&&neo_protocol::ConnectorInfo| {
+            cwd(c).is_some_and(|d| d == self.cwd.trim_end_matches('/'))
+        };
+        nvims
+            .iter()
+            .find(holds)
+            .or_else(|| nvims.iter().find(here))
+            .or_else(|| nvims.first())
+            .map(|c| c.app.clone())
+    }
+
     /// The slash menu's commands: ours, and those of the harness the session runs on.
     pub(super) fn commands(&self) -> Vec<Item> {
         let listed = self

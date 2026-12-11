@@ -80,6 +80,8 @@ pub enum Envelope {
     AppMessage(AppMessage),
     AppDraft(AppDraft),
     SessionDraftMessage(SessionDraftMessage),
+    AppCall(AppCall),
+    AppCallResult(AppCallResult),
     SessionChangedMessage(SessionChangedMessage),
     SessionRemovedMessage(SessionRemovedMessage),
     TerminalOpenMessage(TerminalOpenMessage),
@@ -355,6 +357,14 @@ impl Serialize for Envelope {
             ),
             Envelope::SessionDraftMessage(v) => (
                 "session.draft",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::AppCall(v) => (
+                "app.call",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::AppCallResult(v) => (
+                "app.call_result",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::SessionChangedMessage(v) => (
@@ -687,6 +697,12 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "session.draft" => serde_json::from_value(value)
                 .map(Envelope::SessionDraftMessage)
+                .map_err(D::Error::custom),
+            "app.call" => serde_json::from_value(value)
+                .map(Envelope::AppCall)
+                .map_err(D::Error::custom),
+            "app.call_result" => serde_json::from_value(value)
+                .map(Envelope::AppCallResult)
                 .map_err(D::Error::custom),
             "session.changed" => serde_json::from_value(value)
                 .map(Envelope::SessionChangedMessage)
@@ -1149,6 +1165,18 @@ impl From<AppDraft> for Envelope {
 impl From<SessionDraftMessage> for Envelope {
     fn from(v: SessionDraftMessage) -> Self {
         Envelope::SessionDraftMessage(v)
+    }
+}
+
+impl From<AppCall> for Envelope {
+    fn from(v: AppCall) -> Self {
+        Envelope::AppCall(v)
+    }
+}
+
+impl From<AppCallResult> for Envelope {
+    fn from(v: AppCallResult) -> Self {
+        Envelope::AppCallResult(v)
     }
 }
 
@@ -3497,6 +3525,54 @@ pub struct SessionDraft {
     pub app: String,
     #[serde(rename = "text")]
     pub text: String,
+}
+
+/// Client → daemon: runs an open app's tool for the user, not in any session (term opening a file in the user's nvim: app nvim, tool show). Unlike a button's ui.action it isn't recorded in a chat and the agent hears nothing of it. Replied to with app.call_result; an app that isn't open or has no such tool is not_found.
+/// Tagged `topic: "app.call"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppCall {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: AppCallParams,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppCallParams {
+    #[serde(rename = "app")]
+    pub app: String,
+    /// The tool's name, without the app in front.
+    #[serde(rename = "tool")]
+    pub tool: String,
+    /// An object, checked against the tool's schema. Default: {}.
+    #[serde(rename = "args", default, skip_serializing_if = "Option::is_none")]
+    pub args: Option<serde_json::Value>,
+}
+
+/// Daemon → client: what the app's tool returned (app.call).
+/// Tagged `topic: "app.call_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppCallResult {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: AppCallOutcome,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppCallOutcome {
+    /// The tool failed; text says why.
+    #[serde(rename = "error", default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<bool>,
+    #[serde(rename = "text")]
+    pub text: String,
+    /// Its structured result, when it has one.
+    #[serde(
+        rename = "structured",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub structured: Option<serde_json::Value>,
 }
 
 /// Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth.

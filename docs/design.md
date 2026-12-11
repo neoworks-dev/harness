@@ -360,6 +360,10 @@ The limits fit events, not a conversation. The 20-per-pair rule, which only the 
 
 An app can also hand the user text to send instead of telling the agent: `app.draft {app?, session?, text}` (nvim's `:Neo`, which writes `@path:12-30` for the user to ask about). The app and session resolve as for `app.message`; empty text and text over 20000 characters are `bad_request`. The hub passes it on as `session.draft {session, app, text}` to every other client and acks; a client showing that session adds it to what is typed, on a line of its own (term: `comment_in_prompt`), and the rest ignore it. Nothing is logged and the agent hears nothing until the user sends the message.
 
+### Clients running an app's tool
+
+A client can run an open app's tool for the user without a chat in between: `app.call {app, tool, args?}`, answered with `app.call_result {error?, text, structured?}` (term's `<leader>e` on a file, when an nvim is connected: `nvim.show {path, line}`, so the file opens in the user's editor instead of term handing over the screen). It goes through the gateway like an agent's call, its arguments checked against the tool's schema, but in no session: nothing is logged and the agent hears nothing, unlike a button's `ui.action`, which records the call in the chat. An app that isn't open, or a tool it hasn't, is `not_found`.
+
 ### Moving the agent between apps
 
 1. User drags the agent onto another app, or the agent calls `apps_focus`.

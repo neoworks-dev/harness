@@ -918,6 +918,25 @@ export const examples: Record<string, Envelope> = {
     payload: { app: "nvim", session, text: "@src/lib/parse.ts:12-30" },
   },
   "app-draft-minimal": { topic: "app.draft", id: "37", payload: { text: "@README.md:4" } },
+  "app-call": {
+    topic: "app.call",
+    id: "38",
+    payload: { app: "nvim", tool: "show", args: { path: "/home/me/site/src/a.ts", line: 12 } },
+  },
+  "app-call-minimal": { topic: "app.call", id: "39", payload: { app: "nvim", tool: "view" } },
+  "app-call-result": {
+    topic: "app.call_result",
+    id: "38",
+    payload: {
+      text: '{"path":"/home/me/site/src/a.ts","line":12,"end_line":12}',
+      structured: { path: "/home/me/site/src/a.ts", line: 12, end_line: 12 },
+    },
+  },
+  "app-call-result-error": {
+    topic: "app.call_result",
+    id: "39",
+    payload: { error: true, text: "nvim didn't answer in 10 s" },
+  },
   "session-draft": {
     topic: "session.draft",
     payload: { session, app: "nvim", text: "@src/lib/parse.ts:12-30" },

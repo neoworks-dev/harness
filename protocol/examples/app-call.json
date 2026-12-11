@@ -1,0 +1,9 @@
+{
+  "topic": "app.call",
+  "id": "38",
+  "payload": {
+    "app": "nvim",
+    "tool": "show",
+    "args": { "path": "/home/me/site/src/a.ts", "line": 12 }
+  }
+}

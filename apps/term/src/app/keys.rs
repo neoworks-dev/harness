@@ -29,7 +29,7 @@ impl App {
         if self.widgets.overlay_open() {
             self.widgets.handle_key(Panel::Files, key);
             if let Some((path, line)) = self.widgets.take_edit() {
-                fx.push(Effect::Edit { path, line });
+                fx.push(self.open_file(path, line));
             }
             for (before, after) in self.widgets.take_comment_changes() {
                 self.comment_in_prompt(before, after);

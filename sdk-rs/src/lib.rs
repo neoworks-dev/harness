@@ -590,6 +590,32 @@ impl Client {
             .map_err(|_| Error::Disconnected)
     }
 
+    /// Runs an open app's tool for the user, in no session and recorded in no chat (opening a
+    /// file in the user's nvim: `call_app("nvim", "show", json!({"path": …, "line": 12}))`).
+    /// A tool that fails comes back with `error` set; an app that isn't open, or a tool it
+    /// hasn't, is [`Error::Daemon`].
+    pub fn call_app(
+        &self,
+        app: &str,
+        tool: &str,
+        args: serde_json::Value,
+    ) -> Result<neo_protocol::AppCallOutcome> {
+        let call = |id| {
+            Envelope::AppCall(neo_protocol::AppCall {
+                id,
+                payload: neo_protocol::AppCallParams {
+                    app: app.into(),
+                    tool: tool.into(),
+                    args: Some(args),
+                },
+            })
+        };
+        match self.call(Effect::None, call)? {
+            Envelope::AppCallResult(reply) => Ok(reply.payload),
+            _ => Err(Error::Unexpected),
+        }
+    }
+
     /// Puts `text` into the input of the clients that show the agent's current session (an
     /// editor's `@path:12-30`), for the user to finish and send; `app` is the registered app it
     /// comes from. The agent hears nothing until the user sends it.

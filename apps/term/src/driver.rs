@@ -415,6 +415,25 @@ fn work(client: &Arc<Client>, app: &str, jobs: &mpsc::Receiver<Job>, msgs: &mpsc
                 let path = attach::paste_image().map(|p| p.to_string_lossy().into_owned());
                 let _ = msgs.send(Msg::Pasted(path));
             }
+            Effect::ShowIn { app, path, line } => {
+                // On a thread of its own: nvim may take a moment, the worker goes on.
+                let client = client.clone();
+                let msgs = msgs.clone();
+                thread::spawn(move || {
+                    let args = serde_json::json!({
+                        "path": path.to_string_lossy(),
+                        "line": line.unwrap_or(1),
+                    });
+                    let why = match client.call_app(&app, "show", args) {
+                        Ok(outcome) if outcome.error == Some(true) => Some(outcome.text),
+                        Ok(_) => None,
+                        Err(err) => Some(err.to_string()),
+                    };
+                    if let Some(why) = why {
+                        let _ = msgs.send(Msg::Error(format!("{app}: {why}")));
+                    }
+                });
+            }
             Effect::Copy(_) | Effect::Quit | Effect::Edit { .. } => {}
         }
     }

@@ -60,6 +60,8 @@ export type Envelope =
   | AppMessage
   | AppDraft
   | SessionDraftMessage
+  | AppCall
+  | AppCallResult
   | SessionChangedMessage
   | SessionRemovedMessage
   | TerminalOpenMessage
@@ -1433,6 +1435,36 @@ export interface SessionDraft {
   /** The app it came from. */
   app: string;
   text: string;
+}
+
+/** Client → daemon: runs an open app's tool for the user, not in any session (term opening a file in the user's nvim: app nvim, tool show). Unlike a button's ui.action it isn't recorded in a chat and the agent hears nothing of it. Replied to with app.call_result; an app that isn't open or has no such tool is not_found. */
+export interface AppCall {
+  topic: "app.call";
+  id: string;
+  payload: AppCallParams;
+}
+
+export interface AppCallParams {
+  app: string;
+  /** The tool's name, without the app in front. */
+  tool: string;
+  /** An object, checked against the tool's schema. Default: {}. */
+  args?: unknown;
+}
+
+/** Daemon → client: what the app's tool returned (app.call). */
+export interface AppCallResult {
+  topic: "app.call_result";
+  id: string;
+  payload: AppCallOutcome;
+}
+
+export interface AppCallOutcome {
+  /** The tool failed; text says why. */
+  error?: boolean;
+  text: string;
+  /** Its structured result, when it has one. */
+  structured?: unknown;
 }
 
 /** Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth. */

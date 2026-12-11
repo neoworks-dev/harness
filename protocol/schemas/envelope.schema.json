@@ -185,6 +185,12 @@
           "$ref": "#/$defs/SessionDraftMessage"
         },
         {
+          "$ref": "#/$defs/AppCall"
+        },
+        {
+          "$ref": "#/$defs/AppCallResult"
+        },
+        {
           "$ref": "#/$defs/SessionChangedMessage"
         },
         {
@@ -3496,6 +3502,74 @@
         }
       },
       "required": ["session", "app", "text"],
+      "additionalProperties": false
+    },
+    "AppCall": {
+      "description": "Client → daemon: runs an open app's tool for the user, not in any session (term opening a file in the user's nvim: app nvim, tool show). Unlike a button's ui.action it isn't recorded in a chat and the agent hears nothing of it. Replied to with app.call_result; an app that isn't open or has no such tool is not_found.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "app.call"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AppCallParams"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "AppCallParams": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string"
+        },
+        "tool": {
+          "type": "string",
+          "description": "The tool's name, without the app in front."
+        },
+        "args": {
+          "description": "An object, checked against the tool's schema. Default: {}."
+        }
+      },
+      "required": ["app", "tool"],
+      "additionalProperties": false
+    },
+    "AppCallResult": {
+      "description": "Daemon → client: what the app's tool returned (app.call).",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "app.call_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AppCallOutcome"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "AppCallOutcome": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "boolean",
+          "description": "The tool failed; text says why."
+        },
+        "text": {
+          "type": "string"
+        },
+        "structured": {
+          "description": "Its structured result, when it has one."
+        }
+      },
+      "required": ["text"],
       "additionalProperties": false
     },
     "SessionChangedMessage": {

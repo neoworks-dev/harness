@@ -219,6 +219,12 @@ pub enum Effect {
         path: std::path::PathBuf,
         line: Option<usize>,
     },
+    /// Show a file at a line in the user's nvim (its app's `show`): term stays as it is.
+    ShowIn {
+        app: String,
+        path: std::path::PathBuf,
+        line: Option<usize>,
+    },
     Quit,
 }
 

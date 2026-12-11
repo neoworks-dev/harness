@@ -189,6 +189,23 @@ try {
     readFileSync(join(work, "a.ts"), "utf8").startsWith("// agent"),
   );
 
+  // term opens a file in nvim (app.call), and no chat records it
+  const before = daemon.store.read(session).length;
+  term.receive(
+    JSON.stringify({
+      topic: "app.call",
+      id: "open",
+      payload: { app: "nvim", tool: "show", args: { path: join(work, "b.ts"), line: 7 } },
+    }),
+  );
+  await until("app.call_result", () => got.some((e) => e.topic === "app.call_result"));
+  const opened = lua(`vim.fn.expand("%:t") .. ":" .. vim.fn.line(".")`);
+  check(
+    "term's app.call shows b.ts:7 in nvim, recorded in no chat",
+    opened === "b.ts:7" && daemon.store.read(session).length === before,
+    opened,
+  );
+
   // nvim quits: the app closes
   lua(`vim.schedule(function() vim.cmd("qa!") end)`);
   await until("closed", () => !daemon.connectors.snapshot().some((c) => c.app === "nvim"));
@@ -197,13 +214,11 @@ try {
   console.log("FAIL", String(err));
   console.log(
     JSON.stringify(
-      daemon.connectors
-        .snapshot()
-        .map((c) => ({
-          app: c.app,
-          connected: c.connected,
-          tools: c.tools.map((t: any) => t.name),
-        })),
+      daemon.connectors.snapshot().map((c) => ({
+        app: c.app,
+        connected: c.connected,
+        tools: c.tools.map((t: any) => t.name),
+      })),
     ),
   );
   console.log("notes:", lua(`table.concat(_G.notes, " | ")`));

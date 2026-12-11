@@ -71,7 +71,7 @@ import type { Logger } from "./log.ts";
 import type { DaemonPaths } from "./paths.ts";
 import type { RemoteListen } from "./remote.ts";
 import { type BusServer, type DaemonInfoFile, startServer } from "./server.ts";
-import { SessionManager } from "./sessions.ts";
+import { NotFoundError, SessionManager } from "./sessions.ts";
 import { createGithub } from "./github.ts";
 import { createTranscriber } from "./speech.ts";
 import { SessionStore } from "./store.ts";
@@ -668,6 +668,17 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       live,
       appAsks,
       appMessages,
+      callApp: async (app, tool, args) => {
+        if (
+          !connectors.isOpen(app) ||
+          !connectors.connector(app)?.tools.some((t) => t.name === tool)
+        ) {
+          throw new NotFoundError(`${app} isn't open or has no tool ${tool}`);
+        }
+        const result = await gateway.call("tools_call", { name: `${app}.${tool}`, args });
+        const text = result.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("\n");
+        return { error: result.isError === true, text, structured: result.structuredContent };
+      },
       search,
       spend: (days, utcOffset) => spends.of({ days, utcOffset, now: Date.now(), main: agent.name }),
       schedule: scheduler,

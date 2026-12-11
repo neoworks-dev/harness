@@ -1,0 +1,8 @@
+{
+  "topic": "app.call_result",
+  "id": "38",
+  "payload": {
+    "text": "{\"path\":\"/home/me/site/src/a.ts\",\"line\":12,\"end_line\":12}",
+    "structured": { "path": "/home/me/site/src/a.ts", "line": 12, "end_line": 12 }
+  }
+}
