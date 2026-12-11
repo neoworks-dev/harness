@@ -5,21 +5,20 @@ package dev.neoworks.neo.terminal
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -31,8 +30,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,18 +42,33 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Bold
 import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.bold.Check
 import com.adamglin.phosphoricons.regular.ArrowLeft
+import com.adamglin.phosphoricons.regular.CaretDown
 import com.adamglin.phosphoricons.regular.Plus
+import com.adamglin.phosphoricons.regular.Robot
+import com.adamglin.phosphoricons.regular.TerminalWindow
 import com.adamglin.phosphoricons.regular.X
 import dev.neoworks.neo.bus.BusClient
 import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.Outgoing
 import dev.neoworks.neo.protocol.ViewItem
+import dev.neoworks.neo.ui.render.Lang
+import dev.neoworks.neo.ui.render.highlight
 import dev.neoworks.neo.ui.render.plainText
+import dev.neoworks.neo.ui.render.syntaxColors
 import dev.neoworks.ui.Icon
 import dev.neoworks.ui.IconButton
+import dev.neoworks.ui.LoadingSpinner
 import dev.neoworks.ui.NeoTheme
 import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoTypography
@@ -127,30 +142,29 @@ fun agentCommands(items: List<ViewItem>): List<AgentCommand> = items
     .map { AgentCommand(it.ref, it.command!!, it.component.plainText().trimEnd(), it.state) }
 
 @Composable
-fun TerminalScreen(viewModel: TerminalsViewModel, items: List<ViewItem>, title: String, onBack: () -> Unit) {
+fun TerminalScreen(viewModel: TerminalsViewModel, items: List<ViewItem>, title: String, subtitle: String?, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val colors = NeoTheme.colors
-    Column(Modifier.fillMaxSize().background(TERM_BACKGROUND).statusBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding().imePadding()) {
         Row(
-            Modifier.fillMaxWidth().background(colors.canvas).padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().padding(start = 4.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(PhosphorIcons.Regular.ArrowLeft, "Back", onBack)
-            Text(title, Modifier.weight(1f), style = NeoTypography.Body, maxLines = 1)
+            Switcher(state, title, subtitle, viewModel, Modifier.weight(1f))
             IconButton(PhosphorIcons.Regular.Plus, "New shell", { viewModel.open() })
         }
-        Row(
-            Modifier.fillMaxWidth().background(colors.canvas).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            TabChip("Agent", state.tab == AGENT_TAB, onClick = { viewModel.pick(AGENT_TAB) })
-            state.shells.forEachIndexed { i, shell ->
-                TabChip(shellName(shell, i), state.tab == shell.id, onClick = { viewModel.pick(shell.id) }, onClose = { viewModel.close(shell) })
-            }
+        state.error?.let {
+            Text(
+                it,
+                Modifier.fillMaxWidth().background(colors.dangerSoft).padding(horizontal = 16.dp, vertical = 8.dp),
+                style = NeoTypography.Caption,
+                color = colors.danger,
+            )
         }
-        state.error?.let { Text(it, Modifier.padding(12.dp), style = NeoTypography.Caption, color = colors.danger) }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.line))
         val shell = state.shells.firstOrNull { it.id == state.tab }
-        if (shell == null) AgentLog(items) else TerminalView(shell, Modifier.weight(1f).fillMaxWidth())
+        if (shell == null) AgentLog(items, Modifier.weight(1f)) else TerminalView(shell, Modifier.weight(1f).fillMaxWidth())
     }
 }
 
@@ -160,61 +174,126 @@ private fun shellName(shell: Shell, index: Int): String {
     return "$program ${index + 1}"
 }
 
+/** The header's title: the terminal shown, and under it the chat's project; a tap lists them all. */
 @Composable
-private fun TabChip(label: String, selected: Boolean, onClick: () -> Unit, onClose: (() -> Unit)? = null) {
+private fun Switcher(state: TerminalsState, project: String, folder: String?, viewModel: TerminalsViewModel, modifier: Modifier = Modifier) {
+    val colors = NeoTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val index = state.shells.indexOfFirst { it.id == state.tab }
+    val current = if (index < 0) "Agent" else shellName(state.shells[index], index)
+    Box(modifier) {
+        Column(
+            Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable { open = true }
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(current, style = NeoTypography.Body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+                if (state.shells.isNotEmpty()) {
+                    Text("${state.shells.size + 1}", style = NeoTypography.Caption, color = colors.faint)
+                }
+                Icon(PhosphorIcons.Regular.CaretDown, "Terminals", size = 12.dp, tint = colors.faint)
+            }
+            Text(folder ?: project, style = NeoTypography.Caption, color = colors.faint, maxLines = 1, overflow = TextOverflow.StartEllipsis)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, colors.line),
+        ) {
+            fun pick(tab: String) {
+                open = false
+                viewModel.pick(tab)
+            }
+            MenuRow(PhosphorIcons.Regular.Robot, "Agent", "The commands it ran in this chat", state.tab == AGENT_TAB, onClick = { pick(AGENT_TAB) })
+            state.shells.forEachIndexed { i, shell ->
+                MenuRow(
+                    PhosphorIcons.Regular.TerminalWindow,
+                    shellName(shell, i),
+                    shell.info.cwd,
+                    state.tab == shell.id,
+                    onClick = { pick(shell.id) },
+                    onClose = { viewModel.close(shell) },
+                )
+            }
+            Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(colors.line))
+            MenuRow(PhosphorIcons.Regular.Plus, "New shell", folder, false, onClick = {
+                open = false
+                viewModel.open()
+            })
+        }
+    }
+}
+
+@Composable
+private fun MenuRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String?,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onClose: (() -> Unit)? = null,
+) {
     val colors = NeoTheme.colors
     Row(
         Modifier
-            .heightIn(min = 36.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (selected) colors.fill else colors.surface)
+            .widthIn(min = 260.dp, max = 320.dp)
             .clickable(onClick = onClick)
-            .padding(start = 12.dp, end = if (onClose != null) 4.dp else 12.dp),
+            .padding(start = 14.dp, end = if (onClose != null) 4.dp else 14.dp, top = 8.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = NeoTypography.Caption, color = if (selected) colors.onFill else colors.text)
-        if (onClose != null) {
-            Box(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onClose).padding(8.dp)) {
-                Icon(PhosphorIcons.Regular.X, "End shell", size = 12.dp, tint = if (selected) colors.onFill else colors.muted)
-            }
+        Icon(icon, null, size = 16.dp, tint = if (selected) colors.accent else colors.muted)
+        Column(Modifier.weight(1f)) {
+            Text(title, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.Medium), maxLines = 1)
+            subtitle?.let { Text(it, style = NeoTypography.Caption, color = colors.muted, maxLines = 1, overflow = TextOverflow.StartEllipsis) }
         }
+        if (selected) Icon(PhosphorIcons.Bold.Check, "Shown", size = 14.dp, tint = colors.accent)
+        if (onClose != null) IconButton(PhosphorIcons.Regular.X, "End shell", onClose)
     }
 }
 
-/** The agent's commands as a terminal would have shown them, newest at the bottom, selectable. */
+/** The agent's commands, newest at the bottom: each highlighted as in the chat, what it printed under it. */
 @Composable
-private fun AgentLog(items: List<ViewItem>) {
+private fun AgentLog(items: List<ViewItem>, modifier: Modifier = Modifier) {
+    val colors = NeoTheme.colors
     val commands = remember(items) { agentCommands(items) }
     val list = rememberLazyListState()
     LaunchedEffect(commands.size) { if (commands.isNotEmpty()) list.scrollToItem(commands.size - 1) }
-    val mono = TextStyle(fontFamily = NeoTheme.fontFamilies.mono, fontSize = 13.sp, color = TERM_FOREGROUND)
-    if (commands.isEmpty()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("No commands in this chat yet.", style = NeoTypography.Caption, color = TERM_FOREGROUND.copy(alpha = 0.6f))
+    val mono = NeoTypography.Caption.copy(fontFamily = NeoTheme.fontFamilies.mono, fontSize = 12.sp, lineHeight = 17.sp, color = colors.text)
+    val syntax = syntaxColors()
+    Box(modifier.fillMaxWidth().background(colors.surface)) {
+        if (commands.isEmpty()) {
+            Text("No commands in this chat yet.", Modifier.align(Alignment.Center), style = NeoTypography.Caption, color = colors.faint)
+            return@Box
         }
-        return
-    }
-    SelectionContainer {
-        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 10.dp), state = list) {
-            items(commands, key = { it.ref }) { c ->
-                val text = buildAnnotatedString {
-                    withStyle(SpanStyle(color = ANSI_GREEN)) { append("$ ") }
-                    withStyle(SpanStyle(color = TERM_FOREGROUND)) { append(c.command) }
-                    when (c.state) {
-                        "running", "pending" -> withStyle(SpanStyle(color = TERM_FOREGROUND.copy(alpha = 0.5f))) { append("\n…") }
-                        else -> if (c.output.isNotEmpty()) {
-                            withStyle(SpanStyle(color = if (c.state == "failed") ANSI_RED else TERM_FOREGROUND.copy(alpha = 0.85f))) {
-                                append("\n")
-                                append(c.output)
+        SelectionContainer {
+            LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(vertical = 4.dp)) {
+                items(commands, key = { it.ref }) { c ->
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val command = remember(c.command, syntax) {
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(color = colors.faint)) { append("$ ") }
+                                append(highlight(c.command, Lang.Shell, syntax))
+                            }
+                        }
+                        BasicText(command, style = mono)
+                        when (c.state) {
+                            "running", "pending" -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                LoadingSpinner(size = 12.dp, color = colors.faint)
+                                Text("running", style = NeoTypography.Caption, color = colors.faint)
+                            }
+                            else -> if (c.output.isNotEmpty()) {
+                                BasicText(c.output, style = mono.copy(color = if (c.state == "failed") colors.danger else colors.muted))
                             }
                         }
                     }
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).height(1.dp).background(colors.line))
                 }
-                BasicText(text, Modifier.fillMaxWidth().padding(vertical = 6.dp), style = mono)
             }
         }
     }
 }
-
-private val ANSI_GREEN = androidx.compose.ui.graphics.Color(0xFFA6E3A1)
-private val ANSI_RED = androidx.compose.ui.graphics.Color(0xFFF38BA8)

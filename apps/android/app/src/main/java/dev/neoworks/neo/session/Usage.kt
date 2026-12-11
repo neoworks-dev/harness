@@ -118,7 +118,7 @@ fun UsageChip(usage: SessionUsage?, modifier: Modifier = Modifier, loadContext: 
             }
             if (cost != null) {
                 if (fraction != null) Text("·", style = NeoTypography.Caption, color = colors.faint)
-                Text(formatCost(cost), style = NeoTypography.Caption, color = colors.muted)
+                Text(formatCost(cost), style = NeoTypography.Caption, color = colors.muted, maxLines = 1)
             }
         }
         DropdownMenu(

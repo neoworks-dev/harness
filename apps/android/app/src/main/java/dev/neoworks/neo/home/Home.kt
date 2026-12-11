@@ -278,6 +278,7 @@ fun HomeScreen(
                     viewModel = viewModel(key = "term:$id", factory = TerminalsViewModel.factory(bus, cwd)),
                     items = chatState.view?.items.orEmpty(),
                     title = cwd?.let { projectName(it) } ?: "Terminal",
+                    subtitle = cwd,
                     onBack = { nav.popBackStack() },
                 )
             }

@@ -19,7 +19,9 @@
     <string name="connection_failed">Not connected: %1$s</string>
     <string name="connection_disconnect">Disconnect</string>
 
-    <string name="note_needs_answer">%1$s needs your answer</string>
+    <string name="note_status_asking">Needs your answer</string>
+    <string name="note_status_done">Done</string>
+    <string name="note_status_working">Working</string>
     <string name="note_open">Tap to answer</string>
     <string name="note_finished_empty">Finished</string>
     <string name="note_working">Working…</string>

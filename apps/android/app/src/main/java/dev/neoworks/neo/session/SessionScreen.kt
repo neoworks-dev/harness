@@ -7,6 +7,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.DropdownMenu
+import com.adamglin.phosphoricons.regular.DotsThreeVertical
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -308,18 +311,45 @@ private fun TopBar(
             }
             // Offline is the strip under the bar; then nothing here is live.
             if (running && !offline) {
-                // Just the spinner: the bar holds up to four buttons, and the title needs the room.
                 StatusBadge(tone = StatusTone.Green, modifier = Modifier.padding(vertical = 3.dp)) {
                     LoadingSpinner(size = 14.dp, thickness = 1.8f, color = colors.success, label = "Working")
                 }
             }
-            if (panels) IconButton(PhosphorIcons.Regular.SquaresFour, "Panels", onPanels)
             if (changed) IconButton(PhosphorIcons.Regular.GitDiff, "Changed files", onChanges)
-            if (onGithub != null) IconButton(PhosphorIcons.Regular.GithubLogo, "GitHub", onGithub)
             if (onTerminal != null) IconButton(PhosphorIcons.Regular.TerminalWindow, "Terminal", onTerminal)
             IconButton(PhosphorIcons.Regular.SlidersHorizontal, "Agent and model", onSettings)
+            // The rarer pages behind one button: the title keeps its room with every button shown.
+            if (panels || onGithub != null) {
+                var more by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(PhosphorIcons.Regular.DotsThreeVertical, "More", { more = true })
+                    DropdownMenu(
+                        expanded = more,
+                        onDismissRequest = { more = false },
+                        containerColor = colors.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, colors.line),
+                    ) {
+                        if (onGithub != null) MoreRow(PhosphorIcons.Regular.GithubLogo, "GitHub") { more = false; onGithub() }
+                        if (panels) MoreRow(PhosphorIcons.Regular.SquaresFour, "Panels") { more = false; onPanels() }
+                    }
+                }
+            }
         }
         Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+    }
+}
+
+@Composable
+private fun MoreRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val colors = NeoTheme.colors
+    Row(
+        Modifier.widthIn(min = 200.dp).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, null, size = 16.dp, tint = colors.muted)
+        Text(label, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.Medium))
     }
 }
 

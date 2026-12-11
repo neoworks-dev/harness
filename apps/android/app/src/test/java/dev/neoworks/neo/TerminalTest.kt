@@ -5,12 +5,12 @@ import dev.neoworks.neo.protocol.StackComponent
 import dev.neoworks.neo.protocol.TerminalInfo
 import dev.neoworks.neo.protocol.ViewItem
 import dev.neoworks.neo.terminal.Engine
-import dev.neoworks.neo.terminal.TERM_FOREGROUND
+import androidx.compose.ui.graphics.Color
+import dev.neoworks.neo.terminal.TermPalette
 import dev.neoworks.neo.terminal.agentCommands
 import dev.neoworks.neo.terminal.snapshot
 import dev.neoworks.neo.terminal.withCtrl
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,7 +24,9 @@ class TerminalTest {
         Thread.sleep(30)
     }
 
-    private fun Engine.row(y: Int): String = snapshot(this, 0, buffer.height)[y].joinToString("") { it.text }.trimEnd()
+    private val palette = TermPalette(Color.White, Color.Black, List(16) { Color(it, it, it) })
+
+    private fun Engine.row(y: Int): String = snapshot(this, 0, buffer.height, palette)[y].joinToString("") { it.text }.trimEnd()
 
     @Test
     fun whatTheShellPrintsLandsOnTheScreenWithItsColours() {
@@ -32,8 +34,10 @@ class TerminalTest {
         engine.show("hello\r\n\u001b[31mred\u001b[0m plain")
         assertEquals("hello", engine.row(0))
         assertEquals("red plain", engine.row(1))
-        val red = snapshot(engine, 0, 5)[1].first { it.text.startsWith("red") }
-        assertNotEquals(TERM_FOREGROUND, red.fg)
+        val red = snapshot(engine, 0, 5, palette)[1].first { it.text.startsWith("red") }
+        assertEquals(palette.ansi[1], red.fg)
+        val plain = snapshot(engine, 0, 5, palette)[1].first { it.text.contains("plain") }
+        assertEquals(palette.foreground, plain.fg)
         engine.close()
     }
 

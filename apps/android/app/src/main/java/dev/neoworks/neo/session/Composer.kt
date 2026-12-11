@@ -32,7 +32,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -355,34 +354,41 @@ fun Composer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                IconButton(
-                    PhosphorIcons.Regular.ImageSquare,
-                    "Attach pictures",
-                    { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    size = ButtonSize.Small,
-                )
-                val listening = recording || handsFree.phase == HandsFreePhase.Listening
-                if (transcribing || handsFree.phase == HandsFreePhase.Sending) {
-                    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { LoadingSpinner(size = 16.dp, color = colors.muted) }
-                } else {
+                // The tools take what is left and scroll when it is too little: Send and Stop keep their size.
+                Row(
+                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     IconButton(
-                        if (listening) PhosphorIcons.Fill.Microphone else PhosphorIcons.Regular.Microphone,
-                        if (listening) "Stop recording" else "Speak",
-                        ::toggleMic,
-                        variant = if (listening) ButtonVariant.Danger else ButtonVariant.Ghost,
+                        PhosphorIcons.Regular.ImageSquare,
+                        "Attach pictures",
+                        { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
                         size = ButtonSize.Small,
                     )
+                    val listening = recording || handsFree.phase == HandsFreePhase.Listening
+                    if (transcribing || handsFree.phase == HandsFreePhase.Sending) {
+                        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { LoadingSpinner(size = 16.dp, color = colors.muted) }
+                    } else {
+                        IconButton(
+                            if (listening) PhosphorIcons.Fill.Microphone else PhosphorIcons.Regular.Microphone,
+                            if (listening) "Stop recording" else "Speak",
+                            ::toggleMic,
+                            variant = if (listening) ButtonVariant.Danger else ButtonVariant.Ghost,
+                            size = ButtonSize.Small,
+                        )
+                    }
+                    IconButton(
+                        if (handsFree.on) PhosphorIcons.Fill.Headphones else PhosphorIcons.Regular.Headphones,
+                        if (handsFree.on) "Turn hands-free off" else "Hands-free: read replies aloud and listen",
+                        ::toggleHandsFree,
+                        variant = if (handsFree.on) ButtonVariant.Surface else ButtonVariant.Ghost,
+                        size = ButtonSize.Small,
+                    )
+                    // While a turn runs Queue/Steer joins the row; the mode keeps only its icon to make room.
+                    if (approvals != null) ApprovalsPicker(approvals, onApprovals, compact = running)
+                    AnimatedVisibility(running) { ModeToggle(steer) { steer = it } }
                 }
-                IconButton(
-                    if (handsFree.on) PhosphorIcons.Fill.Headphones else PhosphorIcons.Regular.Headphones,
-                    if (handsFree.on) "Turn hands-free off" else "Hands-free: read replies aloud and listen",
-                    ::toggleHandsFree,
-                    variant = if (handsFree.on) ButtonVariant.Surface else ButtonVariant.Ghost,
-                    size = ButtonSize.Small,
-                )
-                if (approvals != null) ApprovalsPicker(approvals, onApprovals)
-                AnimatedVisibility(running) { ModeToggle(steer) { steer = it } }
-                Spacer(Modifier.weight(1f))
                 when {
                     running && !ready && text.isBlank() && attachments.isEmpty() ->
                         IconButton(PhosphorIcons.Fill.Stop, "Stop the turn", onStop, variant = ButtonVariant.Danger, size = ButtonSize.Small, iconSize = 16.dp)
@@ -451,7 +457,7 @@ private val APPROVALS = listOf(
 
 /** What the agents ask before they act, as a chip that opens the four modes. */
 @Composable
-private fun ApprovalsPicker(current: String, onPick: (String) -> Unit) {
+private fun ApprovalsPicker(current: String, onPick: (String) -> Unit, compact: Boolean = false) {
     val colors = NeoTheme.colors
     var open by remember { mutableStateOf(false) }
     val mode = APPROVALS.firstOrNull { it.value == current } ?: APPROVALS.first()
@@ -466,8 +472,8 @@ private fun ApprovalsPicker(current: String, onPick: (String) -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
             val tint = if (mode.value == "auto") colors.warning else colors.text
-            Icon(mode.icon, null, size = 14.dp, tint = tint)
-            Text(mode.label, style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium), color = tint)
+            Icon(mode.icon, if (compact) mode.label else null, size = 14.dp, tint = tint)
+            if (!compact) Text(mode.label, style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium), color = tint)
             Icon(PhosphorIcons.Regular.CaretUp, null, size = 10.dp, tint = colors.faint)
         }
         DropdownMenu(

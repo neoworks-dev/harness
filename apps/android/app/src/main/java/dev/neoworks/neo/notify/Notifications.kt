@@ -10,8 +10,16 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.StyleSpan
+import dev.neoworks.neo.sessions.projectName
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
@@ -84,6 +92,7 @@ object Notifications {
         val open = PendingIntent.getActivity(context, key.hashCode(), intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val note = NotificationCompat.Builder(context, CHANNEL_GITHUB)
             .setSmallIcon(R.drawable.ic_stat_neo)
+            .setColor(Tone.Github.color)
             .setContentTitle(alert.text)
             .setContentText("#${alert.number} ${alert.title}")
             .setSubText(repo)
@@ -121,8 +130,12 @@ object Notifications {
         quiet: Boolean = false,
     ): Notification {
         val title = info.displayTitle()
+        val tone = if (kind == NoteKind.Asking) Tone.Asking else Tone.Done
         val builder = NotificationCompat.Builder(context, if (kind == NoteKind.Asking) CHANNEL_QUESTIONS else CHANNEL_FINISHED)
             .setSmallIcon(R.drawable.ic_stat_neo)
+            .setColor(tone.color)
+            .setLargeIcon(badge(context, tone))
+            .setSubText(statusLine(context, info, kind))
             .setContentIntent(openIntent(context, info.id))
             // A question stays until it is answered; the buttons on it must not take it away.
             .setAutoCancel(kind == NoteKind.Finished)
@@ -134,15 +147,16 @@ object Notifications {
         // something ask for the unlock first, see [needsUnlock].
         if (kind == NoteKind.Asking) builder.setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
         val answers = if (kind == NoteKind.Asking) question?.answers.orEmpty() else emptyList()
-        when (kind) {
-            NoteKind.Asking -> builder
-                .setContentTitle(context.getString(R.string.note_needs_answer, title))
-                .setContentText(status ?: question?.title ?: info.preview ?: context.getString(R.string.note_open))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-            NoteKind.Finished -> builder
-                .setContentTitle(title)
-                .setContentText(status ?: info.preview ?: context.getString(R.string.note_finished_empty))
+        // The status is the sub text and the badge; the title is the chat's, the text what it says, whole when expanded.
+        val text = when (kind) {
+            NoteKind.Asking -> status ?: question?.title ?: info.preview ?: context.getString(R.string.note_open)
+            NoteKind.Finished -> status ?: info.preview ?: context.getString(R.string.note_finished_empty)
         }
+        builder
+            .setContentTitle(bold(title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+        if (kind == NoteKind.Asking) builder.setPriority(NotificationCompat.PRIORITY_HIGH)
         if (question != null) {
             answers.take(MAX_ACTIONS).forEachIndexed { index, answer ->
                 builder.addAction(
@@ -155,6 +169,51 @@ object Notifications {
         if (replyFits(answers.size)) builder.addAction(replyAction(context, info.id))
         return builder.build()
     }
+
+    /** What a notification is about, as a colour: it tints the icon, the app name and the buttons. */
+    enum class Tone(val color: Int, val glyph: String?) {
+        Asking(0xFFDB9838.toInt(), "?"),
+        Done(0xFF34674D.toInt(), "✓"),
+        Working(0xFF4576B4.toInt(), null),
+        Github(0xFF4576B4.toInt(), null),
+    }
+
+    /** The status line by the app's name: what the chat wants, or that it's done and what it changed. */
+    private fun statusLine(context: Context, info: SessionInfo, kind: NoteKind): String {
+        val project = projectName(info.cwd)
+        val status = when (kind) {
+            NoteKind.Asking -> context.getString(R.string.note_status_asking)
+            NoteKind.Finished -> {
+                val added = info.added ?: 0
+                val removed = info.removed ?: 0
+                val changes = if (added + removed > 0) " +$added −$removed" else ""
+                context.getString(R.string.note_status_done) + changes
+            }
+        }
+        return "$status · $project"
+    }
+
+    /** A circle in the tone with its glyph, as the notification's large icon. */
+    private fun badge(context: Context, tone: Tone): Bitmap? {
+        val glyph = tone.glyph ?: return null
+        val size = (48 * context.resources.displayMetrics.density).toInt()
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = tone.color }
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, fill)
+        val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            textSize = size * 0.5f
+            typeface = Typeface.DEFAULT_BOLD
+            textAlign = Paint.Align.CENTER
+        }
+        val y = size / 2f - (ink.descent() + ink.ascent()) / 2f
+        canvas.drawText(glyph, size / 2f, y, ink)
+        return bitmap
+    }
+
+    private fun bold(text: String): CharSequence =
+        SpannableString(text).apply { setSpan(StyleSpan(Typeface.BOLD), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
 
     private fun replyAction(context: Context, session: String): NotificationCompat.Action {
         val input = RemoteInput.Builder(ActionReceiver.KEY_REPLY)
@@ -194,7 +253,9 @@ object Notifications {
     fun progress(context: Context, progress: Progress): Notification =
         NotificationCompat.Builder(context, CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_stat_neo)
-            .setContentTitle(progress.title)
+            .setColor(Tone.Working.color)
+            .setSubText(context.getString(R.string.note_status_working))
+            .setContentTitle(bold(progress.title))
             .setContentText(progress.line ?: context.getString(R.string.note_working))
             .setContentIntent(openIntent(context, progress.session))
             .setOngoing(true)
@@ -223,7 +284,9 @@ object Notifications {
     fun live(context: Context, progress: Progress): Notification {
         val builder = NotificationCompat.Builder(context, CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_stat_neo)
-            .setContentTitle(progress.title)
+            .setColor(Tone.Working.color)
+            .setSubText(context.getString(R.string.note_status_working))
+            .setContentTitle(bold(progress.title))
             .setContentText(progress.line ?: context.getString(R.string.note_working))
             .setContentIntent(openIntent(context, progress.session))
             .setOngoing(true)
