@@ -24,6 +24,10 @@ M.config = {
   cmd = { helper() },
   -- Start when nvim starts, so the agent can show you code without a `:Neo` first.
   autostart = true,
+  -- Show the agent's edits as changes to keep or revert (see neo.review).
+  review = true,
+  -- `:Neo` on lines with diagnostics sends them too.
+  diagnostics = true,
 }
 
 local ns = vim.api.nvim_create_namespace("neo")
@@ -42,6 +46,8 @@ local function write(msg)
     vim.fn.chansend(job, vim.json.encode(msg) .. "\n")
   end
 end
+--- A message to the helper (see apps/nvim/src/main.rs), for neo.review and neo.follow.
+M.write = write
 
 local function is_code(win)
   return win
@@ -197,7 +203,8 @@ end
 
 -- ---- the job ----
 
-local function changed(path)
+--- The agent (or another app) changed `path`: reload its buffer, and review what the agent wrote.
+local function changed(path, session)
   local buf = buffer_of(path)
   if not buf then
     return
@@ -210,10 +217,14 @@ local function changed(path)
     return
   end
   -- Reload, the windows on it keeping their place, without the W11 question `autoread` off asks.
+  local before = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
   local autoread = vim.bo[buf].autoread
   vim.bo[buf].autoread = true
   vim.cmd("checktime " .. buf)
   vim.bo[buf].autoread = autoread
+  if M.config.review then
+    require("neo.review").changed(buf, before, session)
+  end
 end
 
 local last_context = nil
@@ -243,7 +254,11 @@ local function handle(line)
   elseif msg.type == "notify" then
     vim.notify(msg.text, vim.log.levels[(msg.level or "info"):upper()] or vim.log.levels.INFO)
   elseif msg.type == "changed" then
-    changed(msg.path)
+    changed(msg.path, msg.session)
+  elseif msg.type == "follow" then
+    require("neo.follow").show(msg.path, msg.line)
+  elseif msg.type == "follow_stopped" then
+    require("neo.follow").on = false
   elseif msg.type == "call" then
     local f = methods[msg.method]
     local done, result = false, "no method " .. tostring(msg.method)
@@ -291,19 +306,42 @@ function M.stop()
   end
 end
 
+local severities = { "error", "warning", "info", "hint" }
+
+--- The diagnostics on lines `from`..`to` of `buf`: `12: error TS2345: Argument of…`, one a line.
+local function diagnostics(buf, from, to)
+  local out = {}
+  local all = vim.diagnostic.get(buf)
+  table.sort(all, function(a, b)
+    return a.lnum < b.lnum or (a.lnum == b.lnum and a.severity < b.severity)
+  end)
+  for _, d in ipairs(all) do
+    if d.lnum + 1 >= from and d.lnum + 1 <= to then
+      local code = d.code and (" " .. (d.source or "") .. tostring(d.code)) or ""
+      local message = d.message:gsub("\n.*", "")
+      table.insert(out, ("%d: %s%s: %s"):format(d.lnum + 1, severities[d.severity] or "note", code, message))
+    end
+  end
+  return out
+end
+
 --- `@path:12-30` for lines `from`..`to` of the current buffer, with the lines themselves when the
---- file on disk isn't what the buffer shows; then `text`, if any.
+--- file on disk isn't what the buffer shows and the diagnostics on them; then `text`, if any.
 function M.mention(from, to, text)
   local buf = vim.api.nvim_get_current_buf()
   local name = vim.api.nvim_buf_get_name(buf)
   local path = name ~= "" and vim.fn.fnamemodify(name, ":.") or "[No Name]"
   local out = "@" .. path .. ":" .. (from == to and from or (from .. "-" .. to))
-  if name == "" or vim.bo[buf].modified then
-    local lines = vim.api.nvim_buf_get_lines(buf, from - 1, to, false)
-    out = out .. " (unsaved)\n```" .. vim.bo[buf].filetype .. "\n" .. table.concat(lines, "\n") .. "\n```"
-  end
   if text and text ~= "" then
     out = out .. " " .. text
+  end
+  if name == "" or vim.bo[buf].modified then
+    local lines = vim.api.nvim_buf_get_lines(buf, from - 1, to, false)
+    out = out .. "\n(unsaved)\n```" .. vim.bo[buf].filetype .. "\n" .. table.concat(lines, "\n") .. "\n```"
+  end
+  local found = M.config.diagnostics and diagnostics(buf, from, to) or {}
+  if #found > 0 then
+    out = out .. "\n" .. table.concat(found, "\n")
   end
   return out
 end

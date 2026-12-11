@@ -126,7 +126,13 @@ The agent can move itself with `apps_focus`. Closing the focused app sends the a
 
 ## Neovim
 
-Write code in nvim and talk to the agent in `neo` beside it: in a split of nvim's `:terminal`, or in tmux or WezTerm splits. Select lines and press `<leader>aa`: `@src/parse.ts:12-30` lands in the prompt of the session working in that folder, for you to ask about. The agent shows you code in nvim: it moves your window to the place it is talking about, highlights the lines with a note, or fills the quickfix list. `<leader>e` on a file in `neo` opens it in nvim. A file the agent edits reloads in nvim, unless you have unsaved changes in it.
+Write code in nvim and talk to the agent in `neo` beside it: in a split of nvim's `:terminal`, or in tmux or WezTerm splits.
+
+- **Ask:** select lines and press `<leader>aa`. `@src/parse.ts:12-30` and the diagnostics on those lines land in the prompt of the session working in that folder, for you to ask about.
+- **Review:** a file the agent edits reloads in nvim with its changes highlighted. `<leader>ak` keeps one, `<leader>ar` reverts it, and the agent hears about the revert at its next turn.
+- **Follow:** `<leader>af` shows each file the agent reads or edits in a window beside your code, as it works.
+- **Show:** the agent moves your window to the place it is talking about, highlights the lines with a note, or fills the quickfix list.
+- **Open:** `<leader>e` on a file in `neo` opens it in nvim.
 
 Set it up once:
 
@@ -146,12 +152,17 @@ return {
   end,
   keys = {
     { "<leader>aa", ":Neo<cr>", mode = { "n", "x" }, desc = "Ask neo about this" },
-    { "<leader>ax", "<cmd>NeoClear<cr>", desc = "Clear neo's highlights" },
+    { "<leader>af", "<cmd>NeoFollow<cr>", desc = "Follow the agent" },
+    { "<leader>ak", "<cmd>NeoKeep<cr>", desc = "Keep the agent's change" },
+    { "<leader>ar", "<cmd>NeoRevert<cr>", desc = "Revert the agent's change" },
+    { "<leader>an", "<cmd>NeoNext<cr>", desc = "Next change of the agent's" },
+    { "<leader>ap", "<cmd>NeoPrev<cr>", desc = "Previous change of the agent's" },
+    { "<leader>al", "<cmd>NeoReview<cr>", desc = "The agent's changes to review" },
   },
 }
 ```
 
-The daemon has to be running (`neo up`); `:Neo why is this slow?` sends the question with the lines. More in [apps/nvim](apps/nvim/README.md).
+The daemon has to be running (`neo up`); `:Neo why is this slow?` sends the question with the lines. Every command and key is in [apps/nvim](apps/nvim/README.md).
 
 ## Connecting an app
 

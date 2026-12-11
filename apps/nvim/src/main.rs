@@ -5,14 +5,22 @@
 //! - `{"type":"send","text","file"}`: code for the agent, into the prompt of the session in the
 //!   file's folder (see [`session_for`]).
 //! - `{"type":"context","file","line"}`: what nvim shows now, for the agent's `<focus>`.
-//! - `{"type":"saved","path"}`: the user wrote a file, for the agent to know (`file.changed`).
+//! - `{"type":"saved","path"}`: the user wrote a file, for the other apps (`file.changed`).
+//! - `{"type":"follow","on"}`: follow mode on (the session in nvim's folder) or off.
+//! - `{"type":"note","session","text"}`: what the user did, for the agent's next turn
+//!   (`app.note`): they reverted lines it wrote.
 //! - `{"type":"reply","id","result"}` or `{"type":"reply","id","error"}`: a call's answer.
 //!
 //! here → nvim:
 //! - `{"type":"call","id","method","params"}`: a tool the agent called, for the plugin to run.
-//! - `{"type":"changed","path"}`: someone else (the agent) changed a file: nvim reloads it.
+//! - `{"type":"changed","path","session"}`: someone else (the agent) changed a file: nvim
+//!   reloads it and shows what changed to review.
+//! - `{"type":"follow","path","line"}`: in follow mode, where the agent is now.
+//! - `{"type":"follow_stopped"}`: follow mode couldn't start (no session in nvim's folder).
 //! - `{"type":"ready","app"}`: registered under that name.
 //! - `{"type":"notify","level","text"}`: something for the user (`vim.notify`).
+
+mod follow;
 
 use std::collections::{BTreeMap, HashMap};
 use std::io::{self, BufRead, Write};
@@ -78,6 +86,10 @@ impl Nvim {
     ) -> std::sync::MutexGuard<'_, HashMap<u64, mpsc::Sender<Result<Value, String>>>> {
         self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The session code from `path` goes to: of the sessions whose folder holds it, those in the
@@ -249,20 +261,52 @@ fn main() {
     let me = app.clone();
     // The agent's current session, which code goes to among sessions in one folder.
     let focus: Arc<Mutex<Option<String>>> = Arc::default();
-    let followed = Arc::clone(&focus);
-    std::thread::spawn(move || {
-        while let Ok(event) = events.recv_blocking() {
-            match event {
-                neo_sdk::Event::FileChanged(c) if c.app.as_deref() != Some(me.as_str()) => {
-                    changes.write(&json!({"type": "changed", "path": c.path}));
+    // The session follow mode follows, and its folder.
+    let following: Arc<Mutex<Option<(String, String)>>> = Arc::default();
+    {
+        let focus = Arc::clone(&focus);
+        let following = Arc::clone(&following);
+        std::thread::spawn(move || {
+            while let Ok(event) = events.recv_blocking() {
+                match event {
+                    neo_sdk::Event::FileChanged(c) if c.app.as_deref() != Some(me.as_str()) => {
+                        let msg = json!({"type": "changed", "path": c.path, "session": c.session});
+                        changes.write(&msg);
+                    }
+                    neo_sdk::Event::Focus(f) => *lock(&focus) = Some(f.session),
+                    neo_sdk::Event::Session(record) => {
+                        let followed = lock(&following).clone();
+                        if let Some((session, dir)) = followed
+                            && session == record.session
+                            && let Some(at) = follow::place(&record.event, &dir)
+                        {
+                            changes.write(
+                                &json!({"type": "follow", "path": at.path, "line": at.line}),
+                            );
+                        }
+                    }
+                    _ => {}
                 }
-                neo_sdk::Event::Focus(f) => {
-                    *followed.lock().unwrap_or_else(|e| e.into_inner()) = Some(f.session);
-                }
-                _ => {}
             }
+        });
+    }
+    // The session code from `from` goes to (see session_for); None with nvim told why.
+    let session_of = |from: &str| -> Option<SessionInfo> {
+        let sessions = client
+            .list_sessions()
+            .map_err(|err| nvim.notify("error", &format!("neo: {err}")))
+            .ok()?;
+        let current = lock(&focus).clone();
+        let found = session_for(&sessions, current.as_deref(), from)
+            .and_then(|id| sessions.iter().find(|s| s.id == id).cloned());
+        if found.is_none() {
+            nvim.notify(
+                "warn",
+                &format!("neo: no session works in a folder of {from}"),
+            );
         }
-    });
+        found
+    };
 
     for line in io::stdin().lock().lines() {
         let Ok(line) = line else { break };
@@ -277,22 +321,43 @@ fn main() {
                     .as_str()
                     .filter(|f| !f.is_empty())
                     .unwrap_or(&cwd);
-                let sessions = match client.list_sessions() {
-                    Ok(sessions) => sessions,
-                    Err(err) => {
-                        nvim.notify("error", &format!("neo: {err}"));
-                        continue;
-                    }
-                };
-                let current = focus.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                let Some(session) = session_for(&sessions, current.as_deref(), from) else {
-                    nvim.notify(
-                        "warn",
-                        &format!("neo: no session works in a folder of {from}"),
-                    );
+                let Some(session) = session_of(from) else {
                     continue;
                 };
-                if let Err(err) = client.draft(&app, Some(session), text) {
+                if let Err(err) = client.draft(&app, Some(&session.id), text) {
+                    nvim.notify("error", &format!("neo: {err}"));
+                }
+            }
+            // Follow mode on: the session in nvim's folder, from its next event.
+            Some("follow") if msg["on"].as_bool() == Some(true) => {
+                let Some(session) = session_of(&cwd) else {
+                    nvim.write(&json!({"type": "follow_stopped"}));
+                    continue;
+                };
+                if let Some((old, _)) = lock(&following).take() {
+                    let _ = client.unsubscribe(&old);
+                }
+                match client.subscribe(&session.id, session.last_seq + 1) {
+                    Ok(_) => {
+                        let title = session.title.clone().unwrap_or_else(|| session.id.clone());
+                        *lock(&following) = Some((session.id, session.cwd));
+                        nvim.notify("info", &format!("neo: following {title}"));
+                    }
+                    Err(err) => {
+                        nvim.write(&json!({"type": "follow_stopped"}));
+                        nvim.notify("error", &format!("neo: {err}"));
+                    }
+                }
+            }
+            Some("follow") => {
+                if let Some((old, _)) = lock(&following).take() {
+                    let _ = client.unsubscribe(&old);
+                }
+            }
+            // What the user did that the agent should know (they reverted its lines).
+            Some("note") => {
+                let text = msg["text"].as_str().unwrap_or_default();
+                if let Err(err) = client.note(&app, msg["session"].as_str(), text) {
                     nvim.notify("error", &format!("neo: {err}"));
                 }
             }

@@ -1,5 +1,5 @@
 // End to end: a test daemon on a real socket, a real headless nvim with the plugin and the real
-// neo-nvim helper (the plugin finds it in target/), and term played by an in-process client.
+// neo-nvim helper (the debug build), and term played by an in-process client.
 //
 //   cargo build -p neo-nvim && bun run apps/nvim/test/e2e.ts
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -41,7 +41,7 @@ writeFileSync(
   init,
   `vim.opt.rtp:prepend("${repo}/apps/nvim")
 vim.o.swapfile = false
-require("neo").setup()
+require("neo").setup({ cmd = { "${repo}/target/debug/neo-nvim" } })
 _G.notes = {}
 vim.notify = function(msg, level) table.insert(_G.notes, msg) end
 `,
@@ -191,6 +191,78 @@ try {
     "the file on disk is what was saved",
     readFileSync(join(work, "a.ts"), "utf8").startsWith("// agent"),
   );
+
+  // :Neo on a line with a diagnostic sends it too
+  const run = (body: string) => lua(`(function() ${body} end)()`);
+  run(`vim.cmd("buffer a.ts")
+    vim.diagnostic.set(vim.api.nvim_create_namespace("t"), 0, {{ lnum = 1, col = 0,
+      message = "Cannot find name 'x'.", severity = 1, source = "ts", code = 2304 }})
+    require("neo").send(2, 2)`);
+  await until("second draft", () => got.filter((e) => e.topic === "session.draft").length === 2);
+  const withDiagnostic = got.filter((e) => e.topic === "session.draft")[1].payload.text;
+  check(
+    "`:Neo` on a line with a diagnostic sends the diagnostic",
+    withDiagnostic === "@a.ts:2\n2: error ts2304: Cannot find name 'x'.",
+    JSON.stringify(withDiagnostic),
+  );
+
+  // review: the agent's new first line of a.ts is a change to review; reverting it puts the
+  // file back and tells the agent at its next turn
+  const pending = () => lua(`tostring(require("neo.review").pending(vim.fn.bufnr("a.ts")))`);
+  check("the agent's edit shows as a change to review", pending() === "true", pending());
+  const reverted = run(`vim.cmd("buffer a.ts")
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    local ok, err = pcall(require("neo.review").revert)
+    return ok and "" or tostring(err)`);
+  if (reverted !== "") console.log("revert:", reverted);
+  await until("note", () => daemon.store.read(session).some((r) => r.event.type === "user_note"));
+  const note: any = daemon.store.read(session).find((r) => r.event.type === "user_note")!.event;
+  check(
+    "reverting it puts the lines back on disk and tells the agent (app.note)",
+    readFileSync(join(work, "a.ts"), "utf8") === lines("a") &&
+      pending() === "false" &&
+      note.about === "nvim" &&
+      note.note.includes("a.ts (line 1)"),
+    JSON.stringify(note),
+  );
+  // a change kept stays, and is reviewed
+  writeFileSync(join(work, "a.ts"), lines("a").replace("const a30 = 30;", "const a30 = 300;"));
+  daemon.hub.fileChanged({ path: join(work, "a.ts"), app: "agent", session });
+  await until("second review", () => pending() === "true");
+  run(`vim.api.nvim_win_set_cursor(0, { 30, 0 })
+    require("neo.review").keep()`);
+  check(
+    "keeping it leaves the file as the agent wrote it",
+    pending() === "false" && readFileSync(join(work, "a.ts"), "utf8").includes("a30 = 300"),
+  );
+
+  // follow mode: a window of its own shows each file the agent reads, the focus staying put
+  run(`require("neo.follow").toggle()`);
+  await until("following", () => lua(`table.concat(_G.notes, "|")`).includes("following"));
+  daemon.store.append(session, {
+    type: "tool_call",
+    toolCallId: "r1",
+    title: "read",
+    kind: "read",
+    status: "pending",
+    rawInput: { path: "b.ts", offset: 20 },
+  });
+  const followed = () =>
+    run(`for _, w in ipairs(vim.api.nvim_list_wins()) do
+      if vim.wo[w].winbar:find("neo follows") then
+        return vim.fn.fnamemodify(vim.api.nvim_buf_get_name(vim.api.nvim_win_get_buf(w)), ":t")
+          .. ":" .. vim.api.nvim_win_get_cursor(w)[1]
+          .. (w == vim.api.nvim_get_current_win() and " focused" or "")
+      end
+    end
+    return ""`);
+  await until("followed", () => followed().startsWith("b.ts:20"));
+  check(
+    "follow mode shows b.ts:20 beside the code, the focus staying put",
+    followed() === "b.ts:20",
+    followed(),
+  );
+  // (Left on: unfollowed, the daemon removes this session, which nobody wrote in.)
 
   // term opens a file in nvim (app.call), and no chat records it
   const before = daemon.store.read(session).length;
