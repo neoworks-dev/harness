@@ -7,6 +7,8 @@
 //! - `{"type":"context","file","line"}`: what nvim shows now, for the agent's `<focus>`.
 //! - `{"type":"saved","path"}`: the user wrote a file, for the other apps (`file.changed`).
 //! - `{"type":"follow","on"}`: follow mode on (the session in nvim's folder) or off.
+//! - `{"type":"pin","session"}`: the session this nvim works with, picked by the user, over the
+//!   folder's (no session: back to the folder's).
 //! - `{"type":"note","session","text"}`: what the user did, for the agent's next turn
 //!   (`app.note`): they reverted lines it wrote.
 //! - `{"type":"reply","id","result"}` or `{"type":"reply","id","error"}`: a call's answer.
@@ -290,12 +292,19 @@ fn main() {
             }
         });
     }
-    // The session code from `from` goes to (see session_for); None with nvim told why.
+    // The session the user picked for this nvim (`{"type":"pin","session"}`), over the folder's.
+    let pinned: Arc<Mutex<Option<String>>> = Arc::default();
+    // The session code from `from` goes to: the pinned one while it exists, else the one
+    // session_for picks; None with nvim told why.
     let session_of = |from: &str| -> Option<SessionInfo> {
         let sessions = client
             .list_sessions()
             .map_err(|err| nvim.notify("error", &format!("neo: {err}")))
             .ok()?;
+        let pin = lock(&pinned).clone();
+        if let Some(s) = pin.and_then(|id| sessions.iter().find(|s| s.id == id)) {
+            return Some(s.clone());
+        }
         let current = lock(&focus).clone();
         let found = session_for(&sessions, current.as_deref(), from)
             .and_then(|id| sessions.iter().find(|s| s.id == id).cloned());
@@ -328,6 +337,8 @@ fn main() {
                     nvim.notify("error", &format!("neo: {err}"));
                 }
             }
+            // The user picked a session for this nvim (none: back to the folder's).
+            Some("pin") => *lock(&pinned) = msg["session"].as_str().map(str::to_string),
             // Follow mode on: the session in nvim's folder, from its next event.
             Some("follow") if msg["on"].as_bool() == Some(true) => {
                 let Some(session) = session_of(&cwd) else {
