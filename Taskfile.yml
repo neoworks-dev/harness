@@ -37,6 +37,14 @@ tasks:
       - task: build:term
       - task: build:gui
       - task: build:github
+      - task: build:nvim
+
+  build:nvim:
+    desc: Neovim's helper (bin/neo-nvim), what the plugin in apps/nvim starts
+    cmds:
+      - cargo build --release -p neo-nvim
+      - mkdir -p bin
+      - cp target/release/neo-nvim bin/neo-nvim.tmp && mv bin/neo-nvim.tmp bin/neo-nvim
 
   build:neo:
     desc: The CLI and daemon launcher (bin/neo)

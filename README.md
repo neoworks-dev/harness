@@ -12,6 +12,7 @@ One agent session shared across every app in neo. The design is in [docs/design.
 | `sdk-rs/`            | Rust bus client for GPUI apps                                                                 | 3     |
 | `apps/term/`         | `neo-term`: full-screen terminal app (chat, plan, files, usage)                               | 6     |
 | `apps/gui/`          | `neo-gui`: desktop app (Svelte on svelte-gpui, native window)                                 | 6     |
+| `apps/nvim/`         | Neovim plugin + `neo-nvim`: code to the agent, the agent showing code in nvim                 | 6     |
 | `crates/github/`     | Read-only GitHub (gh allowlist) for the term and gui apps                                     | 6     |
 | `services/lsp/`      | Language servers as a connector (started by the daemon)                                       | 5     |
 | `services/tools/`    | The tools the agent writes for itself: a file is a tool (started by the daemon)               | 5     |
@@ -27,7 +28,7 @@ The UI language, [neoui](docs/neoui.md), and the search engines, [websearch](../
 ## Running it
 
 ```sh
-task build                 # bin/neo, bin/neo-term, bin/neo-gui, bin/neo-github
+task build                 # bin/neo, bin/neo-term, bin/neo-gui, bin/neo-github, bin/neo-nvim
 bin/neo                  # in a terminal: starts the daemon if needed, then opens the terminal app (neo-term)
 bin/neo gui              # the desktop app (apps/gui) in its own window, terminal stays free: [--session ID | --new]
 bin/neo web              # the same app in your default browser (needs task gui:web once): [--session ID | --new]
@@ -122,6 +123,35 @@ bin/neo move terminal                     # and into the terminal app again
 ```
 
 The agent can move itself with `apps_focus`. Closing the focused app sends the agent home.
+
+## Neovim
+
+Write code in nvim and talk to the agent in `neo` beside it: in a split of nvim's `:terminal`, or in tmux or WezTerm splits. Select lines and press `<leader>aa`: `@src/parse.ts:12-30` lands in the prompt for you to ask about. The agent shows you code in nvim: it moves your window to the place it is talking about, highlights the lines with a note, or fills the quickfix list. `<leader>e` on a file in `neo` opens it in nvim. A file the agent edits reloads in nvim, unless you have unsaved changes in it.
+
+Set it up once:
+
+```sh
+task build:nvim            # bin/neo-nvim, the helper the plugin starts
+```
+
+Then add the plugin. With lazy.nvim, in `~/.config/nvim/lua/plugins/neo.lua`:
+
+```lua
+return {
+  dir = "~/Documents/neoworks/neoworks-harness/apps/nvim",
+  name = "neo",
+  lazy = false, -- connects at startup, so the agent can show you code before you ask
+  config = function()
+    require("neo").setup()
+  end,
+  keys = {
+    { "<leader>aa", ":Neo<cr>", mode = { "n", "x" }, desc = "Ask neo about this" },
+    { "<leader>ax", "<cmd>NeoClear<cr>", desc = "Clear neo's highlights" },
+  },
+}
+```
+
+The daemon has to be running (`neo up`); `:Neo why is this slow?` sends the question with the lines. More in [apps/nvim](apps/nvim/README.md).
 
 ## Connecting an app
 

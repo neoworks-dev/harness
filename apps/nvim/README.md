@@ -13,22 +13,27 @@ It works whatever the layout: term in nvim's `:terminal`, or nvim and term in tm
 ## Install
 
 ```sh
-cargo build --release -p neo-nvim
+task build:nvim            # bin/neo-nvim
 ```
 
-lazy.nvim:
+lazy.nvim, in `~/.config/nvim/lua/plugins/neo.lua`:
 
 ```lua
-{
+return {
   dir = "~/Documents/neoworks/neoworks-harness/apps/nvim",
+  name = "neo",
+  lazy = false, -- connects at startup, so the agent can show you code before you ask
   config = function()
     require("neo").setup()
-    vim.keymap.set({ "n", "x" }, "<leader>a", ":Neo<cr>", { desc = "Ask neo about this" })
   end,
+  keys = {
+    { "<leader>aa", ":Neo<cr>", mode = { "n", "x" }, desc = "Ask neo about this" },
+    { "<leader>ax", "<cmd>NeoClear<cr>", desc = "Clear neo's highlights" },
+  },
 }
 ```
 
-The plugin finds the helper in the repo's `target/`, else `neo-nvim` on the PATH, or `setup({ cmd = { "/path/to/neo-nvim" } })`. It connects when nvim starts (`autostart = false` waits for the first `:Neo`).
+The plugin finds the helper in the repo's `bin/` or `target/`, else `neo-nvim` on the PATH, or `setup({ cmd = { "/path/to/neo-nvim" } })`. It connects when nvim starts (`autostart = false` waits for the first `:Neo`). The daemon has to be running (`neo up`).
 
 ## Commands
 

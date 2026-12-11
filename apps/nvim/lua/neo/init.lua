@@ -6,14 +6,14 @@
 
 local M = {}
 
---- The helper: built in this repo (release, else debug), else `neo-nvim` on the PATH.
+--- The helper: built in this repo (`task build` puts it in bin/, cargo in target/), else
+--- `neo-nvim` on the PATH.
 local function helper()
   local here = debug.getinfo(1, "S").source:sub(2) -- <repo>/apps/nvim/lua/neo/init.lua
   local repo = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(here)))))
-  for _, build in ipairs({ "release", "debug" }) do
-    local bin = repo .. "/target/" .. build .. "/neo-nvim"
-    if vim.fn.executable(bin) == 1 then
-      return bin
+  for _, bin in ipairs({ "/bin/neo-nvim", "/target/release/neo-nvim", "/target/debug/neo-nvim" }) do
+    if vim.fn.executable(repo .. bin) == 1 then
+      return repo .. bin
     end
   end
   return "neo-nvim"
