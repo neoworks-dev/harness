@@ -24,7 +24,10 @@ writeFileSync(join(work, "a.ts"), lines("a"));
 writeFileSync(join(work, "b.ts"), lines("b"));
 
 const session = daemon.sessions.create({ cwd: work }).id;
-daemon.focus.move({ session }, "user");
+// The agent is in a session in another folder: code from nvim still goes to the one in its own.
+const elsewhere = join(base, "elsewhere");
+mkdirSync(elsewhere);
+daemon.focus.move({ session: daemon.sessions.create({ cwd: elsewhere }).id }, "user");
 
 // term
 const got: any[] = [];
@@ -99,7 +102,7 @@ try {
   await until("draft", () => got.some((e) => e.topic === "session.draft"));
   const draft = got.find((e) => e.topic === "session.draft").payload;
   check(
-    "`:Neo` puts @a.ts:3-5 into the session's draft",
+    "`:Neo` puts @a.ts:3-5 into the draft of the session in its folder, not the agent's",
     draft.text === "@a.ts:3-5 why?" && draft.app === "nvim" && draft.session === session,
     JSON.stringify(draft),
   );

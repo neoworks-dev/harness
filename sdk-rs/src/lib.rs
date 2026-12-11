@@ -616,16 +616,16 @@ impl Client {
         }
     }
 
-    /// Puts `text` into the input of the clients that show the agent's current session (an
-    /// editor's `@path:12-30`), for the user to finish and send; `app` is the registered app it
-    /// comes from. The agent hears nothing until the user sends it.
-    pub fn draft(&self, app: &str, text: &str) -> Result<()> {
+    /// Puts `text` into the input of the clients that show `session` (default: the agent's
+    /// current one), an editor's `@path:12-30` for the user to finish and send; `app` is the
+    /// registered app it comes from. The agent hears nothing until the user sends it.
+    pub fn draft(&self, app: &str, session: Option<&str>, text: &str) -> Result<()> {
         self.ack(Effect::None, |id| {
             Envelope::AppDraft(AppDraft {
                 id,
                 payload: AppDraftParams {
                     app: Some(app.into()),
-                    session: None,
+                    session: session.map(Into::into),
                     text: text.into(),
                 },
             })

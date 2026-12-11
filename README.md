@@ -126,7 +126,7 @@ The agent can move itself with `apps_focus`. Closing the focused app sends the a
 
 ## Neovim
 
-Write code in nvim and talk to the agent in `neo` beside it: in a split of nvim's `:terminal`, or in tmux or WezTerm splits. Select lines and press `<leader>aa`: `@src/parse.ts:12-30` lands in the prompt for you to ask about. The agent shows you code in nvim: it moves your window to the place it is talking about, highlights the lines with a note, or fills the quickfix list. `<leader>e` on a file in `neo` opens it in nvim. A file the agent edits reloads in nvim, unless you have unsaved changes in it.
+Write code in nvim and talk to the agent in `neo` beside it: in a split of nvim's `:terminal`, or in tmux or WezTerm splits. Select lines and press `<leader>aa`: `@src/parse.ts:12-30` lands in the prompt of the session working in that folder, for you to ask about. The agent shows you code in nvim: it moves your window to the place it is talking about, highlights the lines with a note, or fills the quickfix list. `<leader>e` on a file in `neo` opens it in nvim. A file the agent edits reloads in nvim, unless you have unsaved changes in it.
 
 Set it up once:
 

@@ -2,7 +2,8 @@
 //! and the two speak JSON lines over its stdin and stdout; to the daemon it speaks the bus.
 //!
 //! nvim → here:
-//! - `{"type":"send","text"}`: code for the agent, into the prompt of the user's session.
+//! - `{"type":"send","text","file"}`: code for the agent, into the prompt of the session in the
+//!   file's folder (see [`session_for`]).
 //! - `{"type":"context","file","line"}`: what nvim shows now, for the agent's `<focus>`.
 //! - `{"type":"saved","path"}`: the user wrote a file, for the agent to know (`file.changed`).
 //! - `{"type":"reply","id","result"}` or `{"type":"reply","id","error"}`: a call's answer.
@@ -19,7 +20,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
-use neo_sdk::protocol::{AppPresence, ConnectorInfo, ConnectorKind, McpEndpoint};
+use neo_sdk::protocol::{AppPresence, ConnectorInfo, ConnectorKind, McpEndpoint, SessionInfo};
 use neo_sdk::tools::{Skill, Tool, ToolResult, ToolServer};
 use neo_sdk::{Client, Options};
 use serde_json::{Value, json};
@@ -77,6 +78,31 @@ impl Nvim {
     ) -> std::sync::MutexGuard<'_, HashMap<u64, mpsc::Sender<Result<Value, String>>>> {
         self.pending.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// The session code from `path` goes to: of the sessions whose folder holds it, those in the
+/// deepest folder (a worktree's over the repo's), then the agent's current one (`focus`), then
+/// the one active last. None when no session works in a folder above it.
+fn session_for<'a>(
+    sessions: &'a [SessionInfo],
+    focus: Option<&str>,
+    path: &str,
+) -> Option<&'a str> {
+    let holds = |s: &&SessionInfo| {
+        let dir = s.cwd.trim_end_matches('/');
+        path == dir || path.starts_with(&format!("{dir}/"))
+    };
+    sessions
+        .iter()
+        .filter(holds)
+        .max_by_key(|s| {
+            (
+                s.cwd.trim_end_matches('/').len(),
+                Some(s.id.as_str()) == focus,
+                s.last_activity,
+            )
+        })
+        .map(|s| s.id.as_str())
 }
 
 /// `nvim`, or `nvim-2`… when another nvim is connected under that name (registering a taken
@@ -221,12 +247,19 @@ fn main() {
     let events = client.events();
     let changes = Arc::clone(&nvim);
     let me = app.clone();
+    // The agent's current session, which code goes to among sessions in one folder.
+    let focus: Arc<Mutex<Option<String>>> = Arc::default();
+    let followed = Arc::clone(&focus);
     std::thread::spawn(move || {
         while let Ok(event) = events.recv_blocking() {
-            if let neo_sdk::Event::FileChanged(c) = event
-                && c.app.as_deref() != Some(me.as_str())
-            {
-                changes.write(&json!({"type": "changed", "path": c.path}));
+            match event {
+                neo_sdk::Event::FileChanged(c) if c.app.as_deref() != Some(me.as_str()) => {
+                    changes.write(&json!({"type": "changed", "path": c.path}));
+                }
+                neo_sdk::Event::Focus(f) => {
+                    *followed.lock().unwrap_or_else(|e| e.into_inner()) = Some(f.session);
+                }
+                _ => {}
             }
         }
     });
@@ -239,7 +272,27 @@ fn main() {
         match msg["type"].as_str() {
             Some("send") => {
                 let text = msg["text"].as_str().unwrap_or_default();
-                if let Err(err) = client.draft(&app, text) {
+                // From the file's folder; an unnamed buffer's from nvim's.
+                let from = msg["file"]
+                    .as_str()
+                    .filter(|f| !f.is_empty())
+                    .unwrap_or(&cwd);
+                let sessions = match client.list_sessions() {
+                    Ok(sessions) => sessions,
+                    Err(err) => {
+                        nvim.notify("error", &format!("neo: {err}"));
+                        continue;
+                    }
+                };
+                let current = focus.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let Some(session) = session_for(&sessions, current.as_deref(), from) else {
+                    nvim.notify(
+                        "warn",
+                        &format!("neo: no session works in a folder of {from}"),
+                    );
+                    continue;
+                };
+                if let Err(err) = client.draft(&app, Some(session), text) {
                     nvim.notify("error", &format!("neo: {err}"));
                 }
             }
@@ -281,6 +334,36 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn code_goes_to_the_session_in_its_folder() {
+        let session = |id: &str, cwd: &str, last: i64| -> SessionInfo {
+            serde_json::from_value(json!({
+                "id": id, "cwd": cwd, "createdAt": 0, "lastActivity": last, "lastSeq": 0,
+                "state": "idle", "queued": 0
+            }))
+            .unwrap()
+        };
+        let sessions = [
+            session("site", "/w/site", 5),
+            session("site-old", "/w/site/", 1),
+            session("worktree", "/w/site/.worktrees/fix", 2),
+            session("blog", "/w/blog", 9),
+        ];
+        let to = |focus: Option<&str>, path: &str| session_for(&sessions, focus, path);
+        // Its folder's, not the agent's current one elsewhere; the one active last.
+        assert_eq!(to(Some("blog"), "/w/site/src/a.ts"), Some("site"));
+        // Of two in the folder, the agent's.
+        assert_eq!(to(Some("site-old"), "/w/site/src/a.ts"), Some("site-old"));
+        // A worktree's session over the repo's.
+        assert_eq!(
+            to(Some("site"), "/w/site/.worktrees/fix/a.ts"),
+            Some("worktree")
+        );
+        // A folder that only starts the same isn't it; none above it is none.
+        assert_eq!(to(None, "/w/site2/a.ts"), None);
+        assert_eq!(to(None, "/w/blog"), Some("blog"));
+    }
 
     #[test]
     fn a_second_nvim_takes_the_next_free_name() {

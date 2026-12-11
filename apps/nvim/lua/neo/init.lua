@@ -314,7 +314,8 @@ function M.send(from, to, text)
   if not job then
     return
   end
-  write({ type = "send", text = M.mention(from, to, text) })
+  -- The file says which session it goes to: the one working in its folder.
+  write({ type = "send", text = M.mention(from, to, text), file = vim.api.nvim_buf_get_name(0) })
 end
 
 function M.setup(opts)
