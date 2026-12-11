@@ -81,6 +81,7 @@ pub enum Envelope {
     AppDraft(AppDraft),
     SessionDraftMessage(SessionDraftMessage),
     AppCall(AppCall),
+    AppNote(AppNote),
     AppCallResult(AppCallResult),
     SessionChangedMessage(SessionChangedMessage),
     SessionRemovedMessage(SessionRemovedMessage),
@@ -361,6 +362,10 @@ impl Serialize for Envelope {
             ),
             Envelope::AppCall(v) => (
                 "app.call",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::AppNote(v) => (
+                "app.note",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::AppCallResult(v) => (
@@ -700,6 +705,9 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "app.call" => serde_json::from_value(value)
                 .map(Envelope::AppCall)
+                .map_err(D::Error::custom),
+            "app.note" => serde_json::from_value(value)
+                .map(Envelope::AppNote)
                 .map_err(D::Error::custom),
             "app.call_result" => serde_json::from_value(value)
                 .map(Envelope::AppCallResult)
@@ -1171,6 +1179,12 @@ impl From<SessionDraftMessage> for Envelope {
 impl From<AppCall> for Envelope {
     fn from(v: AppCall) -> Self {
         Envelope::AppCall(v)
+    }
+}
+
+impl From<AppNote> for Envelope {
+    fn from(v: AppNote) -> Self {
+        Envelope::AppNote(v)
     }
 }
 
@@ -3523,6 +3537,29 @@ pub struct SessionDraft {
     /// The app it came from.
     #[serde(rename = "app")]
     pub app: String,
+    #[serde(rename = "text")]
+    pub text: String,
+}
+
+/// App → daemon: something the user did in the app that the session's agent should know at its next turn, without being woken for it (nvim: the user reverted lines the agent wrote). Logged as user_note {note: text, about: the app}; not shown in the chat. Acked. To wake the agent, use app.message.
+/// Tagged `topic: "app.note"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppNote {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: AppNoteParams,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppNoteParams {
+    /// The app that writes, one registered on this connection (app.presence). Default: the connection's first registered app.
+    #[serde(rename = "app", default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// The session whose agent is told. Default: the agent's current session (agent.focus).
+    #[serde(rename = "session", default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Not empty, at most 20000 characters.
     #[serde(rename = "text")]
     pub text: String,
 }

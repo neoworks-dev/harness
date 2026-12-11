@@ -1,0 +1,9 @@
+{
+  "topic": "app.note",
+  "id": "40",
+  "payload": {
+    "app": "nvim",
+    "session": "s_7k2m9q4x1c",
+    "text": "In nvim the user reverted your change to src/a.ts, lines 12-20: they are as before."
+  }
+}

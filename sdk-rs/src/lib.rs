@@ -616,6 +616,22 @@ impl Client {
         }
     }
 
+    /// Tells `session`'s agent (default: the agent's current one) something the user did in the
+    /// app, at its next turn, without waking it (`app.note`): nvim's "the user reverted lines
+    /// you wrote".
+    pub fn note(&self, app: &str, session: Option<&str>, text: &str) -> Result<()> {
+        self.ack(Effect::None, |id| {
+            Envelope::AppNote(neo_protocol::AppNote {
+                id,
+                payload: neo_protocol::AppNoteParams {
+                    app: Some(app.into()),
+                    session: session.map(Into::into),
+                    text: text.into(),
+                },
+            })
+        })
+    }
+
     /// Puts `text` into the input of the clients that show `session` (default: the agent's
     /// current one), an editor's `@path:12-30` for the user to finish and send; `app` is the
     /// registered app it comes from. The agent hears nothing until the user sends it.

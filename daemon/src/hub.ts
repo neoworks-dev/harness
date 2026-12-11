@@ -451,6 +451,27 @@ export class Hub {
    * The app a request speaks for: the one it names, or the connection's first. A client speaks
    * for the apps it registered, no others; one that registered none is by its client name.
    */
+  /**
+   * An app's text for a session (app.draft, app.note): the app it speaks for, the session
+   * (default: the agent's current one) and the text, not empty and not over MAX_DRAFT.
+   */
+  private appText(
+    client: Client,
+    payload: { app?: string; session?: string; text: string },
+    what: string,
+  ): { app: string; session: string; text: string } {
+    const app = this.speakingApp(client, payload.app);
+    const { text } = payload;
+    if (text.trim() === "") throw new BadRequestError(`the ${what} is empty`);
+    if (text.length > MAX_DRAFT) {
+      throw new BadRequestError(`the ${what} is over ${MAX_DRAFT} characters`);
+    }
+    const session = payload.session ?? this.parts.focus?.current().session;
+    if (session === undefined) throw new BadRequestError("the agent has no session");
+    if (this.sessions.info(session) === undefined) throw new NotFoundError(`no session ${session}`);
+    return { app, session, text };
+  }
+
   private speakingApp(client: Client, named: string | undefined): string {
     const mine = this.parts.connectors?.appsOf(client) ?? [];
     const app = named ?? this.actingApp(client);
@@ -794,20 +815,17 @@ export class Hub {
         );
         return;
       }
+      case "app.note": {
+        // What the user did in an app, for the agent's next turn; it isn't woken for it.
+        const { app, session, text } = this.appText(client, msg.payload, "note");
+        this.store.append(session, { type: "user_note", note: text, about: app });
+        this.send(client, { topic: "bus.ack", id: msg.id });
+        return;
+      }
       case "app.draft": {
         // Text for the user to send (an editor's `@path:12-30`): into the input of the clients
         // that show the session. The agent hears nothing until the user sends it.
-        const app = this.speakingApp(client, msg.payload.app);
-        const { text } = msg.payload;
-        if (text.trim() === "") throw new BadRequestError("the draft is empty");
-        if (text.length > MAX_DRAFT) {
-          throw new BadRequestError(`the draft is over ${MAX_DRAFT} characters`);
-        }
-        const session = msg.payload.session ?? this.parts.focus?.current().session;
-        if (session === undefined) throw new BadRequestError("the agent has no session");
-        if (this.sessions.info(session) === undefined) {
-          throw new NotFoundError(`no session ${session}`);
-        }
+        const { app, session, text } = this.appText(client, msg.payload, "draft");
         const envelope: Envelope = { topic: "session.draft", payload: { session, app, text } };
         for (const other of this.clients) {
           if (other !== client && other.name !== undefined) this.send(other, envelope);

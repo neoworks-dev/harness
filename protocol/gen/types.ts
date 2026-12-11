@@ -61,6 +61,7 @@ export type Envelope =
   | AppDraft
   | SessionDraftMessage
   | AppCall
+  | AppNote
   | AppCallResult
   | SessionChangedMessage
   | SessionRemovedMessage
@@ -1434,6 +1435,22 @@ export interface SessionDraft {
   session: string;
   /** The app it came from. */
   app: string;
+  text: string;
+}
+
+/** App → daemon: something the user did in the app that the session's agent should know at its next turn, without being woken for it (nvim: the user reverted lines the agent wrote). Logged as user_note {note: text, about: the app}; not shown in the chat. Acked. To wake the agent, use app.message. */
+export interface AppNote {
+  topic: "app.note";
+  id: string;
+  payload: AppNoteParams;
+}
+
+export interface AppNoteParams {
+  /** The app that writes, one registered on this connection (app.presence). Default: the connection's first registered app. */
+  app?: string;
+  /** The session whose agent is told. Default: the agent's current session (agent.focus). */
+  session?: string;
+  /** Not empty, at most 20000 characters. */
   text: string;
 }
 

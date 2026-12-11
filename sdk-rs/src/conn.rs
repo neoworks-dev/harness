@@ -527,6 +527,7 @@ fn request_id(envelope: &Envelope) -> Option<String> {
         Envelope::SpeechTranscribeMessage(m) => Some(m.id.clone()),
         Envelope::AppDraft(m) => Some(m.id.clone()),
         Envelope::AppCall(m) => Some(m.id.clone()),
+        Envelope::AppNote(m) => Some(m.id.clone()),
         _ => None,
     }
 }

@@ -96,3 +96,25 @@ describe("app.draft", () => {
     expect(term.reply("session.draft")).toBeUndefined();
   });
 });
+
+describe("app.note", () => {
+  test("is logged as a user_note from the app for the agent's next turn; it isn't woken", async () => {
+    const { daemon, agent, session, nvim } = await setup();
+    nvim.send({
+      topic: "app.note",
+      id: "n",
+      payload: { session, text: "The user reverted a.ts:3." },
+    });
+    await until(() => nvim.reply("bus.ack", "n") !== undefined);
+    expect(daemon.store.read(session).map((r) => r.event)).toContainEqual({
+      type: "user_note",
+      note: "The user reverted a.ts:3.",
+      about: "nvim",
+    });
+    await Bun.sleep(20);
+    expect(agent.prompts).toHaveLength(0);
+
+    nvim.send({ topic: "app.note", id: "e", payload: { session, text: "" } });
+    await until(() => nvim.reply("bus.error", "e") !== undefined);
+  });
+});

@@ -918,6 +918,15 @@ export const examples: Record<string, Envelope> = {
     payload: { app: "nvim", session, text: "@src/lib/parse.ts:12-30" },
   },
   "app-draft-minimal": { topic: "app.draft", id: "37", payload: { text: "@README.md:4" } },
+  "app-note": {
+    topic: "app.note",
+    id: "40",
+    payload: {
+      app: "nvim",
+      session,
+      text: "In nvim the user reverted your change to src/a.ts, lines 12-20: they are as before.",
+    },
+  },
   "app-call": {
     topic: "app.call",
     id: "38",

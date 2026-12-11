@@ -188,6 +188,9 @@
           "$ref": "#/$defs/AppCall"
         },
         {
+          "$ref": "#/$defs/AppNote"
+        },
+        {
           "$ref": "#/$defs/AppCallResult"
         },
         {
@@ -3502,6 +3505,42 @@
         }
       },
       "required": ["session", "app", "text"],
+      "additionalProperties": false
+    },
+    "AppNote": {
+      "description": "App → daemon: something the user did in the app that the session's agent should know at its next turn, without being woken for it (nvim: the user reverted lines the agent wrote). Logged as user_note {note: text, about: the app}; not shown in the chat. Acked. To wake the agent, use app.message.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "app.note"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AppNoteParams"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "AppNoteParams": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "description": "The app that writes, one registered on this connection (app.presence). Default: the connection's first registered app."
+        },
+        "session": {
+          "type": "string",
+          "description": "The session whose agent is told. Default: the agent's current session (agent.focus)."
+        },
+        "text": {
+          "type": "string",
+          "description": "Not empty, at most 20000 characters."
+        }
+      },
+      "required": ["text"],
       "additionalProperties": false
     },
     "AppCall": {
