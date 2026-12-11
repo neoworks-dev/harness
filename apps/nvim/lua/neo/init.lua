@@ -8,20 +8,23 @@ local M = {}
 
 --- The helper: built in this repo (`task build` puts it in bin/, cargo in target/), else
 --- `neo-nvim` on the PATH.
-local function helper()
+local function built(name)
   local here = debug.getinfo(1, "S").source:sub(2) -- <repo>/apps/nvim/lua/neo/init.lua
   local repo = vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(vim.fs.dirname(here)))))
-  for _, bin in ipairs({ "/bin/neo-nvim", "/target/release/neo-nvim", "/target/debug/neo-nvim" }) do
-    if vim.fn.executable(repo .. bin) == 1 then
-      return repo .. bin
+  for _, bin in ipairs({ "/bin/", "/target/release/", "/target/debug/" }) do
+    if vim.fn.executable(repo .. bin .. name) == 1 then
+      return repo .. bin .. name
     end
   end
-  return "neo-nvim"
+  return name
 end
 
 M.config = {
   -- The helper, and its arguments before `--cwd <dir>`.
-  cmd = { helper() },
+  cmd = { built("neo-nvim") },
+  -- The chat beside the code (neo.chat): what runs in it, its share of the width, and the key
+  -- that goes back to the code from inside it (map the same key to :NeoChat everywhere else).
+  chat = { cmd = { built("neo") }, width = 0.4, key = "<C-.>" },
   -- Start when nvim starts, so the agent can show you code without a `:Neo` first.
   autostart = true,
   -- Show the agent's edits as changes to keep or revert (see neo.review).
@@ -72,6 +75,7 @@ local function target_win()
     end
   end
 end
+M.code_window = target_win
 
 local function resolve(path)
   if path:sub(1, 1) ~= "/" and path:sub(1, 1) ~= "~" then
@@ -380,6 +384,8 @@ function M.send(from, to, text)
   end
   -- The file says which session it goes to: the one working in its folder.
   write({ type = "send", text = M.mention(from, to, text), file = vim.api.nvim_buf_get_name(0) })
+  -- The chat beside the code takes you to its prompt, to ask about them.
+  require("neo.chat").focus_if_running()
 end
 
 function M.setup(opts)

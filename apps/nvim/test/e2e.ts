@@ -61,7 +61,7 @@ writeFileSync(
   init,
   `vim.opt.rtp:prepend("${repo}/apps/nvim")
 vim.o.swapfile = false
-require("neo").setup({ cmd = { "${repo}/target/debug/neo-nvim" } })
+require("neo").setup({ cmd = { "${repo}/target/debug/neo-nvim" }, chat = { cmd = { "cat" } } })
 _G.notes = {}
 vim.notify = function(msg, level) table.insert(_G.notes, msg) end
 `,
@@ -655,6 +655,31 @@ try {
     opened === "b.ts:7" && daemon.store.read(session).length === before,
     opened,
   );
+
+  // the chat beside the code (`cat` stands in for neo): one key into it and back
+  const chatAt = () =>
+    run(`local s = require("neo.chat").state()
+      local cur = vim.api.nvim_get_current_buf()
+      return (cur == s.buf and "chat" or vim.fn.expand("%:t"))
+        .. (s.shown and " shown" or "") .. (s.running and " running" or "")`);
+  run(`vim.cmd("only | buffer a.ts")
+    require("neo.chat").toggle()`);
+  await until("chat open", () => chatAt() === "chat shown running");
+  check("the chat key opens the chat beside the code and focuses it", true);
+  run(`require("neo.chat").toggle()`);
+  check(
+    "the same key goes back to the code, the chat staying",
+    chatAt() === "a.ts shown running",
+    chatAt(),
+  );
+  run(`require("neo.chat").hide()`);
+  check("hiding the chat keeps it running", chatAt() === "a.ts running", chatAt());
+  run(`require("neo").send(1, 1)`);
+  await until("send focuses", () => chatAt() === "chat shown running");
+  check("`:Neo` takes you to the chat when it runs here", true);
+  run(`vim.fn.jobstop(vim.bo[require("neo.chat").state().buf].channel)`);
+  await until("chat gone", () => !chatAt().includes("running"));
+  check("quitting what runs in the chat closes it", !chatAt().includes("shown"), chatAt());
 
   // nvim quits: the app closes
   lua(`vim.schedule(function() vim.cmd("qa!") end)`);
