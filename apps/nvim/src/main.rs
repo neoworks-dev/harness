@@ -1,0 +1,300 @@
+//! `neo-nvim`: Neovim as a neo app. The Lua plugin (`lua/neo`) starts it as a job, one per nvim,
+//! and the two speak JSON lines over its stdin and stdout; to the daemon it speaks the bus.
+//!
+//! nvim → here:
+//! - `{"type":"send","text"}`: code for the agent, into the prompt of the user's session.
+//! - `{"type":"context","file","line"}`: what nvim shows now, for the agent's `<focus>`.
+//! - `{"type":"saved","path"}`: the user wrote a file, for the agent to know (`file.changed`).
+//! - `{"type":"reply","id","result"}` or `{"type":"reply","id","error"}`: a call's answer.
+//!
+//! here → nvim:
+//! - `{"type":"call","id","method","params"}`: a tool the agent called, for the plugin to run.
+//! - `{"type":"changed","path"}`: someone else (the agent) changed a file: nvim reloads it.
+//! - `{"type":"ready","app"}`: registered under that name.
+//! - `{"type":"notify","level","text"}`: something for the user (`vim.notify`).
+
+use std::collections::{BTreeMap, HashMap};
+use std::io::{self, BufRead, Write};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use neo_sdk::protocol::{AppPresence, ConnectorInfo, ConnectorKind, McpEndpoint};
+use neo_sdk::tools::{Skill, Tool, ToolResult, ToolServer};
+use neo_sdk::{Client, Options};
+use serde_json::{Value, json};
+
+/// How long a tool waits for nvim to answer.
+const CALL_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The plugin's end of the job: calls out, their answers back.
+struct Nvim {
+    out: Mutex<io::Stdout>,
+    pending: Mutex<HashMap<u64, mpsc::Sender<Result<Value, String>>>>,
+    next: AtomicU64,
+}
+
+impl Nvim {
+    fn new() -> Self {
+        Nvim {
+            out: Mutex::new(io::stdout()),
+            pending: Mutex::new(HashMap::new()),
+            next: AtomicU64::new(1),
+        }
+    }
+
+    fn write(&self, msg: &Value) {
+        let mut out = self.out.lock().unwrap_or_else(|e| e.into_inner());
+        // nvim gone: stdin ends too, and main returns.
+        let _ = writeln!(out, "{msg}").and_then(|()| out.flush());
+    }
+
+    fn notify(&self, level: &str, text: &str) {
+        self.write(&json!({"type": "notify", "level": level, "text": text}));
+    }
+
+    /// Runs `method` in nvim and waits for its answer.
+    fn call(&self, method: &str, params: Value) -> Result<Value, String> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = mpsc::channel();
+        self.pending().insert(id, tx);
+        self.write(&json!({"type": "call", "id": id, "method": method, "params": params}));
+        let answer = rx
+            .recv_timeout(CALL_TIMEOUT)
+            .unwrap_or_else(|_| Err("nvim didn't answer in 10 s".into()));
+        self.pending().remove(&id);
+        answer
+    }
+
+    fn answer(&self, id: u64, answer: Result<Value, String>) {
+        if let Some(tx) = self.pending().remove(&id) {
+            let _ = tx.send(answer);
+        }
+    }
+
+    fn pending(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<u64, mpsc::Sender<Result<Value, String>>>> {
+        self.pending.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// `nvim`, or `nvim-2`… when another nvim is connected under that name (registering a taken
+/// name would replace the other one).
+fn pick_app_id(connectors: &[ConnectorInfo]) -> String {
+    let taken = |name: &str| connectors.iter().any(|c| c.app == name && c.connected);
+    std::iter::once("nvim".to_string())
+        .chain((2..).map(|n| format!("nvim-{n}")))
+        .find(|name| !taken(name))
+        .expect("unbounded range")
+}
+
+fn presence(app: &str, cwd: &str, mcp: McpEndpoint) -> AppPresence {
+    AppPresence {
+        app: app.into(),
+        kind: ConnectorKind::App,
+        title: Some("Neovim".into()),
+        open: true,
+        context: Some(BTreeMap::from([("cwd".to_string(), cwd.to_string())])),
+        mcp: Some(mcp),
+        launch: None,
+        home: None,
+        pid: Some(i64::from(std::process::id())),
+        templates: None,
+        components: None,
+        description: Some(
+            "The user's Neovim, in a directory of theirs (its cwd): show them code in it, and \
+             see what they are looking at."
+                .into(),
+        ),
+    }
+}
+
+/// A tool that runs `method` in nvim with the call's arguments.
+fn tool(nvim: &Arc<Nvim>, method: &'static str, description: &str, schema: Value) -> Tool {
+    let nvim = Arc::clone(nvim);
+    Tool::new(method, description, schema, move |args| {
+        match nvim.call(method, args) {
+            Ok(result) => ToolResult::structured(result.to_string(), result),
+            Err(err) => ToolResult::error(err),
+        }
+    })
+}
+
+fn tools(nvim: &Arc<Nvim>) -> Vec<Tool> {
+    vec![
+        tool(
+            nvim,
+            "show",
+            "Show the user a place in the code: opens the file in their current window at the \
+             line, highlights the lines and puts the note beside them.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "path": {"type": "string", "description": "Absolute, or relative to nvim's cwd."},
+                    "line": {"type": "integer", "minimum": 1},
+                    "end_line": {"type": "integer", "minimum": 1, "description": "The last line to highlight. Default: line."},
+                    "note": {"type": "string", "description": "One short line shown beside the code."}
+                },
+                "required": ["path", "line"]
+            }),
+        ),
+        tool(
+            nvim,
+            "locations",
+            "Give the user a list of places to step through (nvim's quickfix list): related \
+             code, callers, every use of something.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "path": {"type": "string"},
+                                "line": {"type": "integer", "minimum": 1},
+                                "text": {"type": "string", "description": "Why this place, one short line."}
+                            },
+                            "required": ["path", "line"]
+                        }
+                    }
+                },
+                "required": ["items"]
+            }),
+        ),
+        tool(
+            nvim,
+            "view",
+            "What the user is looking at in nvim: the file, the cursor, the lines in sight and \
+             what they have selected.",
+            json!({"type": "object", "properties": {}}),
+        ),
+    ]
+}
+
+fn main() {
+    let cwd = std::env::args()
+        .skip_while(|a| a != "--cwd")
+        .nth(1)
+        .or_else(|| {
+            std::env::current_dir()
+                .ok()
+                .map(|d| d.display().to_string())
+        })
+        .unwrap_or_default();
+    let nvim = Arc::new(Nvim::new());
+
+    let mut options = Options::new("nvim");
+    options.reconnect = true;
+    let client = match Client::connect(options) {
+        Ok(client) => client,
+        Err(neo_sdk::Error::DaemonDown) => {
+            nvim.notify("warn", "neo: the daemon isn't running");
+            std::process::exit(1);
+        }
+        Err(err) => {
+            nvim.notify("error", &format!("neo: {err}"));
+            std::process::exit(1);
+        }
+    };
+    let app = pick_app_id(&client.list_connectors().unwrap_or_default());
+    let server = match ToolServer::start(&app, None, tools(&nvim)) {
+        Ok(server) => server.with_skills(vec![Skill::new(
+            "editor",
+            "Working beside the user in their Neovim: showing them code, their unsaved edits",
+            include_str!("../skills/editor.md"),
+        )]),
+        Err(err) => {
+            nvim.notify("error", &format!("neo: serving tools: {err}"));
+            std::process::exit(1);
+        }
+    };
+    if let Err(err) = client.set_presence(presence(&app, &cwd, server.endpoint())) {
+        nvim.notify("error", &format!("neo: registering: {err}"));
+        std::process::exit(1);
+    }
+    nvim.write(&json!({"type": "ready", "app": app}));
+
+    // Files changed by others (the agent's edits), for nvim to reload.
+    let events = client.events();
+    let changes = Arc::clone(&nvim);
+    let me = app.clone();
+    std::thread::spawn(move || {
+        while let Ok(event) = events.recv_blocking() {
+            if let neo_sdk::Event::FileChanged(c) = event
+                && c.app.as_deref() != Some(me.as_str())
+            {
+                changes.write(&json!({"type": "changed", "path": c.path}));
+            }
+        }
+    });
+
+    for line in io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let Ok(msg) = serde_json::from_str::<Value>(&line) else {
+            continue;
+        };
+        match msg["type"].as_str() {
+            Some("send") => {
+                let text = msg["text"].as_str().unwrap_or_default();
+                if let Err(err) = client.draft(&app, text) {
+                    nvim.notify("error", &format!("neo: {err}"));
+                }
+            }
+            Some("context") => {
+                let mut context = BTreeMap::from([("cwd".to_string(), cwd.clone())]);
+                for key in ["file", "line"] {
+                    match &msg[key] {
+                        Value::String(s) => context.insert(key.into(), s.clone()),
+                        Value::Number(n) => context.insert(key.into(), n.to_string()),
+                        _ => None,
+                    };
+                }
+                let _ = client.set_context(&app, context);
+            }
+            Some("saved") => {
+                if let Some(path) = msg["path"].as_str() {
+                    let _ = client.file_changed(path);
+                }
+            }
+            Some("reply") => {
+                let Some(id) = msg["id"].as_u64() else {
+                    continue;
+                };
+                let answer = match msg["error"].as_str() {
+                    Some(err) => Err(err.to_string()),
+                    None => Ok(msg["result"].clone()),
+                };
+                nvim.answer(id, answer);
+            }
+            _ => {}
+        }
+    }
+    // nvim quit: the app closes with it.
+    let mut closed = presence(&app, &cwd, server.endpoint());
+    closed.open = false;
+    let _ = client.set_presence(closed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_nvim_takes_the_next_free_name() {
+        let connected = |app: &str| -> ConnectorInfo {
+            serde_json::from_value(json!({
+                "app": app, "kind": "app", "connected": true, "v": 1, "tools": []
+            }))
+            .unwrap()
+        };
+        assert_eq!(pick_app_id(&[]), "nvim");
+        assert_eq!(pick_app_id(&[connected("nvim")]), "nvim-2");
+        assert_eq!(
+            pick_app_id(&[connected("nvim"), connected("nvim-2")]),
+            "nvim-3"
+        );
+    }
+}

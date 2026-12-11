@@ -11,6 +11,7 @@ members = [
   "renderers/ratatui",
   "apps/term",
   "apps/gui",
+  "apps/nvim",
 ]
 # Vendored crates are patched below, not part of the workspace (no fmt/clippy on them).
 exclude = ["vendor"]
