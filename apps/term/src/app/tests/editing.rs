@@ -265,6 +265,8 @@ fn offered(harness: &str, commands: &[(&str, &str, Option<&str>)]) -> Event {
                     name: (*name).into(),
                     description: Some((*description).into()),
                     hint: hint.map(Into::into),
+                    harness: None,
+                    required: None,
                 })
                 .collect(),
         }),

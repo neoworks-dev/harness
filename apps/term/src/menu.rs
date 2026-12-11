@@ -342,6 +342,8 @@ mod tests {
 
     fn info(id: &str, title: Option<&str>, cwd: &str, last: i64) -> SessionInfo {
         SessionInfo {
+            agent: None,
+            scheduled: None,
             harness: None,
             approvals: None,
             usage: None,
@@ -388,6 +390,8 @@ mod tests {
             name: name.into(),
             description: Some(description.into()),
             hint: hint.map(Into::into),
+            harness: None,
+            required: None,
         }
     }
 

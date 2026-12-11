@@ -103,6 +103,8 @@ fn busy() -> App {
 
 fn session_info(id: &str, cwd: &str, parent: Option<&str>) -> SessionInfo {
     SessionInfo {
+        agent: None,
+        scheduled: None,
         harness: None,
         approvals: None,
         usage: None,

@@ -175,6 +175,8 @@ fn queued_inputs_are_counted_while_a_turn_runs() {
     app.handle_key(key(KeyCode::Enter));
     assert!(app.status_lines(100)[1].to_string().contains("1 queued"));
     let fx = app.handle_msg(Msg::Sessions(Ok(vec![SessionInfo {
+        agent: None,
+        scheduled: None,
         harness: None,
         approvals: None,
         usage: None,
@@ -442,6 +444,8 @@ fn the_switcher_lists_filters_and_switches() {
     let text = screen_text(&mut app, 80, 20);
     assert!(text.contains("loading…"), "{text}");
     let info = |id: &str, title: &str, cwd: &str, last: i64| SessionInfo {
+        agent: None,
+        scheduled: None,
         harness: None,
         approvals: None,
         usage: None,
@@ -495,6 +499,8 @@ fn the_switcher_can_start_a_new_session_and_follow_it() {
         }]
     );
     let fx = app.handle_msg(Msg::Created(Ok(Box::new(SessionInfo {
+        agent: None,
+        scheduled: None,
         harness: None,
         approvals: None,
         usage: None,

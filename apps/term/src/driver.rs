@@ -618,6 +618,8 @@ mod tests {
 
     fn info(id: &str, cwd: &str, last: i64) -> SessionInfo {
         SessionInfo {
+            agent: None,
+            scheduled: None,
             harness: None,
             approvals: None,
             usage: None,

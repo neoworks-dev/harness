@@ -1240,6 +1240,8 @@ fn a_session_switch_closes_the_view_and_drops_the_cache() {
     app_settle(&mut app);
     // Another session in another directory.
     let info = neo_protocol::SessionInfo {
+        agent: None,
+        scheduled: None,
         harness: None,
         approvals: None,
         usage: None,

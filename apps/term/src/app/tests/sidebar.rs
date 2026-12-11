@@ -4,6 +4,8 @@ use super::*;
 
 pub(super) fn info(id: &str, title: &str, last: i64) -> SessionInfo {
     SessionInfo {
+        agent: None,
+        scheduled: None,
         harness: None,
         approvals: None,
         usage: None,
