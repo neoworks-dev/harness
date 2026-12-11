@@ -57,6 +57,7 @@ export type Envelope =
   | AppAsk
   | AppAskResult
   | AppAskCancel
+  | AppMessage
   | SessionChangedMessage
   | SessionRemovedMessage
   | TerminalOpenMessage
@@ -1387,6 +1388,22 @@ export interface AppAskWithdrawal {
   ask: string;
 }
 
+/** App → daemon: the app tells the session's agent something, and wakes it when it is idle (Kit, when a support chat it watches gets a reply). It is a message to `main` from the app, through the same inbox as the messages between agents: logged as an agent_message (`from` is the app's name; the chat draws `message: kit → main`), delivered at the agent's next tool call while it works, or as a turn of its own (`app: "agents"`) when it is idle. Acked once queued. Made for events, not conversations, so the 20-per-pair limit of agents doesn't apply; instead an app and session get 6 messages per minute (more are refused with bad_request, none dropped silently), and messages of the app that the agent hasn't read yet fold into one inbox entry with their texts in order, so a burst is one wake. The agent's inbox holds 20 unread entries at most; a message that would be a 21st is refused with bad_request. */
+export interface AppMessage {
+  topic: "app.message";
+  id: string;
+  payload: AppMessageParams;
+}
+
+export interface AppMessageParams {
+  /** The app that writes, one registered on this connection (app.presence). Default: the connection's first registered app. */
+  app?: string;
+  /** The session whose agent is told. Default: the agent's current session (agent.focus). */
+  session?: string;
+  /** What the agent is told. Not empty, at most 20000 characters. */
+  text: string;
+}
+
 /** Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth. */
 export interface SessionChangedMessage {
   topic: "session.changed";
@@ -1929,7 +1946,7 @@ export interface SubagentEnded {
   error?: string;
 }
 
-/** One agent told another something with send_message, or a background subagent's final reply (`reply`). `from` and `to` are `main` (the session's own agent) or a subagent's id (the one in subagent_started). Not a context event: the daemon delivers it to the recipient itself (appended to its next tool result, or as the turn an idle agent starts). */
+/** One agent told another something with send_message, or a background subagent's final reply (`reply`). `from` and `to` are `main` (the session's own agent) or a subagent's id (the one in subagent_started); `from` is the name of an app for what an app told the agent with app.message (no `fromAgent` then). Not a context event: the daemon delivers it to the recipient itself (appended to its next tool result, or as the turn an idle agent starts). */
 export interface AgentMessage {
   type: "agent_message";
   from: string;

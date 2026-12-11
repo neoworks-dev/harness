@@ -174,6 +174,7 @@ Requests resolve when the daemon has acted.
 | `setPresence(presence)`                      | Replaces the registration, now and on reconnects.                                          |
 | `setContext(context)`                        | Updates what the app shows, without re-sending the presence.                               |
 | `ask(question, { signal? })`                 | Asks the user in every client; the picked option's id, or `undefined` if nobody picked.    |
+| `message(text, { session?, app? })`          | Tells the session's agent something and wakes it if idle (6 a minute; unread ones fold).   |
 | `listConnectors()`                           | The connected apps and their tools.                                                        |
 | `putAsset({ path? \| data?, name?, mime? })` | Stores a file or base64 bytes; resolves with an `Asset` whose `handle` others can use.     |
 | `getAsset(handle)`                           | Looks an asset up (`not_found` if unknown).                                                |

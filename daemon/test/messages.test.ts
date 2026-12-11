@@ -3,9 +3,16 @@
 import { describe, expect, test } from "bun:test";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { SessionEvent } from "@neoworks-dev/neo-protocol/types";
-import { INBOX_LIMIT, Messenger, PAIR_LIMIT, TEXT_LIMIT } from "../src/messages.ts";
+import {
+  APP_RATE,
+  APP_WINDOW_MS,
+  INBOX_LIMIT,
+  Messenger,
+  PAIR_LIMIT,
+  TEXT_LIMIT,
+} from "../src/messages.ts";
 
-function setup(): { messenger: Messenger; log: SessionEvent[]; woken: string[] } {
+function setup(now?: () => number): { messenger: Messenger; log: SessionEvent[]; woken: string[] } {
   const log: SessionEvent[] = [];
   const woken: string[] = [];
   const messenger = new Messenger({
@@ -15,6 +22,7 @@ function setup(): { messenger: Messenger; log: SessionEvent[]; woken: string[] }
     wake: (session) => {
       woken.push(session);
     },
+    ...(now && { now }),
   });
   return { messenger, log, woken };
 }
@@ -268,4 +276,114 @@ test("what happened in the background is told to main like a message, and wakes 
   expect(messenger.take(S, undefined)).toEqual([
     '<message from="background">\nmake ended\n</message>',
   ]);
+});
+
+describe("an app writing to main", () => {
+  test("is logged from the app's name and queued like any message, waking main", () => {
+    const { messenger, log, woken } = setup();
+    expect(messenger.fromApp(S, "kit", "  The chat has a reply.  ")).toBeUndefined();
+    // `from` is the app: no fromAgent, so the chat's row reads "message: kit → main".
+    expect(log).toEqual([
+      { type: "agent_message", from: "kit", to: "main", text: "The chat has a reply." },
+    ]);
+    expect(woken).toEqual([S]);
+    expect(messenger.take(S, undefined)).toEqual([
+      '<message from="kit">\nThe chat has a reply.\n</message>',
+    ]);
+  });
+
+  test("what main hasn't read yet folds into one entry, in order; each message is still logged", () => {
+    const { messenger, log } = setup();
+    messenger.fromApp(S, "kit", "first");
+    messenger.fromApp(S, "kit", "second");
+    messenger.fromApp(S, "other", "elsewhere");
+    messenger.fromApp(S, "kit", "third");
+    expect(log.filter((e) => e.type === "agent_message").map((e) => e.text)).toEqual([
+      "first",
+      "second",
+      "elsewhere",
+      "third",
+    ]);
+    // The other app's message is its own entry; kit's three are one, where kit's first was.
+    expect(messenger.take(S, undefined)).toEqual([
+      '<message from="kit">\nfirst\n\nsecond\n\nthird\n</message>',
+      '<message from="other">\nelsewhere\n</message>',
+    ]);
+    // Read: what comes next starts a new entry.
+    messenger.fromApp(S, "kit", "fourth");
+    expect(messenger.take(S, undefined)).toEqual(['<message from="kit">\nfourth\n</message>']);
+  });
+
+  test("an agent's message doesn't fold into an app's, and the pair limit doesn't apply to apps", () => {
+    const { messenger } = twoSubagents();
+    messenger.fromApp(S, "kit", "a");
+    messenger.send(S, "claude", { to: "main", text: "b" });
+    messenger.fromApp(S, "kit", "c");
+    expect(messenger.take(S, undefined)).toEqual([
+      '<message from="kit">\na\n\nc\n</message>',
+      '<message from="d_1" agent="claude">\nb\n</message>',
+    ]);
+    // Far more than PAIR_LIMIT over time: no round of the user is needed to go on.
+    let now = 0;
+    const world = setup(() => now);
+    for (let i = 0; i < PAIR_LIMIT * 3; i++) {
+      now += APP_WINDOW_MS / APP_RATE + 1;
+      expect(world.messenger.fromApp(S, "kit", `reply ${i}`)).toBeUndefined();
+      world.messenger.take(S, undefined);
+    }
+  });
+
+  test("gets APP_RATE messages per minute and session; the refusal says why and when", () => {
+    let now = 1_000_000;
+    const { messenger, log } = setup(() => now);
+    for (let i = 0; i < APP_RATE; i++) {
+      expect(messenger.fromApp(S, "kit", `n ${i}`)).toBeUndefined();
+      now += 1000;
+    }
+    const refused = messenger.fromApp(S, "kit", "too many");
+    expect(refused).toContain(`${APP_RATE} messages`);
+    expect(refused).toContain("Try again in 54s");
+    // Refused is neither logged nor queued, and doesn't count.
+    expect(log).toHaveLength(APP_RATE);
+    expect(messenger.fromApp(S, "kit", "still too many")).toContain("Try again in 54s");
+    // Another app and another session have rates of their own.
+    expect(messenger.fromApp(S, "other", "fine")).toBeUndefined();
+    expect(messenger.fromApp("s_2", "kit", "fine")).toBeUndefined();
+    // The window moves: the first message leaves it after a minute.
+    now += APP_WINDOW_MS - APP_RATE * 1000;
+    expect(messenger.fromApp(S, "kit", "again")).toBeUndefined();
+    expect(messenger.fromApp(S, "kit", "and again")).toContain("Try again in 1s");
+  });
+
+  test("is refused when empty, too long, named main, or main's inbox is full of others' messages", () => {
+    const { messenger, log } = twoSubagents();
+    expect(messenger.fromApp(S, "kit", "   ")).toContain("empty");
+    expect(messenger.fromApp(S, "kit", "x".repeat(TEXT_LIMIT + 1))).toContain("too long");
+    expect(messenger.fromApp(S, "main", "hi")).toContain("session's own agent");
+    for (let i = 0; i < INBOX_LIMIT; i++) {
+      messenger.send(S, i % 2 ? "claude" : "neo", { to: "main", text: `n ${i}` });
+    }
+    expect(messenger.fromApp(S, "kit", "no room")).toContain(`${INBOX_LIMIT} unread`);
+    expect(log).toHaveLength(INBOX_LIMIT);
+  });
+
+  test("an unread entry of the app takes more even when main's inbox is full", () => {
+    const { messenger } = twoSubagents();
+    messenger.fromApp(S, "kit", "first");
+    for (let i = 0; i < INBOX_LIMIT - 1; i++) {
+      messenger.send(S, i % 2 ? "claude" : "neo", { to: "main", text: `n ${i}` });
+    }
+    expect(messenger.fromApp(S, "kit", "second")).toBeUndefined();
+    expect(messenger.take(S, undefined)[0]).toBe(
+      '<message from="kit">\nfirst\n\nsecond\n</message>',
+    );
+  });
+
+  test("a folded entry that would outgrow a message starts a new one", () => {
+    const { messenger } = setup();
+    const big = "x".repeat(TEXT_LIMIT - 10);
+    messenger.fromApp(S, "kit", big);
+    messenger.fromApp(S, "kit", "y".repeat(20));
+    expect(messenger.take(S, undefined)).toHaveLength(2);
+  });
 });

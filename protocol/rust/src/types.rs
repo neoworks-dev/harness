@@ -77,6 +77,7 @@ pub enum Envelope {
     AppAsk(AppAsk),
     AppAskResult(AppAskResult),
     AppAskCancel(AppAskCancel),
+    AppMessage(AppMessage),
     SessionChangedMessage(SessionChangedMessage),
     SessionRemovedMessage(SessionRemovedMessage),
     TerminalOpenMessage(TerminalOpenMessage),
@@ -340,6 +341,10 @@ impl Serialize for Envelope {
             ),
             Envelope::AppAskCancel(v) => (
                 "app.ask_cancel",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::AppMessage(v) => (
+                "app.message",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::SessionChangedMessage(v) => (
@@ -663,6 +668,9 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "app.ask_cancel" => serde_json::from_value(value)
                 .map(Envelope::AppAskCancel)
+                .map_err(D::Error::custom),
+            "app.message" => serde_json::from_value(value)
+                .map(Envelope::AppMessage)
                 .map_err(D::Error::custom),
             "session.changed" => serde_json::from_value(value)
                 .map(Envelope::SessionChangedMessage)
@@ -1107,6 +1115,12 @@ impl From<AppAskResult> for Envelope {
 impl From<AppAskCancel> for Envelope {
     fn from(v: AppAskCancel) -> Self {
         Envelope::AppAskCancel(v)
+    }
+}
+
+impl From<AppMessage> for Envelope {
+    fn from(v: AppMessage) -> Self {
+        Envelope::AppMessage(v)
     }
 }
 
@@ -3392,6 +3406,29 @@ pub struct AppAskWithdrawal {
     pub ask: String,
 }
 
+/// App → daemon: the app tells the session's agent something, and wakes it when it is idle (Kit, when a support chat it watches gets a reply). It is a message to `main` from the app, through the same inbox as the messages between agents: logged as an agent_message (`from` is the app's name; the chat draws `message: kit → main`), delivered at the agent's next tool call while it works, or as a turn of its own (`app: "agents"`) when it is idle. Acked once queued. Made for events, not conversations, so the 20-per-pair limit of agents doesn't apply; instead an app and session get 6 messages per minute (more are refused with bad_request, none dropped silently), and messages of the app that the agent hasn't read yet fold into one inbox entry with their texts in order, so a burst is one wake. The agent's inbox holds 20 unread entries at most; a message that would be a 21st is refused with bad_request.
+/// Tagged `topic: "app.message"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: AppMessageParams,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppMessageParams {
+    /// The app that writes, one registered on this connection (app.presence). Default: the connection's first registered app.
+    #[serde(rename = "app", default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// The session whose agent is told. Default: the agent's current session (agent.focus).
+    #[serde(rename = "session", default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// What the agent is told. Not empty, at most 20000 characters.
+    #[serde(rename = "text")]
+    pub text: String,
+}
+
 /// Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth.
 /// Tagged `topic: "session.changed"` inside [`Envelope`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -4742,7 +4779,7 @@ pub struct SubagentEnded {
     pub error: Option<String>,
 }
 
-/// One agent told another something with send_message, or a background subagent's final reply (`reply`). `from` and `to` are `main` (the session's own agent) or a subagent's id (the one in subagent_started). Not a context event: the daemon delivers it to the recipient itself (appended to its next tool result, or as the turn an idle agent starts).
+/// One agent told another something with send_message, or a background subagent's final reply (`reply`). `from` and `to` are `main` (the session's own agent) or a subagent's id (the one in subagent_started); `from` is the name of an app for what an app told the agent with app.message (no `fromAgent` then). Not a context event: the daemon delivers it to the recipient itself (appended to its next tool result, or as the turn an idle agent starts).
 /// Tagged `type: "agent_message"` inside [`SessionEvent`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentMessage {

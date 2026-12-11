@@ -20,6 +20,7 @@ export const REPLY_TOPICS = {
   "app.context": "bus.ack",
   "app.ask": "app.ask_result",
   "app.ask_cancel": "bus.ack",
+  "app.message": "bus.ack",
   "agent.move": "bus.ack",
   "connectors.list": "connectors.list_result",
   "harnesses.list": "harnesses.list_result",

@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentsList, AgentsListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, AppAsk, AppAskResult, AppAskCancel, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentsList, AgentsListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, AppAsk, AppAskResult, AppAskCancel, AppMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -383,6 +383,12 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "app.ask_cancel":
 		var v AppAskCancel
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "app.message":
+		var v AppMessage
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -2967,6 +2973,32 @@ type AppAskWithdrawal struct {
 	Ask string `json:"ask"`
 }
 
+// AppMessage: App → daemon: the app tells the session's agent something, and wakes it when it is idle (Kit, when a support chat it watches gets a reply). It is a message to `main` from the app, through the same inbox as the messages between agents: logged as an agent_message (`from` is the app's name; the chat draws `message: kit → main`), delivered at the agent's next tool call while it works, or as a turn of its own (`app: "agents"`) when it is idle. Acked once queued. Made for events, not conversations, so the 20-per-pair limit of agents doesn't apply; instead an app and session get 6 messages per minute (more are refused with bad_request, none dropped silently), and messages of the app that the agent hasn't read yet fold into one inbox entry with their texts in order, so a burst is one wake. The agent's inbox holds 20 unread entries at most; a message that would be a 21st is refused with bad_request.
+type AppMessage struct {
+	ID      string           `json:"id"`
+	Payload AppMessageParams `json:"payload"`
+}
+
+func (AppMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v AppMessage) MarshalJSON() ([]byte, error) {
+	type plain AppMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"app.message", plain(v)})
+}
+
+type AppMessageParams struct {
+	// The app that writes, one registered on this connection (app.presence). Default: the connection's first registered app.
+	App *string `json:"app,omitempty"`
+	// The session whose agent is told. Default: the agent's current session (agent.focus).
+	Session *string `json:"session,omitempty"`
+	// What the agent is told. Not empty, at most 20000 characters.
+	Text string `json:"text"`
+}
+
 // SessionChangedMessage: Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth.
 type SessionChangedMessage struct {
 	Payload SessionInfo `json:"payload"`
@@ -4091,7 +4123,7 @@ func (v SubagentEnded) MarshalJSON() ([]byte, error) {
 	}{"subagent_ended", plain(v)})
 }
 
-// AgentMessage: One agent told another something with send_message, or a background subagent's final reply (`reply`). `from` and `to` are `main` (the session's own agent) or a subagent's id (the one in subagent_started). Not a context event: the daemon delivers it to the recipient itself (appended to its next tool result, or as the turn an idle agent starts).
+// AgentMessage: One agent told another something with send_message, or a background subagent's final reply (`reply`). `from` and `to` are `main` (the session's own agent) or a subagent's id (the one in subagent_started); `from` is the name of an app for what an app told the agent with app.message (no `fromAgent` then). Not a context event: the daemon delivers it to the recipient itself (appended to its next tool result, or as the turn an idle agent starts).
 type AgentMessage struct {
 	From string `json:"from"`
 	To   string `json:"to"`

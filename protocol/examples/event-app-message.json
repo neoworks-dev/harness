@@ -1,0 +1,14 @@
+{
+  "topic": "session.events",
+  "payload": {
+    "session": "s_7k2m9q4x1c",
+    "seq": 17,
+    "ts": 1760565601400,
+    "event": {
+      "type": "agent_message",
+      "from": "kit",
+      "to": "main",
+      "text": "The customer in the support chat replied: “It still doesn't load.”"
+    }
+  }
+}

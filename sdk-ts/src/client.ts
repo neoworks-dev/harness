@@ -5,6 +5,7 @@ import type {
   AgentFocus,
   AgentMove,
   AppAskParams,
+  AppMessageParams,
   AppPresence,
   Asset,
   AssetPut,
@@ -215,6 +216,23 @@ export class Client {
       withdraw: (ask) => ({ topic: "app.ask_cancel", payload: { ask } }),
     });
     return option;
+  }
+
+  /**
+   * Tells the session's agent something, as a message from this app (`kit` → `main` in the chat),
+   * and wakes it when it is idle: Kit, when a support chat it watches gets a reply. The agent
+   * reads it at its next tool call while it works, or in a turn of its own. Resolves once the
+   * daemon has queued it; messages of this app the agent hasn't read yet fold into one. It is for
+   * events, not a conversation: an app and session get 6 messages a minute, and more are refused
+   * with `NeoError` `bad_request` (as are an empty or too long text and an agent with 20 unread
+   * messages); `not_found` for an unknown session. Without `options.session` it goes to the
+   * agent's current session; without `options.app`, as the app registered by the presence.
+   */
+  async message(text: string, options: { session?: string; app?: string } = {}): Promise<void> {
+    const params: AppMessageParams = { text };
+    if (options.session !== undefined) params.session = options.session;
+    if (options.app !== undefined) params.app = options.app;
+    await this.connection.request("app.message", params);
   }
 
   /** Fetches the sessions from the daemon. Also what `sessions` is filled from. */

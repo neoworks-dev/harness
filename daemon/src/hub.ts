@@ -21,6 +21,7 @@ import { validateEnvelope } from "@neoworks-dev/neo-protocol/validate";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { AppAsks } from "./app-ask.ts";
+import type { AppMessages } from "./app-message.ts";
 import type { AssetStore } from "./assets.ts";
 import type { GithubRun } from "./github.ts";
 import type { Logger } from "./log.ts";
@@ -93,6 +94,8 @@ export interface HubParts {
   live?: LiveRelay<Client>;
   /** The questions apps ask the user (app.ask). */
   appAsks?: AppAsks<Client>;
+  /** What apps tell the session's agent (app.message). */
+  appMessages?: AppMessages;
   /** Every session's conversation, searchable (session.search). */
   search?: SearchIndex;
   /** What the agents cost over the last `days` days (spend.get). */
@@ -432,6 +435,19 @@ export class Hub {
     return client.name ?? "ui";
   }
 
+  /**
+   * The app a request speaks for: the one it names, or the connection's first. A client speaks
+   * for the apps it registered, no others; one that registered none is by its client name.
+   */
+  private speakingApp(client: Client, named: string | undefined): string {
+    const mine = this.parts.connectors?.appsOf(client) ?? [];
+    const app = named ?? this.actingApp(client);
+    if (mine.length > 0 && !mine.includes(app)) {
+      throw new BadRequestError(`${app} isn't registered on this connection`);
+    }
+    return app;
+  }
+
   private send(client: Client, envelope: Envelope): void {
     try {
       client.transport.send(JSON.stringify(envelope));
@@ -717,14 +733,9 @@ export class Hub {
         return;
       }
       case "app.ask": {
-        const { appAsks, connectors } = this.parts;
+        const { appAsks } = this.parts;
         if (!appAsks) throw new BadRequestError("this daemon doesn't take questions from apps");
-        const mine = connectors?.appsOf(client) ?? [];
-        const app = msg.payload.app ?? this.actingApp(client);
-        // A client speaks for the apps it registered, no others; one with none is by its name.
-        if (mine.length > 0 && !mine.includes(app)) {
-          throw new BadRequestError(`${app} isn't registered on this connection`);
-        }
+        const app = this.speakingApp(client, msg.payload.app);
         const { id } = msg;
         appAsks.ask(client, id, app, msg.payload).then(
           (option) => {
@@ -742,6 +753,13 @@ export class Hub {
         this.parts.appAsks?.withdraw(client, msg.payload.ask);
         if (msg.id !== undefined) this.send(client, { topic: "bus.ack", id: msg.id });
         return;
+      case "app.message": {
+        const { appMessages } = this.parts;
+        if (!appMessages) throw new BadRequestError("this daemon doesn't take messages from apps");
+        appMessages.send(this.speakingApp(client, msg.payload.app), msg.payload);
+        this.send(client, { topic: "bus.ack", id: msg.id });
+        return;
+      }
       case "agent.move":
         if (!this.parts.focus) {
           this.fail(client, msg.id, "bad_request", "this daemon doesn't track the agent's focus");

@@ -176,6 +176,9 @@
           "$ref": "#/$defs/AppAskCancel"
         },
         {
+          "$ref": "#/$defs/AppMessage"
+        },
+        {
           "$ref": "#/$defs/SessionChangedMessage"
         },
         {
@@ -3384,6 +3387,42 @@
         }
       },
       "required": ["ask"],
+      "additionalProperties": false
+    },
+    "AppMessage": {
+      "description": "App → daemon: the app tells the session's agent something, and wakes it when it is idle (Kit, when a support chat it watches gets a reply). It is a message to `main` from the app, through the same inbox as the messages between agents: logged as an agent_message (`from` is the app's name; the chat draws `message: kit → main`), delivered at the agent's next tool call while it works, or as a turn of its own (`app: \"agents\"`) when it is idle. Acked once queued. Made for events, not conversations, so the 20-per-pair limit of agents doesn't apply; instead an app and session get 6 messages per minute (more are refused with bad_request, none dropped silently), and messages of the app that the agent hasn't read yet fold into one inbox entry with their texts in order, so a burst is one wake. The agent's inbox holds 20 unread entries at most; a message that would be a 21st is refused with bad_request.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "app.message"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AppMessageParams"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "AppMessageParams": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "description": "The app that writes, one registered on this connection (app.presence). Default: the connection's first registered app."
+        },
+        "session": {
+          "type": "string",
+          "description": "The session whose agent is told. Default: the agent's current session (agent.focus)."
+        },
+        "text": {
+          "type": "string",
+          "description": "What the agent is told. Not empty, at most 20000 characters."
+        }
+      },
+      "required": ["text"],
       "additionalProperties": false
     },
     "SessionChangedMessage": {

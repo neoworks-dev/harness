@@ -17,6 +17,14 @@
 // Limits keep agents from talking forever: PAIR_LIMIT messages per direction between two agents
 // until the user writes again (newRound), INBOX_LIMIT unread messages per agent, TEXT_LIMIT
 // characters per message.
+//
+// An app can write to `main` too (app.message: Kit, when a chat it watches gets a reply), by the
+// same inbox, wake and drain, so the chat draws it like any message (`message: kit → main`: the
+// app's name is `from`, there is no `fromAgent`). Apps report events, not hold conversations, so
+// the pair rule (which only the user writing resets) would stop a chat bot after 20 replies.
+// Instead an app gets APP_RATE messages per APP_WINDOW_MS per session, refused beyond with the
+// reason, and what it wrote that `main` hasn't read yet is one inbox entry: a burst is one wake
+// and one read, not a queue of twenty.
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { SendMessageArgs, WaitArgs } from "@neoworks-dev/neo-protocol/core-tools";
 import type { SessionEvent } from "@neoworks-dev/neo-protocol/types";
@@ -28,6 +36,9 @@ export const MESSAGES_APP = "agents";
 export const PAIR_LIMIT = 20;
 export const INBOX_LIMIT = 20;
 export const TEXT_LIMIT = 20_000;
+/** What an app may write to a session's agent: this many messages per window. */
+export const APP_RATE = 6;
+export const APP_WINDOW_MS = 60_000;
 const DEFAULT_WAIT_SECONDS = 60;
 const MAX_WAIT_SECONDS = 3600;
 /** Ended subagents remembered per session, to say "has ended" instead of "no such agent". */
@@ -65,13 +76,25 @@ export interface MessengerParts {
   append: (session: string, event: SessionEvent) => void;
   /** A message came for the agent of this session: start its turn if it is idle. */
   wake: (session: string) => void;
+  /** The time, in ms (default: Date.now); for the apps' rate. */
+  now?: () => number;
+}
+
+/** An unread message as the recipient will read it. */
+interface Unread {
+  /** Formatted. */
+  text: string;
+  /** An app's, which what the app writes next folds into: its bodies so far, in order. */
+  app?: { name: string; bodies: string[] };
 }
 
 interface Room {
   /** Running subagents by id. */
   members: Map<string, Member & { background: boolean }>;
-  /** Unread messages by recipient (`main` or an id), already formatted. */
-  inboxes: Map<string, string[]>;
+  /** Unread messages by recipient (`main` or an id). */
+  inboxes: Map<string, Unread[]>;
+  /** When each app wrote to `main` lately (within APP_WINDOW_MS), for its rate. */
+  appSent: Map<string, number[]>;
   ended: Map<string, { agent: string; how: string }>;
   /** Messages sent since the user last wrote, by "from>to". */
   sent: Map<string, number>;
@@ -106,6 +129,7 @@ export class Messenger implements MessageTools {
       room = {
         members: new Map(),
         inboxes: new Map(),
+        appSent: new Map(),
         ended: new Map(),
         sent: new Map(),
         watchers: new Set(),
@@ -152,7 +176,13 @@ export class Messenger implements MessageTools {
 
   /** Takes what waits for a subagent. */
   takeOf(room: string, id: string): string[] {
-    return this.rooms.get(room)?.inboxes.get(id)?.splice(0) ?? [];
+    return (
+      this.rooms
+        .get(room)
+        ?.inboxes.get(id)
+        ?.splice(0)
+        .map((unread) => unread.text) ?? []
+    );
   }
 
   hasPending(room: string, id: string): boolean {
@@ -173,6 +203,45 @@ export class Messenger implements MessageTools {
    */
   tell(room: string, from: string, body: string): void {
     this.post(room, from, MAIN, body, { reply: false, wake: true });
+  }
+
+  /**
+   * An app tells the session's agent something (app.message). undefined: it is logged and queued,
+   * and `main` is woken if it is idle. Otherwise why it isn't, in words for the app: its rate is
+   * used up (the pair limit of agents doesn't apply to apps), or `main` has INBOX_LIMIT unread
+   * entries. A message that finds an unread one of the same app folds into it, whatever the
+   * session's `main` is doing, so it never needs room of its own.
+   */
+  fromApp(room: string, app: string, body: string): string | undefined {
+    const text = body.trim();
+    if (text === "") return "text is empty";
+    if (text.length > TEXT_LIMIT) {
+      return `The message is too long (${text.length} of ${TEXT_LIMIT} characters). Write the bulk to a file and send its path.`;
+    }
+    if (app === MAIN) return `${MAIN} is the session's own agent: an app can't be called that.`;
+    const r = this.room(room);
+    const now = this.parts.now?.() ?? Date.now();
+    // Messages that were refused don't count; the ones that went through leave the window as it moves.
+    const recent = (r.appSent.get(app) ?? []).filter((at) => now - at < APP_WINDOW_MS);
+    const oldest = recent[0];
+    if (oldest !== undefined && recent.length >= APP_RATE) {
+      r.appSent.set(app, recent);
+      const seconds = Math.ceil((oldest + APP_WINDOW_MS - now) / 1000);
+      return `${app} wrote ${recent.length} messages to this session in the last minute, the most it may (${APP_RATE}). Try again in ${seconds}s, and put what happens meanwhile into one message.`;
+    }
+    const inbox = r.inboxes.get(MAIN) ?? [];
+    // Folds into the unread entry of this app, unless that would make it longer than a message may be.
+    const open = inbox.find(
+      (unread) =>
+        unread.app?.name === app && [...unread.app.bodies, text].join(FOLD).length <= TEXT_LIMIT,
+    );
+    if (!open && inbox.length >= INBOX_LIMIT) {
+      return `${MAIN} has ${inbox.length} unread messages. Wait for it to catch up.`;
+    }
+    recent.push(now);
+    r.appSent.set(app, recent);
+    this.post(room, app, MAIN, text, { reply: false, wake: true, app, fold: open });
+    return undefined;
   }
 
   /** The user wrote again: agents may message each other afresh. */
@@ -298,7 +367,15 @@ export class Messenger implements MessageTools {
     from: string,
     to: string,
     body: string,
-    opts: { reply: boolean; wake: boolean; agent?: string },
+    opts: {
+      reply: boolean;
+      wake: boolean;
+      agent?: string;
+      /** `from` is this app. */
+      app?: string;
+      /** The app's unread entry this one folds into, rather than a new entry. */
+      fold?: Unread;
+    },
   ): void {
     const room = this.room(roomId);
     const fromAgent = opts.agent ?? room.members.get(from)?.agent;
@@ -314,7 +391,15 @@ export class Messenger implements MessageTools {
     if (opts.reply) event.reply = true;
     this.parts.append(roomId, event);
     const inbox = room.inboxes.get(to) ?? [];
-    inbox.push(format(from, fromAgent, body, opts.reply));
+    if (opts.fold?.app) {
+      // Each message is in the log; the agent reads them as one.
+      opts.fold.app.bodies.push(body);
+      opts.fold.text = format(from, undefined, opts.fold.app.bodies.join(FOLD), false);
+    } else {
+      const unread: Unread = { text: format(from, fromAgent, body, opts.reply) };
+      if (opts.app !== undefined) unread.app = { name: opts.app, bodies: [body] };
+      inbox.push(unread);
+    }
     room.inboxes.set(to, inbox);
     this.notify(room);
     if (!opts.wake) return;
@@ -370,6 +455,9 @@ export class Messenger implements MessageTools {
     return member ? `${id} (${member.agent})` : id;
   }
 }
+
+/** What lies between the texts of messages that were folded into one. */
+const FOLD = "\n\n";
 
 const NOT_A_PARTY =
   "send_message and wait are for the session's agent and the subagents it started with delegate.";

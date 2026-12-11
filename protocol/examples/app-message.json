@@ -1,0 +1,9 @@
+{
+  "topic": "app.message",
+  "id": "34",
+  "payload": {
+    "app": "kit",
+    "session": "s_7k2m9q4x1c",
+    "text": "The customer in the support chat replied: “It still doesn't load.”"
+  }
+}

@@ -62,6 +62,7 @@ import { SessionSummaries } from "./summaries.ts";
 import { type ConnectUpstream, connectMcp } from "./gateway/upstream.ts";
 import { type Client, Hub, PROTOCOL_VERSION } from "./hub.ts";
 import { AppAsks } from "./app-ask.ts";
+import { AppMessages } from "./app-message.ts";
 import { LiveRelay } from "./live.ts";
 import { PromptScheduler } from "./schedule.ts";
 import { SearchIndex } from "./search.ts";
@@ -502,6 +503,13 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     title: (app) => connectors.presenceOf(app)?.title,
   });
   sessions.onCancel((session) => appAsks.cancel(session));
+  // Apps telling the agent something (Kit, when a chat a bot watches is answered): a message to
+  // `main` through the messenger, which wakes it when idle.
+  const appMessages = new AppMessages({
+    deliver: (session, app, text) => messenger.fromApp(session, app, text),
+    current: () => focus?.current().session,
+    exists: (session) => sessions.info(session) !== undefined,
+  });
   const gateway = new Gateway(connectors, {
     log,
     called: (app, session) => live.called(app, session),
@@ -659,6 +667,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       remoteTerminals: options.remote?.terminals !== false,
       live,
       appAsks,
+      appMessages,
       search,
       spend: (days, utcOffset) => spends.of({ days, utcOffset, now: Date.now(), main: agent.name }),
       schedule: scheduler,

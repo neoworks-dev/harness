@@ -898,6 +898,34 @@ export const examples: Record<string, Envelope> = {
   "app-ask-result": { topic: "app.ask_result", id: "31", payload: { option: "allow" } },
   "app-ask-result-declined": { topic: "app.ask_result", id: "32", payload: {} },
   "app-ask-cancel": { topic: "app.ask_cancel", id: "33", payload: { ask: "31" } },
+  "app-message": {
+    topic: "app.message",
+    id: "34",
+    payload: {
+      app: "kit",
+      session,
+      text: "The customer in the support chat replied: “It still doesn't load.”",
+    },
+  },
+  "app-message-minimal": {
+    topic: "app.message",
+    id: "35",
+    payload: { text: "The support chat has a new reply." },
+  },
+  "event-app-message": {
+    topic: "session.events",
+    payload: {
+      session,
+      seq: 17,
+      ts: 1760565601400,
+      event: {
+        type: "agent_message",
+        from: "kit",
+        to: "main",
+        text: "The customer in the support chat replied: “It still doesn't load.”",
+      },
+    },
+  },
   "event-app-reconnected": {
     topic: "session.events",
     payload: {
