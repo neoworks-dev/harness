@@ -201,6 +201,16 @@ function methods.view()
   return out
 end
 
+--- Sets the agent's findings on a file as diagnostics (see neo.diagnostics).
+function methods.diagnostics(p)
+  return require("neo.diagnostics").set(p, resolve(p.path))
+end
+
+--- Takes the agent's diagnostics off a file, or off all.
+function methods.clear_diagnostics(p)
+  return require("neo.diagnostics").clear(p.path and resolve(p.path))
+end
+
 -- ---- the job ----
 
 --- The agent (or another app) changed `path`: reload its buffer, and review what the agent wrote.
@@ -222,7 +232,8 @@ local function changed(path, session)
   vim.bo[buf].autoread = true
   vim.cmd("checktime " .. buf)
   vim.bo[buf].autoread = autoread
-  if M.config.review then
+  -- An edit you allowed (here or in term) isn't one to review again.
+  if M.config.review and not require("neo.approvals").approved(path) then
     require("neo.review").changed(buf, before, session)
   end
 end
@@ -250,13 +261,22 @@ local function handle(line)
   end
   if msg.type == "ready" then
     M.app = msg.app
+    require("neo.status").set(nil)
     send_context()
+  elseif msg.type == "status" then
+    require("neo.status").set(msg)
+  elseif msg.type == "sessions" then
+    require("neo.sessions").show(msg)
   elseif msg.type == "notify" then
     vim.notify(msg.text, vim.log.levels[(msg.level or "info"):upper()] or vim.log.levels.INFO)
   elseif msg.type == "changed" then
     changed(msg.path, msg.session)
   elseif msg.type == "follow" then
     require("neo.follow").show(msg.path, msg.line)
+  elseif msg.type == "approval" or msg.type == "approval_done" then
+    require("neo.approvals").handle(msg)
+  elseif vim.startswith(msg.type or "", "ask_") then
+    require("neo.ask").handle(msg)
   elseif msg.type == "follow_stopped" then
     require("neo.follow").on = false
   elseif msg.type == "call" then
@@ -304,6 +324,12 @@ function M.stop()
   if job then
     vim.fn.jobstop(job)
   end
+end
+
+--- For a statusline: what the session nvim works with is doing and the agent's changes left to
+--- review here, e.g. `neo: running, 2 to review`. Empty when nvim isn't connected to neo.
+function M.statusline()
+  return require("neo.status").line()
 end
 
 local severities = { "error", "warning", "info", "hint" }

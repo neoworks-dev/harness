@@ -40,6 +40,7 @@ local function span(h)
 end
 
 function R.draw(buf)
+  require("neo.status").redraw()
   if not vim.api.nvim_buf_is_valid(buf) then
     reviews[buf] = nil
     return
@@ -236,6 +237,17 @@ function R.list()
     vim.notify("neo: nothing to review", vim.log.levels.INFO)
   end
   return #items
+end
+
+--- How many changes of the agent's are left to review, in all buffers.
+function R.count()
+  local n = 0
+  for buf in pairs(reviews) do
+    if vim.api.nvim_buf_is_valid(buf) then
+      n = n + #hunks(buf)
+    end
+  end
+  return n
 end
 
 --- Whether `buf` has changes of the agent's to review.

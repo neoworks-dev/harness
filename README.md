@@ -130,9 +130,14 @@ Write code in nvim and talk to the agent in `neo` beside it: in a split of nvim'
 
 - **Ask:** select lines and press `<leader>aa`. `@src/parse.ts:12-30` and the diagnostics on those lines land in the prompt of the session working in that folder, for you to ask about.
 - **Review:** a file the agent edits reloads in nvim with its changes highlighted. `<leader>ak` keeps one, `<leader>ar` reverts it, and the agent hears about the revert at its next turn.
+- **Ask in a float:** `<leader>aq` asks the agent without leaving nvim; its reply streams into a float beside your code.
+- **Answer its edits:** when an edit waits for you, `<leader>aj` goes to it (the proposed change shows in the file), `<leader>ay` lets it go ahead and `<leader>ad` turns it down. The card in `neo` shows nvim answered.
 - **Follow:** `<leader>af` shows each file the agent reads or edits in a window beside your code, as it works.
 - **Show:** the agent moves your window to the place it is talking about, highlights the lines with a note, or fills the quickfix list.
 - **Open:** `<leader>e` on a file in `neo` opens it in nvim.
+- **Statusline:** `require("neo").statusline()` says whether the agent is running, waiting for you or idle, and how many of its changes are left to review.
+- **Sessions:** `<leader>as` picks the session nvim works with, and `neo` shows it too.
+- **Review as diagnostics:** ask the agent to review the code open in nvim and its findings show up as diagnostics in the code.
 
 Set it up once:
 
@@ -152,6 +157,10 @@ return {
   end,
   keys = {
     { "<leader>aa", ":Neo<cr>", mode = { "n", "x" }, desc = "Ask neo about this" },
+    { "<leader>aq", ":NeoAsk<cr>", mode = { "n", "x" }, desc = "Ask neo in a float" },
+    { "<leader>aj", "<cmd>NeoWaiting<cr>", desc = "Go to the edit waiting for you" },
+    { "<leader>ay", "<cmd>NeoAllow<cr>", desc = "Allow the agent's edit" },
+    { "<leader>ad", "<cmd>NeoDeny<cr>", desc = "Turn the agent's edit down" },
     { "<leader>af", "<cmd>NeoFollow<cr>", desc = "Follow the agent" },
     { "<leader>ak", "<cmd>NeoKeep<cr>", desc = "Keep the agent's change" },
     { "<leader>ar", "<cmd>NeoRevert<cr>", desc = "Revert the agent's change" },

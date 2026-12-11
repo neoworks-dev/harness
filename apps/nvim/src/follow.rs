@@ -49,7 +49,7 @@ fn from_input(input: &Value, cwd: &str) -> Option<Place> {
     })
 }
 
-fn absolute(path: &str, cwd: &str) -> String {
+pub fn absolute(path: &str, cwd: &str) -> String {
     if path.starts_with('/') {
         path.to_string()
     } else {
