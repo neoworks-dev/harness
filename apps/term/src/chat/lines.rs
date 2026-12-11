@@ -100,69 +100,89 @@ pub(super) fn is_edit(item: &ViewItem) -> bool {
         && !changed_files(item).is_empty()
 }
 
-/// Each finished turn that changed files: the index of its last item and the files, summed per
-/// path. A turn ends where the next user message starts; the last one once it isn't running.
-pub(super) fn turn_changes(items: &[ViewItem], running: bool) -> Vec<(usize, Vec<Changed>)> {
-    let mut out = Vec::new();
-    let mut turn: Vec<Changed> = Vec::new();
-    for (i, item) in items.iter().enumerate() {
-        if item.kind == ItemKind::User && i > 0 && !turn.is_empty() {
-            out.push((i - 1, std::mem::take(&mut turn)));
-        }
-        if is_edit(item) {
-            for c in changed_files(item) {
-                add_changed(&mut turn, c);
-            }
-        }
+/// The files of a turn's changes as the daemon ends a turn with them (item `f<seq>`, a row per
+/// file with its Revert): the path each row shows, and the file, from its Revert.
+pub(super) fn turn_files(item: &ViewItem) -> Vec<(String, String)> {
+    let Component::StackComponent(stack) = &item.component else {
+        return Vec::new();
+    };
+    if item.kind != ItemKind::Tool {
+        return Vec::new();
     }
-    if !running && !turn.is_empty() {
-        out.push((items.len() - 1, turn));
+    stack
+        .children
+        .iter()
+        .filter_map(|c| {
+            let Component::RowComponent(row) = c else {
+                return None;
+            };
+            let path = row.children.iter().find_map(|c| match c {
+                Component::ButtonComponent(b) if b.action == "neo.revert" => {
+                    b.args.as_ref()?.get("path")?.as_str().map(str::to_string)
+                }
+                _ => None,
+            })?;
+            let shown = row.children.iter().find_map(|c| match c {
+                Component::TextComponent(t) => t.blocks.iter().find_map(|b| match b {
+                    Block::ParagraphBlock(p) => {
+                        Some(p.spans.iter().map(|s| s.text.as_str()).collect())
+                    }
+                    _ => None,
+                }),
+                _ => None,
+            })?;
+            Some((shown, path))
+        })
+        .collect()
+}
+
+/// Where each of `files` (as [`turn_files`] gives them) is in an item's lines: the first line,
+/// after the last one found, that starts with the path it shows.
+pub(super) fn turn_file_lines(
+    files: &[(String, String)],
+    lines: &[Line<'static>],
+) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    for (shown, path) in files {
+        let starts = |line: &Line<'_>| {
+            let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+            text.trim_start_matches(['▎', ' '])
+                .starts_with(shown.as_str())
+        };
+        if let Some(at) = (from..lines.len()).find(|&i| starts(&lines[i])) {
+            out.push((at, path.clone()));
+            from = at + 1;
+        }
     }
     out
 }
 
-/// A turn's changes: `3 files changed  +40 −12`, then each file with its icon and counts, its
-/// path relative to `cwd` when it is in there.
-pub(super) fn changes_lines(
-    changed: &[Changed],
-    width_cells: usize,
-    opts: &ChatOpts,
-    cwd: Option<&str>,
+/// A turn's changed files with their file's icon before the path.
+fn with_file_icons(
+    mut lines: Vec<Line<'static>>,
+    files: &[(String, String)],
+    p: &Palette,
 ) -> Vec<Line<'static>> {
-    let p = &opts.palette;
-    let muted = Style::new().fg(p.muted);
-    let counts = |added: usize, removed: usize| {
-        vec![
-            Span::styled(format!("+{added}"), Style::new().fg(p.success)),
-            Span::raw(" "),
-            Span::styled(format!("−{removed}"), Style::new().fg(p.danger)),
-        ]
-    };
-    let (added, removed) = changed
-        .iter()
-        .fold((0, 0), |(a, r), c| (a + c.added, r + c.removed));
-    let n = changed.len();
-    let mut head = vec![Span::styled(
-        format!("{n} file{} changed  ", if n == 1 { "" } else { "s" }),
-        muted,
-    )];
-    head.extend(counts(added, removed));
-    let mut out = vec![Line::from(head)];
-    for c in changed {
-        let mut spans = vec![Span::raw("  ")];
-        if opts.icons {
-            spans.push(file_icon(&c.path, p));
-            spans.push(Span::raw(" "));
+    for (at, path) in turn_file_lines(files, &lines) {
+        let line = &mut lines[at];
+        let Some(i) = line.spans.iter().position(|s| !s.content.trim().is_empty()) else {
+            continue;
+        };
+        let content = line.spans[i].content.to_string();
+        let rest = content.trim_start();
+        let mut i = i;
+        if rest.len() < content.len() {
+            let style = line.spans[i].style;
+            let lead = content[..content.len() - rest.len()].to_string();
+            line.spans[i] = Span::styled(rest.to_string(), style);
+            line.spans.insert(i, Span::styled(lead, style));
+            i += 1;
         }
-        let tail = counts(c.added, c.removed);
-        let used: usize = spans.iter().chain(&tail).map(|s| width(&s.content)).sum();
-        let room = width_cells.saturating_sub(used + 2).max(1);
-        spans.push(Span::raw(truncate_start(relative_path(&c.path, cwd), room)));
-        spans.push(Span::raw("  "));
-        spans.extend(tail);
-        out.push(Line::from(spans));
+        line.spans.insert(i, Span::raw(" "));
+        line.spans.insert(i, file_icon(&path, p));
     }
-    out
+    lines
 }
 
 /// The picked file's line: reversed and bold across the whole pane, so it can't be missed
@@ -430,15 +450,22 @@ pub(super) fn render(
         // The chat keeps what it drew: the countdown is the panel's, drawn every second.
         now_ms: None,
     };
+    // A turn's changed files get their icons, room made for them.
+    let files = if key.icons {
+        turn_files(item)
+    } else {
+        Vec::new()
+    };
+    let icons = if files.is_empty() { 0 } else { 2 };
+    let iconed = |lines| with_file_icons(lines, &files, &key.palette);
     if key.focused.is_none() && !key.linked {
-        let out = render_item_images(item, width, &opts);
-        return (out.lines, out.images, out.focus_line);
+        let out = render_item_images(item, width.saturating_sub(icons).max(1), &opts);
+        return (iconed(out.lines), out.images, out.focus_line);
     }
     // The prompt being answered, and the item the terminal panel is at, get a bar in the margin.
-    let inner = width.saturating_sub(2).max(1);
+    let inner = width.saturating_sub(2 + icons).max(1);
     let out = render_item_images(item, inner, &opts);
-    let lines = out
-        .lines
+    let lines = iconed(out.lines)
         .into_iter()
         .map(|line| barred(line, Some(key.marker)))
         .collect();

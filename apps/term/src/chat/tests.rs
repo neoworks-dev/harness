@@ -203,8 +203,53 @@ fn edit(r: &str, path: &str, added: usize, removed: usize) -> ViewItem {
     .unwrap()
 }
 
+/// The daemon's card at the end of a turn: a row per file with its Revert.
+fn turn_files_item(r: &str, files: &[(&str, &str)]) -> ViewItem {
+    let rows: Vec<serde_json::Value> = files
+        .iter()
+        .map(|(shown, path)| {
+            json!({"type":"row","children":[
+                {"type":"text","blocks":[{"type":"paragraph","spans":[{"text":shown,"code":true}]}]},
+                {"type":"text","tone":"muted","blocks":[{"type":"paragraph","spans":[{"text":"+1 −0"}]}]},
+                {"type":"button","label":"Revert","action":"neo.revert","args":{"turn":1,"path":path}}
+            ]})
+        })
+        .collect();
+    serde_json::from_value(json!({
+        "ref": r, "kind": "tool", "label": "changed files", "state": "done",
+        "component": {"type":"stack","children": rows}
+    }))
+    .unwrap()
+}
+
 #[test]
-fn edits_stay_in_sight_and_a_finished_turn_sums_up_its_files() {
+fn the_daemons_turn_files_pick_their_files_and_term_adds_no_list_of_its_own() {
+    let mut c = Chat::new();
+    c.apply_snapshot(snapshot(vec![
+        item("u1", "user", "go"),
+        edit("e1", "src/a.rs", 1, 0),
+        item("a1", "agent", "Done."),
+        turn_files_item(
+            "f1",
+            &[("src/a.rs", "/w/src/a.rs"), ("src/b.rs", "/w/src/b.rs")],
+        ),
+    ]));
+    c.layout(80, 40, &opts());
+    let shown = texts(&c);
+    assert!(
+        !shown.iter().any(|l| l.contains("files changed")),
+        "{shown:#?}"
+    );
+    c.pick(-1);
+    assert_eq!(c.picked_file(), Some("/w/src/b.rs"));
+    c.move_pick(-1);
+    assert_eq!(c.picked_file(), Some("/w/src/a.rs"));
+    c.move_pick(-1);
+    assert_eq!(c.picked_reply(), Some("a1"));
+}
+
+#[test]
+fn edits_stay_in_sight() {
     let mut c = Chat::new();
     let items = vec![
         item("u1", "user", "go"),
@@ -228,32 +273,6 @@ fn edits_stay_in_sight_and_a_finished_turn_sums_up_its_files() {
     assert!(shown.contains(&"3 read".to_string()), "{shown:#?}");
     assert!(shown.contains(&"edit src/a.rs  +3 −1".to_string()));
     assert!(shown.contains(&"edit src/b.rs  +2 −0".to_string()));
-    assert!(
-        !shown.iter().any(|l| l.contains("changed")),
-        "not while it runs"
-    );
-
-    c.layout(80, 40, &opts());
-    let shown = texts(&c);
-    let at = shown
-        .iter()
-        .position(|l| l == "2 files changed  +6 −2")
-        .unwrap();
-    assert_eq!(shown[at - 2], "Done.");
-    assert_eq!(shown[at + 1], "  src/a.rs  +4 −2");
-    assert_eq!(shown[at + 2], "  src/b.rs  +2 −0");
-
-    // A turn the next message ended is summed up even while a later one runs.
-    let mut more = items.clone();
-    more.push(item("u2", "user", "again"));
-    c.apply_snapshot(snapshot(more));
-    c.layout(80, 40, &running);
-    let shown = texts(&c);
-    let at = shown
-        .iter()
-        .position(|l| l == "2 files changed  +6 −2")
-        .unwrap();
-    assert_eq!(shown[at + 4], "› again");
 }
 
 /// A long session: prose with code, commands with output, edits with diffs.
@@ -417,13 +436,9 @@ fn paths_in_the_session_directory_lose_its_prefix() {
     ]));
     c.layout(80, 40, &opts());
     let shown = texts(&c);
-    for line in ["edit src/a.rs  +1 −0", "  src/a.rs  +1 −0"] {
+    for line in ["edit src/a.rs  +1 −0", "edit /elsewhere/b.rs  +1 −0"] {
         assert!(shown.contains(&line.to_string()), "{line}: {shown:#?}");
     }
-    assert!(
-        shown.contains(&"  /elsewhere/b.rs  +1 −0".to_string()),
-        "{shown:#?}"
-    );
     // What is opened is still the whole path.
     c.pick(1);
     assert_eq!(c.picked_file(), Some("/elsewhere/b.rs"));
@@ -457,12 +472,8 @@ fn file_lines_are_picked_with_the_keys() {
     ]));
     c.layout(80, 40, &opts());
     assert!(c.has_picks());
-    // The two edits, the reply, then the two lines of the turn's changes.
+    // The two edits, then the reply.
     c.pick(-1);
-    assert_eq!(c.picked_file(), Some("src/b.rs"));
-    c.move_pick(-1);
-    assert_eq!(c.picked_file(), Some("src/a.rs"));
-    c.move_pick(-1);
     assert_eq!(c.picked_file(), None);
     assert_eq!(c.picked_reply(), Some("a1"));
     c.move_pick(-1);

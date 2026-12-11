@@ -44,48 +44,13 @@ impl Chat {
             .collect();
         let mut entries: Vec<Entry> = Vec::with_capacity(shown.len());
         let mut targets: Vec<Target> = Vec::new();
-        let mut summaries = turn_changes(items, opts.running).into_iter().peekable();
         // With hide-edits only the newest edit shows what it changed (Ctrl-O opens them all).
         let last_edit = items.iter().rposition(is_edit);
         let open_edit = |index: usize| !opts.hide_edits || Some(index) == last_edit;
         // A blank row between entries, tool calls too.
         let mut offset = 0;
         let mut k = 0;
-        loop {
-            // A finished turn's changed files go after its last item.
-            let next = shown.get(k).map(|&(index, _)| index);
-            while let Some((end, changed)) =
-                summaries.next_if(|(end, _)| next.is_none_or(|n| *end < n))
-            {
-                if !entries.is_empty() {
-                    offset += 1;
-                }
-                let r = format!("{}#changes", items[end].r#ref);
-                let lines = changes_lines(&changed, usize::from(width), opts, self.cwd.as_deref());
-                for (j, c) in changed.iter().enumerate() {
-                    targets.push(Target {
-                        r#ref: r.clone(),
-                        what: Pick::File(c.path.clone()),
-                        line: offset + 1 + j,
-                        len: 1,
-                    });
-                }
-                let len = lines.len();
-                entries.push(Entry {
-                    r#ref: r,
-                    thinking: false,
-                    running: false,
-                    lines: Rc::new(lines),
-                    slots: Rc::new(Vec::new()),
-                    focus: None,
-                    offset,
-                    lit: true,
-                });
-                offset += len;
-            }
-            if k >= shown.len() {
-                break;
-            }
+        while k < shown.len() {
             let (index, thinking) = shown[k];
             let item = &items[index];
             let r = &item.r#ref;
@@ -199,7 +164,20 @@ impl Chat {
                 offset += 1;
             }
             let len = lines.len();
-            if tool_row && let Some(first) = changed_files(item).into_iter().next() {
+            // A turn's changed files (the daemon's card at its end): each row picks its file.
+            let files = turn_files(item);
+            if !files.is_empty() {
+                targets.extend(
+                    turn_file_lines(&files, &lines)
+                        .into_iter()
+                        .map(|(at, path)| Target {
+                            r#ref: r.clone(),
+                            what: Pick::File(path),
+                            line: offset + at,
+                            len: 1,
+                        }),
+                );
+            } else if tool_row && let Some(first) = changed_files(item).into_iter().next() {
                 targets.push(Target {
                     r#ref: r.clone(),
                     what: Pick::File(first.path),

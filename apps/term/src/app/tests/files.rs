@@ -48,6 +48,7 @@ fn tab_reaches_the_files_in_the_chat_and_enter_opens_one() {
     screen_text(&mut app, 80, 24);
     app.handle_key(key(KeyCode::Tab));
     assert_eq!(app.focus, Some(Focus::Chat));
+    app.handle_key(key(KeyCode::Up));
     assert_eq!(app.chat.picked_file(), Some("src/a.rs"));
     app.handle_key(key(KeyCode::Enter));
     assert!(app.widgets().overlay_open());
@@ -84,13 +85,14 @@ fn ctrl_o_on_an_edit_in_the_chat_opens_its_file() {
     );
     screen_text(&mut app, 80, 24);
     app.handle_key(key(KeyCode::Tab));
+    app.handle_key(key(KeyCode::Up));
     assert_eq!(app.chat.picked_file(), Some("src/a.rs"));
     app.handle_key(ctrl('o'));
     assert!(app.widgets().overlay_open());
     assert!(!app.expanded, "the chat stays as it was");
     // On a reply it expands the chat.
     app.handle_key(key(KeyCode::Esc));
-    app.handle_key(key(KeyCode::Up));
+    app.handle_key(key(KeyCode::Down));
     assert_eq!(app.chat.picked_file(), None);
     app.handle_key(ctrl('o'));
     assert!(app.expanded);

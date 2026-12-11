@@ -6,16 +6,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use neo_protocol::{
-    Component, DiffComponent, DiffLineKind, ItemKind, ItemState, ViewItem, ViewPage, ViewPatch,
-    ViewSnapshot,
+    Block, Component, DiffComponent, DiffLineKind, ItemKind, ItemState, ViewItem, ViewPage,
+    ViewPatch, ViewSnapshot,
 };
 use neo_renderer_ratatui::{
     ButtonRef, DevRef, ImageOptions, ImageSlot, ImageStatus, Options, Palette, UiDocInfo, UiState,
-    buttons, file_icon, image_sources, neoui_docs, neoui_refs, relative_path, render_item_images,
+    buttons, file_icon, image_sources, neoui_docs, neoui_refs, render_item_images,
 };
 
 use crate::util::width;
-use crate::widgets::truncate_start;
 use neo_sdk::ViewState;
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -716,7 +715,7 @@ impl Chat {
         self.top?;
         let bottom = self.top() + self.height;
         let items = &self.state.items;
-        // The first item that starts below the view; a turn's changes aren't an item.
+        // The first item that starts below the view; a folded run is under its first item.
         let below = self.entries.partition_point(|e| e.offset < bottom);
         let end = self.entries[below..]
             .iter()
