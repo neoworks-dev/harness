@@ -912,6 +912,16 @@ export const examples: Record<string, Envelope> = {
     id: "35",
     payload: { text: "The support chat has a new reply." },
   },
+  "app-draft": {
+    topic: "app.draft",
+    id: "36",
+    payload: { app: "nvim", session, text: "@src/lib/parse.ts:12-30" },
+  },
+  "app-draft-minimal": { topic: "app.draft", id: "37", payload: { text: "@README.md:4" } },
+  "session-draft": {
+    topic: "session.draft",
+    payload: { session, app: "nvim", text: "@src/lib/parse.ts:12-30" },
+  },
   "event-app-message": {
     topic: "session.events",
     payload: {

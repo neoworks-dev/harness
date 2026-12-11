@@ -151,6 +151,26 @@ fn the_agent_elsewhere_shows_in_the_status_line() {
 }
 
 #[test]
+fn an_apps_draft_for_this_session_joins_what_is_typed() {
+    let mut app = app();
+    let draft = |session: &str, text: &str| {
+        Event::Draft(neo_protocol::SessionDraft {
+            session: session.into(),
+            app: "nvim".into(),
+            text: text.into(),
+        })
+    };
+    app.handle_event(draft("s1", "@src/a.rs:12-30"));
+    assert_eq!(app.editor.text(), "@src/a.rs:12-30");
+    app.editor.set_text("why are these slow?");
+    app.handle_event(draft("s1", "@src/b.rs:4"));
+    assert_eq!(app.editor.text(), "why are these slow?\n@src/b.rs:4");
+    // Another session's is not for this input.
+    app.handle_event(draft("s2", "@src/c.rs:1"));
+    assert_eq!(app.editor.text(), "why are these slow?\n@src/b.rs:4");
+}
+
+#[test]
 fn connection_loss_is_shown() {
     let mut app = app();
     app.handle_event(Event::Connection(false));

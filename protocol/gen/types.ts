@@ -58,6 +58,8 @@ export type Envelope =
   | AppAskResult
   | AppAskCancel
   | AppMessage
+  | AppDraft
+  | SessionDraftMessage
   | SessionChangedMessage
   | SessionRemovedMessage
   | TerminalOpenMessage
@@ -1401,6 +1403,35 @@ export interface AppMessageParams {
   /** The session whose agent is told. Default: the agent's current session (agent.focus). */
   session?: string;
   /** What the agent is told. Not empty, at most 20000 characters. */
+  text: string;
+}
+
+/** App → daemon: text for the user to send, put into the input of the clients that show the session (an editor's `@path:12-30`, for the user to ask about). Nothing is sent to the agent: the user finishes the message and sends it. The daemon passes it on as session.draft to every other client, and acks. */
+export interface AppDraft {
+  topic: "app.draft";
+  id: string;
+  payload: AppDraftParams;
+}
+
+export interface AppDraftParams {
+  /** The app that writes, one registered on this connection (app.presence). Default: the connection's first registered app. */
+  app?: string;
+  /** The session whose input gets it. Default: the agent's current session (agent.focus). */
+  session?: string;
+  /** Not empty, at most 20000 characters. */
+  text: string;
+}
+
+/** Daemon → every client: an app's text for the session's input (app.draft). A client showing the session adds it to what the user is typing, on a line of its own; the others ignore it. */
+export interface SessionDraftMessage {
+  topic: "session.draft";
+  payload: SessionDraft;
+}
+
+export interface SessionDraft {
+  session: string;
+  /** The app it came from. */
+  app: string;
   text: string;
 }
 

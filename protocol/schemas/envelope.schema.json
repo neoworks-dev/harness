@@ -179,6 +179,12 @@
           "$ref": "#/$defs/AppMessage"
         },
         {
+          "$ref": "#/$defs/AppDraft"
+        },
+        {
+          "$ref": "#/$defs/SessionDraftMessage"
+        },
+        {
           "$ref": "#/$defs/SessionChangedMessage"
         },
         {
@@ -3423,6 +3429,73 @@
         }
       },
       "required": ["text"],
+      "additionalProperties": false
+    },
+    "AppDraft": {
+      "description": "App → daemon: text for the user to send, put into the input of the clients that show the session (an editor's `@path:12-30`, for the user to ask about). Nothing is sent to the agent: the user finishes the message and sends it. The daemon passes it on as session.draft to every other client, and acks.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "app.draft"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AppDraftParams"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "AppDraftParams": {
+      "type": "object",
+      "properties": {
+        "app": {
+          "type": "string",
+          "description": "The app that writes, one registered on this connection (app.presence). Default: the connection's first registered app."
+        },
+        "session": {
+          "type": "string",
+          "description": "The session whose input gets it. Default: the agent's current session (agent.focus)."
+        },
+        "text": {
+          "type": "string",
+          "description": "Not empty, at most 20000 characters."
+        }
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "SessionDraftMessage": {
+      "description": "Daemon → every client: an app's text for the session's input (app.draft). A client showing the session adds it to what the user is typing, on a line of its own; the others ignore it.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "session.draft"
+        },
+        "payload": {
+          "$ref": "#/$defs/SessionDraft"
+        }
+      },
+      "required": ["topic", "payload"],
+      "additionalProperties": false
+    },
+    "SessionDraft": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string"
+        },
+        "app": {
+          "type": "string",
+          "description": "The app it came from."
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": ["session", "app", "text"],
       "additionalProperties": false
     },
     "SessionChangedMessage": {

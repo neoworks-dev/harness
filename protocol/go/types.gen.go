@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentsList, AgentsListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, AppAsk, AppAskResult, AppAskCancel, AppMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentsList, AgentsListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, AppAsk, AppAskResult, AppAskCancel, AppMessage, AppDraft, SessionDraftMessage, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -389,6 +389,18 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "app.message":
 		var v AppMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "app.draft":
+		var v AppDraft
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "session.draft":
+		var v SessionDraftMessage
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -2996,6 +3008,55 @@ type AppMessageParams struct {
 	// The session whose agent is told. Default: the agent's current session (agent.focus).
 	Session *string `json:"session,omitempty"`
 	// What the agent is told. Not empty, at most 20000 characters.
+	Text string `json:"text"`
+}
+
+// AppDraft: App → daemon: text for the user to send, put into the input of the clients that show the session (an editor's `@path:12-30`, for the user to ask about). Nothing is sent to the agent: the user finishes the message and sends it. The daemon passes it on as session.draft to every other client, and acks.
+type AppDraft struct {
+	ID      string         `json:"id"`
+	Payload AppDraftParams `json:"payload"`
+}
+
+func (AppDraft) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v AppDraft) MarshalJSON() ([]byte, error) {
+	type plain AppDraft
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"app.draft", plain(v)})
+}
+
+type AppDraftParams struct {
+	// The app that writes, one registered on this connection (app.presence). Default: the connection's first registered app.
+	App *string `json:"app,omitempty"`
+	// The session whose input gets it. Default: the agent's current session (agent.focus).
+	Session *string `json:"session,omitempty"`
+	// Not empty, at most 20000 characters.
+	Text string `json:"text"`
+}
+
+// SessionDraftMessage: Daemon → every client: an app's text for the session's input (app.draft). A client showing the session adds it to what the user is typing, on a line of its own; the others ignore it.
+type SessionDraftMessage struct {
+	Payload SessionDraft `json:"payload"`
+}
+
+func (SessionDraftMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v SessionDraftMessage) MarshalJSON() ([]byte, error) {
+	type plain SessionDraftMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"session.draft", plain(v)})
+}
+
+type SessionDraft struct {
+	Session string `json:"session"`
+	// The app it came from.
+	App  string `json:"app"`
 	Text string `json:"text"`
 }
 

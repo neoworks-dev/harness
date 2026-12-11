@@ -356,6 +356,10 @@ An app that watches something for the agent (Kit, for a bot, when a support chat
 
 The limits fit events, not a conversation. The 20-per-pair rule, which only the user writing resets, doesn't apply: a chat bot would hit it after 20 replies. An app gets `APP_RATE` (6) messages per `APP_WINDOW_MS` (a sliding minute) per session; one more is refused with `bad_request` saying how many it wrote and in how many seconds it may again, and a refused message is neither logged, queued nor counted. What the app wrote that `main` hasn't read yet is one inbox entry: a message that finds an unread entry of the same app joins it, its text after the earlier ones' (a blank line between), where that entry stands in the inbox, so a burst is one wake and one read (each message is still its own `agent_message` in the log). Folded or not, a message is refused past `TEXT_LIMIT`; an entry that would grow past it starts a new one; and a message that needs a new entry is refused with `bad_request` when `main` has `INBOX_LIMIT` unread ones. Agents' limits are as they were.
 
+### Apps writing into the user's input
+
+An app can also hand the user text to send instead of telling the agent: `app.draft {app?, session?, text}` (nvim's `:Neo`, which writes `@path:12-30` for the user to ask about). The app and session resolve as for `app.message`; empty text and text over 20000 characters are `bad_request`. The hub passes it on as `session.draft {session, app, text}` to every other client and acks; a client showing that session adds it to what is typed, on a line of its own (term: `comment_in_prompt`), and the rest ignore it. Nothing is logged and the agent hears nothing until the user sends the message.
+
 ### Moving the agent between apps
 
 1. User drags the agent onto another app, or the agent calls `apps_focus`.

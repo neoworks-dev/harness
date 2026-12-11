@@ -39,6 +39,9 @@ import { changeOf, changesOf } from "./changes.ts";
 
 export const PROTOCOL_VERSION = 1;
 
+/** The longest text an app may put into a session's input (app.draft). */
+const MAX_DRAFT = 20_000;
+
 export interface Transport {
   send(frame: string): void;
 }
@@ -760,6 +763,27 @@ export class Hub {
         this.send(client, { topic: "bus.ack", id: msg.id });
         return;
       }
+      case "app.draft": {
+        // Text for the user to send (an editor's `@path:12-30`): into the input of the clients
+        // that show the session. The agent hears nothing until the user sends it.
+        const app = this.speakingApp(client, msg.payload.app);
+        const { text } = msg.payload;
+        if (text.trim() === "") throw new BadRequestError("the draft is empty");
+        if (text.length > MAX_DRAFT) {
+          throw new BadRequestError(`the draft is over ${MAX_DRAFT} characters`);
+        }
+        const session = msg.payload.session ?? this.parts.focus?.current().session;
+        if (session === undefined) throw new BadRequestError("the agent has no session");
+        if (this.sessions.info(session) === undefined) {
+          throw new NotFoundError(`no session ${session}`);
+        }
+        const envelope: Envelope = { topic: "session.draft", payload: { session, app, text } };
+        for (const other of this.clients) {
+          if (other !== client && other.name !== undefined) this.send(other, envelope);
+        }
+        this.send(client, { topic: "bus.ack", id: msg.id });
+        return;
+      }
       case "agent.move":
         if (!this.parts.focus) {
           this.fail(client, msg.id, "bad_request", "this daemon doesn't track the agent's focus");
@@ -1091,6 +1115,7 @@ export class Hub {
       case "session.subscribed":
       case "session.events":
       case "session.removed":
+      case "session.draft":
       case "connectors.list_result":
       case "connectors.changed":
       case "agent.focus":

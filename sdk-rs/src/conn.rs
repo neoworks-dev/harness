@@ -259,7 +259,9 @@ impl Io {
         } = *request;
         let undo = self.apply(effect);
         let Some(id) = request_id(&envelope) else {
-            return Flow::Continue; // every request the client builds has one
+            // A request request_id doesn't know: an answer couldn't be matched to it.
+            let _ = reply.send(Err(Error::Unexpected));
+            return Flow::Continue;
         };
         if send(socket, &envelope).is_err() {
             let _ = reply.send(Err(Error::Disconnected));
@@ -347,6 +349,7 @@ impl Io {
                 self.emit(Event::UserSettings(message.payload));
             }
             Envelope::FileChangedMessage(message) => self.emit(Event::FileChanged(message.payload)),
+            Envelope::SessionDraftMessage(message) => self.emit(Event::Draft(message.payload)),
             Envelope::SessionChangedMessage(message) => {
                 self.emit(Event::SessionChanged(message.payload));
             }
@@ -521,6 +524,7 @@ fn request_id(envelope: &Envelope) -> Option<String> {
         Envelope::AssetGetMessage(m) => Some(m.id.clone()),
         Envelope::AssetFetchMessage(m) => Some(m.id.clone()),
         Envelope::SpeechTranscribeMessage(m) => Some(m.id.clone()),
+        Envelope::AppDraft(m) => Some(m.id.clone()),
         _ => None,
     }
 }

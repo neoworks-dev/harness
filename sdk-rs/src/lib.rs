@@ -20,16 +20,16 @@ use std::{fmt, io, thread};
 use conn::{Command, Effect, Request};
 pub use neo_protocol as protocol;
 use neo_protocol::{
-    AgentFocus, AgentMove, AgentMoveMessage, AppContext, AppContextMessage, AppPresence,
-    AppPresenceMessage, Asset, AssetFetchMessage, AssetGetMessage, AssetPut, AssetPutMessage,
-    AssetRef, AssetUrl, ConnectorInfo, ConnectorsList, Envelope, ErrorInfo, FileChanged,
-    FileChangedMessage, HarnessInfo, HarnessesList, SecretAnswer, SecretAnswerMessage,
-    SecretRequest, SessionCancel, SessionCreate, SessionCreateParams, SessionEventRecord,
-    SessionInfo, SessionInput, SessionInputMessage, SessionList, SessionRef, SessionSubscribe,
-    SessionUnqueue, SessionUnqueueParams, SessionUnsubscribe, SpeechAudio, SpeechTranscribeMessage,
-    SubscribeParams, SubscribedPayload, Theme, ToolKind, UiAction, UiActionMessage, UserSettings,
-    ViewPage, ViewPageParams, ViewPageRequest, ViewPatch, ViewRef, ViewSnapshot, ViewSubscribe,
-    ViewSubscribeParams, ViewUnsubscribe, WaitingInput,
+    AgentFocus, AgentMove, AgentMoveMessage, AppContext, AppContextMessage, AppDraft,
+    AppDraftParams, AppPresence, AppPresenceMessage, Asset, AssetFetchMessage, AssetGetMessage,
+    AssetPut, AssetPutMessage, AssetRef, AssetUrl, ConnectorInfo, ConnectorsList, Envelope,
+    ErrorInfo, FileChanged, FileChangedMessage, HarnessInfo, HarnessesList, SecretAnswer,
+    SecretAnswerMessage, SecretRequest, SessionCancel, SessionCreate, SessionCreateParams,
+    SessionEventRecord, SessionInfo, SessionInput, SessionInputMessage, SessionList, SessionRef,
+    SessionSubscribe, SessionUnqueue, SessionUnqueueParams, SessionUnsubscribe, SpeechAudio,
+    SpeechTranscribeMessage, SubscribeParams, SubscribedPayload, Theme, ToolKind, UiAction,
+    UiActionMessage, UserSettings, ViewPage, ViewPageParams, ViewPageRequest, ViewPatch, ViewRef,
+    ViewSnapshot, ViewSubscribe, ViewSubscribeParams, ViewUnsubscribe, WaitingInput,
 };
 pub use socket::default_socket_path;
 pub use view::ViewState;
@@ -135,6 +135,9 @@ pub enum Event {
     ViewPatch(ViewPatch),
     /// `file.changed`: the agent or another app changed a file.
     FileChanged(FileChanged),
+    /// `session.draft`: an app's text (an editor's `@path:12-30`) for the input of a client
+    /// showing that session, to add to what the user is typing.
+    Draft(neo_protocol::SessionDraft),
     /// `session.changed`: a session's state, title, preview or lines changed (for overviews).
     SessionChanged(SessionInfo),
     /// `session.removed`: the daemon deleted a session nobody wrote in once nothing followed
@@ -585,6 +588,22 @@ impl Client {
         self.commands
             .send(Command::Send(Box::new(envelope)))
             .map_err(|_| Error::Disconnected)
+    }
+
+    /// Puts `text` into the input of the clients that show the agent's current session (an
+    /// editor's `@path:12-30`), for the user to finish and send; `app` is the registered app it
+    /// comes from. The agent hears nothing until the user sends it.
+    pub fn draft(&self, app: &str, text: &str) -> Result<()> {
+        self.ack(Effect::None, |id| {
+            Envelope::AppDraft(AppDraft {
+                id,
+                payload: AppDraftParams {
+                    app: Some(app.into()),
+                    session: None,
+                    text: text.into(),
+                },
+            })
+        })
     }
 
     /// Answers a `secret.request`: the typed value, or `None` when the user cancelled. No reply;

@@ -1,0 +1,4 @@
+{
+  "topic": "session.draft",
+  "payload": { "session": "s_7k2m9q4x1c", "app": "nvim", "text": "@src/lib/parse.ts:12-30" }
+}

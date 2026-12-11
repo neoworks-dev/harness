@@ -31,6 +31,14 @@ impl App {
                     let _ = self.prefs.set_marks(&self.marks);
                 }
             }
+            // An app's text for the input (nvim's `@path:12-30`): on a line of its own after what
+            // is typed, for the user to ask about and send.
+            Event::Draft(draft) => {
+                if draft.session == self.session {
+                    self.comment_in_prompt(None, Some(draft.text));
+                    self.notify(format!("{} added to your message", draft.app), false);
+                }
+            }
             Event::Session(record) => {
                 if record.session == self.session {
                     self.on_record(&record);

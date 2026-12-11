@@ -78,6 +78,8 @@ pub enum Envelope {
     AppAskResult(AppAskResult),
     AppAskCancel(AppAskCancel),
     AppMessage(AppMessage),
+    AppDraft(AppDraft),
+    SessionDraftMessage(SessionDraftMessage),
     SessionChangedMessage(SessionChangedMessage),
     SessionRemovedMessage(SessionRemovedMessage),
     TerminalOpenMessage(TerminalOpenMessage),
@@ -345,6 +347,14 @@ impl Serialize for Envelope {
             ),
             Envelope::AppMessage(v) => (
                 "app.message",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::AppDraft(v) => (
+                "app.draft",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::SessionDraftMessage(v) => (
+                "session.draft",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::SessionChangedMessage(v) => (
@@ -671,6 +681,12 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "app.message" => serde_json::from_value(value)
                 .map(Envelope::AppMessage)
+                .map_err(D::Error::custom),
+            "app.draft" => serde_json::from_value(value)
+                .map(Envelope::AppDraft)
+                .map_err(D::Error::custom),
+            "session.draft" => serde_json::from_value(value)
+                .map(Envelope::SessionDraftMessage)
                 .map_err(D::Error::custom),
             "session.changed" => serde_json::from_value(value)
                 .map(Envelope::SessionChangedMessage)
@@ -1121,6 +1137,18 @@ impl From<AppAskCancel> for Envelope {
 impl From<AppMessage> for Envelope {
     fn from(v: AppMessage) -> Self {
         Envelope::AppMessage(v)
+    }
+}
+
+impl From<AppDraft> for Envelope {
+    fn from(v: AppDraft) -> Self {
+        Envelope::AppDraft(v)
+    }
+}
+
+impl From<SessionDraftMessage> for Envelope {
+    fn from(v: SessionDraftMessage) -> Self {
+        Envelope::SessionDraftMessage(v)
     }
 }
 
@@ -3425,6 +3453,48 @@ pub struct AppMessageParams {
     #[serde(rename = "session", default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
     /// What the agent is told. Not empty, at most 20000 characters.
+    #[serde(rename = "text")]
+    pub text: String,
+}
+
+/// App → daemon: text for the user to send, put into the input of the clients that show the session (an editor's `@path:12-30`, for the user to ask about). Nothing is sent to the agent: the user finishes the message and sends it. The daemon passes it on as session.draft to every other client, and acks.
+/// Tagged `topic: "app.draft"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppDraft {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: AppDraftParams,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppDraftParams {
+    /// The app that writes, one registered on this connection (app.presence). Default: the connection's first registered app.
+    #[serde(rename = "app", default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
+    /// The session whose input gets it. Default: the agent's current session (agent.focus).
+    #[serde(rename = "session", default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// Not empty, at most 20000 characters.
+    #[serde(rename = "text")]
+    pub text: String,
+}
+
+/// Daemon → every client: an app's text for the session's input (app.draft). A client showing the session adds it to what the user is typing, on a line of its own; the others ignore it.
+/// Tagged `topic: "session.draft"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionDraftMessage {
+    #[serde(rename = "payload")]
+    pub payload: SessionDraft,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SessionDraft {
+    #[serde(rename = "session")]
+    pub session: String,
+    /// The app it came from.
+    #[serde(rename = "app")]
+    pub app: String,
     #[serde(rename = "text")]
     pub text: String,
 }
