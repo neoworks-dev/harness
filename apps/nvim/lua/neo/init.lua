@@ -24,7 +24,8 @@ M.config = {
   cmd = { built("neo-nvim") },
   -- The chat beside the code (neo.chat): what runs in it, its share of the width, and the key
   -- that goes back to the code from inside it (map the same key to :NeoChat everywhere else).
-  chat = { cmd = { built("neo") }, width = 0.4, key = "<C-.>" },
+  -- Alt-a reaches nvim through tmux and every terminal; Ctrl-. needs the kitty keyboard protocol.
+  chat = { cmd = { built("neo") }, width = 0.4, key = "<M-a>" },
   -- Start when nvim starts, so the agent can show you code without a `:Neo` first.
   autostart = true,
   -- Show the agent's edits as changes to keep or revert (see neo.review).

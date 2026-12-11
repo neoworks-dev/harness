@@ -2,7 +2,7 @@
 
 Write code in nvim and talk to the agent in term, beside it.
 
-- **The chat beside the code:** `<C-.>` (`:NeoChat`) runs term (`neo`) in a split on the right, started in nvim's folder the first time, and the same key moves you between it and your code. `:NeoChatHide` hides it; it keeps running, and `<C-.>` brings it back as it was. Quitting term closes it.
+- **The chat beside the code:** `<M-a>` (`:NeoChat`) runs term (`neo`) in a split on the right, started in nvim's folder the first time, and the same key moves you between it and your code. `:NeoChatHide` hides it; it keeps running, and `<M-a>` brings it back as it was. Quitting term closes it.
 - **Ask about code:** select lines and press `<leader>aa` (`:Neo`). `@src/parse.ts:12-30` lands in term's prompt for you to finish and send (the chat beside the code takes you there), with the diagnostics on those lines and, if the file has unsaved changes, the lines themselves. It goes to the session working in the file's folder (the innermost one, so a worktree's over its repo's), whichever session the agent is in.
 - **Review the agent's edits here:** a file the agent changes reloads with what changed highlighted, the lines it replaced shown above. Keep or revert each change. A revert writes the file back and tells the agent at its next turn. If you have unsaved changes in the file, you get a warning instead and your buffer stays.
 - **Ask in a float:** `:NeoAsk` (`<leader>aq`) opens a small input, sends what you type to the session as your message, and streams the agent's reply into a float beside your code (`q` closes it). On a selection it asks about those lines, the same `@path:12-30` as `:Neo`. The chat in term shows the question and the answer as usual.
@@ -34,7 +34,7 @@ return {
     require("neo").setup()
   end,
   keys = {
-    { "<C-.>", "<cmd>NeoChat<cr>", mode = { "n", "i", "x" }, desc = "neo chat / back to code" },
+    { "<M-a>", "<cmd>NeoChat<cr>", mode = { "n", "i", "x" }, desc = "neo chat / back to code" },
     { "<leader>ac", "<cmd>NeoChatHide<cr>", desc = "Hide the neo chat" },
     { "<leader>aa", ":Neo<cr>", mode = { "n", "x" }, desc = "Ask neo about this" },
     { "<leader>aq", ":NeoAsk<cr>", mode = { "n", "x" }, desc = "Ask neo in a float" },
@@ -75,7 +75,7 @@ return {
 
 It reads `neo: running, 2 to review`, `neo: asking` or `neo: idle`; just `neo` when no session works in nvim's folder and nothing at all when nvim isn't connected.
 
-The plugin finds the helper in the repo's `bin/` or `target/`, else `neo-nvim` on the PATH, or `setup({ cmd = { "/path/to/neo-nvim" } })`. It connects when nvim starts (`autostart = false` waits for the first `:Neo`); `review = false` and `diagnostics = false` turn those off. `chat = { cmd = …, width = 0.4, key = "<C-.>" }` sets what runs in the chat (the repo's `bin/neo`, else `neo` on the PATH), its share of the width, and the key that goes back to the code from inside it. The daemon has to be running (`neo up`).
+The plugin finds the helper in the repo's `bin/` or `target/`, else `neo-nvim` on the PATH, or `setup({ cmd = { "/path/to/neo-nvim" } })`. It connects when nvim starts (`autostart = false` waits for the first `:Neo`); `review = false` and `diagnostics = false` turn those off. `chat = { cmd = …, width = 0.4, key = "<M-a>" }` sets what runs in the chat (the repo's `bin/neo`, else `neo` on the PATH), its share of the width, and the key that goes back to the code from inside it. The daemon has to be running (`neo up`).
 
 ## Commands
 

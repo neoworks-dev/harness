@@ -128,7 +128,7 @@ The agent can move itself with `apps_focus`. Closing the focused app sends the a
 
 Write code in nvim and talk to the agent in `neo` beside it, inside nvim or in tmux or WezTerm splits.
 
-- **Chat beside the code:** `<C-.>` opens `neo` in a split on the right and moves between it and your code. Hidden, it keeps running.
+- **Chat beside the code:** `<M-a>` opens `neo` in a split on the right and moves between it and your code. Hidden, it keeps running.
 - **Ask:** select lines and press `<leader>aa`. `@src/parse.ts:12-30` and the diagnostics on those lines land in the prompt of the session working in that folder, and the chat beside the code takes you there.
 - **Review:** a file the agent edits reloads in nvim with its changes highlighted. `<leader>ak` keeps one, `<leader>ar` reverts it, and the agent hears about the revert at its next turn.
 - **Ask in a float:** `<leader>aq` asks the agent without leaving nvim; its reply streams into a float beside your code.
@@ -157,7 +157,7 @@ return {
     require("neo").setup()
   end,
   keys = {
-    { "<C-.>", "<cmd>NeoChat<cr>", mode = { "n", "i", "x" }, desc = "neo chat / back to code" },
+    { "<M-a>", "<cmd>NeoChat<cr>", mode = { "n", "i", "x" }, desc = "neo chat / back to code" },
     { "<leader>aa", ":Neo<cr>", mode = { "n", "x" }, desc = "Ask neo about this" },
     { "<leader>aq", ":NeoAsk<cr>", mode = { "n", "x" }, desc = "Ask neo in a float" },
     { "<leader>aj", "<cmd>NeoWaiting<cr>", desc = "Go to the edit waiting for you" },
