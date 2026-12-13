@@ -16,7 +16,6 @@ import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.serializer
 
 /**
  * A JSON tagged union: picks the variant by `tag`, Unknown for any tag it doesn't know. Written
@@ -38,14 +37,16 @@ abstract class TaggedSerializer<T : Any>(
         return input.json.decodeFromJsonElement(variants[name] ?: unknown, element)
     }
 
+    /** Each variant by its class's name, which is its serial name (proguard-rules.pro keeps it). */
+    private val byClass = variants.entries.associateBy { it.value.descriptor.serialName }
+
     @Suppress("UNCHECKED_CAST")
     override fun serialize(encoder: Encoder, value: T) {
         val out = encoder as JsonEncoder
-        val serializer = out.serializersModule.serializer(value::class.java) as KSerializer<T>
-        val body = out.json.encodeToJsonElement(serializer, value)
-        // Unknown carries its own tag (or none) as a field.
-        val name = variants.entries.firstOrNull { it.value.descriptor.serialName == serializer.descriptor.serialName }?.key
-        out.encodeJsonElement(if (name != null && body is JsonObject) JsonObject(mapOf(tag to JsonPrimitive(name)) + body) else body)
+        val variant = byClass[value.javaClass.name]
+        // Not a known variant: Unknown, which carries its own tag (or none) as a field.
+        val body = out.json.encodeToJsonElement((variant?.value ?: unknown) as KSerializer<T>, value)
+        out.encodeJsonElement(if (variant != null && body is JsonObject) JsonObject(mapOf(tag to JsonPrimitive(variant.key)) + body) else body)
     }
 }
 
