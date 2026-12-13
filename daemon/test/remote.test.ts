@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { silentLogger } from "../src/log.ts";
@@ -113,6 +114,38 @@ test("the remote /bus takes the token and nothing else", async () => {
   expect(await dial(`${d.remote}/bus?token=${"b".repeat(64)}`)).toBe("refused");
   // The local listener's token is not the remote one.
   expect(await dial(`${d.remote}/bus?token=${d.info.token}`)).toBe("refused");
+});
+
+/** The Sec-WebSocket-Extensions a listener answers a handshake offering permessage-deflate with. */
+async function extensions(base: string, token: string): Promise<string | null> {
+  const url = new URL(`${base.replace("ws", "http")}/bus`);
+  const head = await new Promise<string>((resolve, reject) => {
+    const socket = connect(Number(url.port), url.hostname, () => {
+      socket.write(
+        `GET /bus?token=${token} HTTP/1.1\r\nHost: ${url.host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n` +
+          `Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n` +
+          `Sec-WebSocket-Extensions: permessage-deflate; client_max_window_bits\r\n\r\n`,
+      );
+    });
+    let got = "";
+    socket.on("data", (chunk) => {
+      got += chunk.toString("latin1");
+      if (got.includes("\r\n\r\n")) {
+        socket.destroy();
+        resolve(got.slice(0, got.indexOf("\r\n\r\n")));
+      }
+    });
+    socket.on("error", reject);
+  });
+  expect(head).toStartWith("HTTP/1.1 101");
+  const line = head.split("\r\n").find((l) => l.toLowerCase().startsWith("sec-websocket-extensions:"));
+  return line ? line.slice(line.indexOf(":") + 1).trim() : null;
+}
+
+test("the remote /bus compresses, the local one doesn't", async () => {
+  const d = await daemon();
+  expect(await extensions(d.remote, TOKEN)).toStartWith("permessage-deflate");
+  expect(await extensions(d.info.url, d.info.token)).toBeNull();
 });
 
 test("the remote listener refuses browser pages, even loopback ones", async () => {

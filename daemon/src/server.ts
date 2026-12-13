@@ -119,12 +119,21 @@ function preflight(origin: string | null): Response {
   );
 }
 
+/** Frames from this size on go compressed to a remote client; smaller ones aren't worth it. */
+const COMPRESS_FROM = 1024;
+
 function websocketHandler(hub: Hub, remote = false): WebSocketHandler<SocketData> {
   return {
     data: {} as SocketData,
     maxPayloadLength: 16 * 1024 * 1024,
+    // Another device (the phone, often on mobile data) gets views about a quarter of their size.
+    // Local clients don't: on one machine bytes cost less than the CPU to squeeze them.
+    perMessageDeflate: remote,
     open(ws: ServerWebSocket<SocketData>) {
-      ws.data.handle = hub.connect({ send: (frame) => ws.send(frame) }, { remote });
+      ws.data.handle = hub.connect(
+        { send: (frame) => ws.send(frame, remote && frame.length >= COMPRESS_FROM) },
+        { remote },
+      );
     },
     message(ws, message) {
       ws.data.handle?.receive(typeof message === "string" ? message : message.toString());
