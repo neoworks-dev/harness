@@ -51,6 +51,8 @@ class NeoApp : Application() {
         private set
     /** Who follows which session's view, so one closing doesn't unsubscribe the others. */
     val viewLeases = ViewLeases()
+    /** The last view of the chats opened lately, so opening one again shows it at once. */
+    val viewCache = dev.neoworks.neo.session.ViewCache()
     /** What waits to go into a chat's input (sent from GitHub's page). */
     val drafts = dev.neoworks.neo.home.Drafts()
     /** Pinned chats, the last one open, the project picked: kept on the phone. */

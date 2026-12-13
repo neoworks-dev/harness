@@ -94,14 +94,20 @@ class SessionViewModel(
     private val agent: String? = null,
     /** Told when the user sends a message from here: the turn it starts is the phone's (a live notification). */
     private val onPrompt: (session: String) -> Unit = {},
+    /** The last view of chats opened before: this one opens into its own, stale, while it subscribes. */
+    private val cache: ViewCache? = null,
 ) : ViewModel() {
-    private val _state = MutableStateFlow(SessionState(id, info = store?.get(id), connection = bus.state.value, agent = agent))
+    /** The daemon keeps a subscription per session and agent: a subagent's view leases on its own. */
+    private val lease = if (agent == null) id else "$id#$agent"
+
+    private val _state = MutableStateFlow(
+        SessionState(id, info = store?.get(id), connection = bus.state.value, agent = agent)
+            .let { start -> cache?.get(lease)?.let { start.copy(view = it, stale = true) } ?: start },
+    )
     val state: StateFlow<SessionState> = _state.asStateFlow()
 
     private val lock = Any()
     private var inFlight = 0
-    /** The daemon keeps a subscription per session and agent: a subagent's view leases on its own. */
-    private val lease = if (agent == null) id else "$id#$agent"
 
     /**
      * What an app shows live for this session (Kit's tab while the agent drives it), decoded; null
@@ -115,6 +121,12 @@ class SessionViewModel(
         // Collectors first: they must be listening before the first subscribe's snapshot comes.
         viewModelScope.launch {
             bus.incoming.collect { frame -> _state.update { reduce(it, frame) } }
+        }
+        cache?.let { cache ->
+            // Only a live view is kept: a stale one is what the cache already holds, or older.
+            viewModelScope.launch {
+                _state.collect { s -> if (s.view != null && !s.stale && !s.removed) cache.put(lease, s.view) }
+            }
         }
         if (agent == null) {
             viewModelScope.launch(Dispatchers.Default) {
@@ -138,7 +150,10 @@ class SessionViewModel(
             }
             viewModelScope.launch {
                 store.events.collect { event ->
-                    if (event is SessionEvent.Removed && event.id == id) _state.update { it.copy(removed = true) }
+                    if (event is SessionEvent.Removed && event.id == id) {
+                        cache?.remove(id)
+                        _state.update { it.copy(removed = true) }
+                    }
                 }
             }
         }
@@ -354,7 +369,7 @@ class SessionViewModel(
             viewModelFactory {
                 // The computer the session is on (or, before any list says, the only one there may be).
                 val bus = (app.machines.of(id) ?: app.machines.any)?.bus ?: BusClient()
-                initializer { SessionViewModel(bus, id, app.sessionStore, app.viewLeases, withCommands, agent, app.notifier::prompted) }
+                initializer { SessionViewModel(bus, id, app.sessionStore, app.viewLeases, withCommands, agent, app.notifier::prompted, app.viewCache) }
             }
 
         /**
