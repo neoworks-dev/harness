@@ -51,8 +51,9 @@ class NeoApp : Application() {
         private set
     /** Who follows which session's view, so one closing doesn't unsubscribe the others. */
     val viewLeases = ViewLeases()
-    /** The last view of the chats opened lately, so opening one again shows it at once. */
-    val viewCache = dev.neoworks.neo.session.ViewCache()
+    /** The last view of the chats opened lately, so opening one again shows it at once, after a restart too. */
+    lateinit var viewCache: dev.neoworks.neo.session.ViewCache
+        private set
     /** What waits to go into a chat's input (sent from GitHub's page). */
     val drafts = dev.neoworks.neo.home.Drafts()
     /** Pinned chats, the last one open, the project picked: kept on the phone. */
@@ -72,6 +73,7 @@ class NeoApp : Application() {
         super.onCreate()
         pairings = PairingStore(this)
         places = Places(this)
+        viewCache = dev.neoworks.neo.session.ViewCache(java.io.File(cacheDir, "views"))
         Notifications.createChannels(this)
         // What changed on GitHub that needs the user (checks, reviews, mentions) is a notification.
         machines = Machines(this, scope, pairings, GithubCache(SqliteStore(this))) { machine, cwd, repo, found ->
@@ -113,6 +115,8 @@ class NeoApp : Application() {
 
             override fun onStop(owner: LifecycleOwner) {
                 notifier.visible = false
+                // The app may be killed from here on: what the open chats show goes to disk.
+                viewCache.flush()
             }
         })
     }

@@ -6,22 +6,46 @@ package dev.neoworks.neo.protocol
 
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonContentPolymorphicSerializer
+import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonEncoder
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.serializer
 
-/** A JSON tagged union: picks the variant by `tag`, Unknown for any tag it doesn't know. */
+/**
+ * A JSON tagged union: picks the variant by `tag`, Unknown for any tag it doesn't know. Written
+ * back with its tag, so what is read reads again the same (the phone keeps views on disk).
+ */
 abstract class TaggedSerializer<T : Any>(
-    base: kotlin.reflect.KClass<T>,
+    @Suppress("UNUSED_PARAMETER") base: kotlin.reflect.KClass<T>,
     private val tag: String,
     private val variants: Map<String, KSerializer<out T>>,
     private val unknown: KSerializer<out T>,
-) : JsonContentPolymorphicSerializer<T>(base) {
-    override fun selectDeserializer(element: JsonElement): KSerializer<out T> {
+) : KSerializer<T> {
+    // JSON only: the shape is whatever the variant's is.
+    override val descriptor: SerialDescriptor = JsonObject.serializer().descriptor
+
+    override fun deserialize(decoder: Decoder): T {
+        val input = decoder as JsonDecoder
+        val element = input.decodeJsonElement()
         val name = (element as? JsonObject)?.get(tag)?.let { runCatching { it.jsonPrimitive.content }.getOrNull() }
-        return variants[name] ?: unknown
+        return input.json.decodeFromJsonElement(variants[name] ?: unknown, element)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    override fun serialize(encoder: Encoder, value: T) {
+        val out = encoder as JsonEncoder
+        val serializer = out.serializersModule.serializer(value::class.java) as KSerializer<T>
+        val body = out.json.encodeToJsonElement(serializer, value)
+        // Unknown carries its own tag (or none) as a field.
+        val name = variants.entries.firstOrNull { it.value.descriptor.serialName == serializer.descriptor.serialName }?.key
+        out.encodeJsonElement(if (name != null && body is JsonObject) JsonObject(mapOf(tag to JsonPrimitive(name)) + body) else body)
     }
 }
 

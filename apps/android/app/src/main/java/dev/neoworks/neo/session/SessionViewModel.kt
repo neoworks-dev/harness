@@ -123,6 +123,13 @@ class SessionViewModel(
             bus.incoming.collect { frame -> _state.update { reduce(it, frame) } }
         }
         cache?.let { cache ->
+            // Not in memory: the one on disk, unless the snapshot came first.
+            if (_state.value.view == null) {
+                viewModelScope.launch {
+                    val saved = cache.load(lease) ?: return@launch
+                    _state.update { if (it.view == null) it.copy(view = saved, stale = true) else it }
+                }
+            }
             // Only a live view is kept: a stale one is what the cache already holds, or older.
             viewModelScope.launch {
                 _state.collect { s -> if (s.view != null && !s.stale && !s.removed) cache.put(lease, s.view) }
@@ -352,6 +359,7 @@ class SessionViewModel(
     }
 
     override fun onCleared() {
+        cache?.flush()
         if (leases?.release(lease) != false) bus.send(Outgoing.viewUnsubscribe(bus.nextId(), id, agent))
         if (withCommands) bus.send(Outgoing.sessionUnsubscribe(bus.nextId(), id))
     }
