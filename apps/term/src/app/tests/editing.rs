@@ -372,7 +372,7 @@ fn local_commands_run_here() {
     assert!(app.expanded);
     type_str(&mut app, "/thoughts");
     app.handle_key(key(KeyCode::Enter));
-    assert!(app.show_thoughts);
+    assert!(!app.show_thoughts);
     type_str(&mut app, "/help");
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.overlay, Overlay::Help);

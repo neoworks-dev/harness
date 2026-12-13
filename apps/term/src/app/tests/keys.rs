@@ -270,11 +270,11 @@ fn ctrl_o_and_ctrl_t_change_what_is_drawn() {
     .unwrap();
     show(&mut app, vec![thought, tool]);
     let compact = screen_text(&mut app, 80, 30);
-    assert!(!compact.contains("pondering"));
+    assert!(compact.contains("pondering deeply"));
     assert!(!compact.contains("\n18"));
     app.handle_key(ctrl('o'));
     app.handle_key(ctrl('t'));
     let full = screen_text(&mut app, 80, 30);
-    assert!(full.contains("pondering deeply"));
+    assert!(!full.contains("pondering"));
     assert!(full.contains("18"), "{full}");
 }

@@ -674,7 +674,7 @@ impl App {
             mention_sel: 0,
             mention_closed_for: None,
             expanded: false,
-            show_thoughts: false,
+            show_thoughts: true,
             running: false,
             turn_started_ms: now,
             waiting: Vec::new(),
