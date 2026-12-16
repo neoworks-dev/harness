@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentsList, AgentsListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, AppAsk, AppAskResult, AppAskCancel, AppMessage, AppDraft, SessionDraftMessage, AppCall, AppNote, AppCallResult, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentsList, AgentsListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, ProjectIconMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, AppAsk, AppAskResult, AppAskCancel, AppMessage, AppDraft, SessionDraftMessage, AppCall, AppNote, AppCallResult, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -323,6 +323,12 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "asset.fetch":
 		var v AssetFetchMessage
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "project.icon":
+		var v ProjectIconMessage
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -1718,6 +1724,28 @@ func (v AssetGetMessage) MarshalJSON() ([]byte, error) {
 type AssetRef struct {
 	// asset://<id>
 	Handle string `json:"handle"`
+}
+
+// ProjectIconMessage: Client → daemon: a project's own picture, to tell projects apart: its favicon, app icon or logo, found in the folder (or a package of it, in a monorepo) and copied into the asset store. Replied to with asset.info; bus.error not_found when the folder has none.
+type ProjectIconMessage struct {
+	ID      string      `json:"id"`
+	Payload ProjectIcon `json:"payload"`
+}
+
+func (ProjectIconMessage) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v ProjectIconMessage) MarshalJSON() ([]byte, error) {
+	type plain ProjectIconMessage
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"project.icon", plain(v)})
+}
+
+type ProjectIcon struct {
+	// The project's folder: a session's working directory.
+	Cwd string `json:"cwd"`
 }
 
 // AssetFetchMessage: Client → daemon: download an image from the web into the asset store, so a client can show a remote picture. Replied to with asset.info; the same URL is downloaded once. bus.error bad_request when it isn't a public http(s) image.

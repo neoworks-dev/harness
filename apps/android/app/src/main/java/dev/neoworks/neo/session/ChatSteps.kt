@@ -78,6 +78,13 @@ import dev.neoworks.neo.ui.render.plainText
 import dev.neoworks.neo.ui.render.pressArgs
 import dev.neoworks.neo.ui.render.syntaxColors
 import dev.neoworks.neo.ui.render.takesNote
+import dev.neoworks.neo.ui.CARD_RADIUS
+import dev.neoworks.neo.ui.INNER_RADIUS
+import dev.neoworks.neo.ui.OnCard
+import dev.neoworks.neo.ui.Pill
+import dev.neoworks.neo.ui.PillKind
+import dev.neoworks.neo.ui.SoftField
+import dev.neoworks.neo.ui.cardFill
 import dev.neoworks.ui.Button
 import dev.neoworks.ui.ButtonVariant
 import dev.neoworks.ui.Icon
@@ -284,64 +291,69 @@ internal fun splitAsk(component: Component): Pair<List<Component>, List<AskOptio
 internal fun AskItem(item: ViewItem, note: MutableState<String>) {
     val colors = NeoTheme.colors
     val env = LocalRenderEnv.current
-    val shape = RoundedCornerShape(NeoRadius.Card)
+    val shape = RoundedCornerShape(CARD_RADIUS)
     val (preview, options) = remember(item.component) { splitAsk(item.component) }
     // A review of the turn's edits opens as a pull request.
     if (isEditReview(preview, options)) {
         ReviewCard(item, preview.filterIsInstance<DiffComponent>(), options, note)
         return
     }
+    // A card like the others, its badge saying it waits on the user; what is in it on the sheet's colour.
     Column(
-        Modifier.fillMaxWidth().clip(shape).background(colors.surface).border(1.dp, colors.warning.copy(alpha = 0.35f), shape).padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxWidth().clip(shape).background(cardFill()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Box(Modifier.size(28.dp).clip(CircleShape).background(colors.warningSoft), contentAlignment = Alignment.Center) {
-                Icon(PhosphorIcons.Regular.ShieldWarning, null, size = 16.dp, tint = colors.warning)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(36.dp).clip(CircleShape).background(colors.warningSoft), contentAlignment = Alignment.Center) {
+                Icon(PhosphorIcons.Regular.ShieldWarning, null, size = 18.dp, tint = colors.warning)
             }
-            Column(Modifier.weight(1f).padding(top = 1.dp)) {
-                Text("Needs your answer", style = NeoTypography.Caption, color = colors.warning)
+            Column(Modifier.weight(1f)) {
+                Text("Needs your answer", style = NeoTypography.Caption.copy(fontWeight = FontWeight.SemiBold), color = colors.warning)
                 Text(
                     shortenPaths(item.label ?: "Allow this?"),
-                    style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold),
+                    style = NeoTypography.Body.copy(fontWeight = FontWeight.Bold),
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
         }
-        item.command?.takeIf { preview.none { it is CodeComponent } }?.let { command ->
-            val syntax = syntaxColors()
-            BasicText(
-                remember(command, syntax) { highlight(command, Lang.Shell, syntax) },
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(colors.sunken).padding(12.dp),
-                style = NeoTypography.Caption.copy(fontFamily = NeoTheme.fontFamilies.mono, color = colors.text),
-            )
-        }
-        preview.forEach { RenderComponent(it) }
-        if (item.component.takesNote()) NoteField(note)
-        if (options.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                options.forEachIndexed { index, option ->
-                    val button = option.button
-                    // Asking for text or counting down: the renderer's own button knows how.
-                    if (button.input != null || button.deadline != null) {
-                        ButtonView(button, Modifier.fillMaxWidth())
-                    } else {
-                        Button(
-                            onClick = {
-                                val text = if (button.note == true) env.note() else null
-                                env.press(button.action, pressArgs(button.args, text, null, button.stays == true))
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            variant = when {
-                                denies(button) -> ButtonVariant.Danger
-                                index == 0 || button.current == true -> ButtonVariant.Primary
-                                else -> ButtonVariant.Surface
-                            },
-                        ) { Text(button.label, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-                    }
-                    option.description?.let {
-                        Text(it, Modifier.padding(horizontal = 4.dp), style = NeoTypography.Caption, color = colors.muted)
+        OnCard {
+            item.command?.takeIf { preview.none { it is CodeComponent } }?.let { command ->
+                val syntax = syntaxColors()
+                BasicText(
+                    remember(command, syntax) { highlight(command, Lang.Shell, syntax) },
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(INNER_RADIUS)).background(cardFill()).padding(14.dp),
+                    style = NeoTypography.Caption.copy(fontFamily = NeoTheme.fontFamilies.mono, color = colors.text),
+                )
+            }
+            preview.forEach { RenderComponent(it) }
+            if (item.component.takesNote()) NoteField(note)
+            if (options.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    options.forEachIndexed { index, option ->
+                        val button = option.button
+                        // Asking for text or counting down: the renderer's own button knows how.
+                        if (button.input != null || button.deadline != null) {
+                            ButtonView(button, Modifier.fillMaxWidth())
+                        } else {
+                            Pill(
+                                button.label,
+                                {
+                                    val text = if (button.note == true) env.note() else null
+                                    env.press(button.action, pressArgs(button.args, text, null, button.stays == true))
+                                },
+                                Modifier.fillMaxWidth(),
+                                kind = when {
+                                    denies(button) -> PillKind.Danger
+                                    index == 0 || button.current == true -> PillKind.Primary
+                                    else -> PillKind.Secondary
+                                },
+                                maxLines = 2,
+                            )
+                        }
+                        option.description?.let {
+                            Text(it, Modifier.padding(horizontal = 6.dp), style = NeoTypography.Caption, color = colors.muted)
+                        }
                     }
                 }
             }
@@ -351,24 +363,13 @@ internal fun AskItem(item: ViewItem, note: MutableState<String>) {
 
 @Composable
 private fun NoteField(note: MutableState<String>) {
-    val colors = NeoTheme.colors
-    BasicTextField(
-        value = note.value,
-        onValueChange = { note.value = it },
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.sunken)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        textStyle = NeoTypography.BodySmall.copy(fontFamily = NeoTheme.fontFamilies.sans, color = colors.text),
-        cursorBrush = SolidColor(colors.accent),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+    SoftField(
+        note.value,
+        { note.value = it },
+        Modifier.fillMaxWidth(),
+        placeholder = "Note for the agent (optional)",
+        singleLine = false,
         maxLines = 4,
-        decorationBox = { field ->
-            Box {
-                if (note.value.isEmpty()) Text("Note for the agent (optional)", style = NeoTypography.BodySmall, color = colors.faint)
-                field()
-            }
-        },
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
     )
 }

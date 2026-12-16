@@ -88,26 +88,26 @@ fun GridTable(
     header: (@Composable (col: Int) -> Unit)? = null,
     cell: @Composable (row: Int, col: Int) -> Unit,
 ) {
+    // On a card's fill, no frame: the rows apart by hairlines, the header's names in bold.
     val line = MaterialTheme.colorScheme.outlineVariant
     Surface(
         modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, line),
-        color = Color.Transparent,
+        shape = RoundedCornerShape(dev.neoworks.neo.ui.INNER_RADIUS),
+        color = dev.neoworks.neo.ui.cardFill(),
     ) {
-        Column(Modifier.horizontalScroll(rememberScrollState())) {
+        Column(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp, vertical = 2.dp)) {
             if (header != null) {
-                Row(Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh).heightIntrinsic()) {
+                Row(Modifier.heightIntrinsic()) {
                     widths.forEachIndexed { c, w ->
-                        Box(Modifier.width(w).fillMaxHeight().padding(horizontal = 8.dp, vertical = 6.dp)) { header(c) }
+                        Box(Modifier.width(w).fillMaxHeight().padding(horizontal = 10.dp, vertical = 10.dp)) { header(c) }
                     }
                 }
             }
             repeat(rows) { r ->
-                if (header != null || r > 0) HorizontalDivider(color = line)
+                if (header != null || r > 0) HorizontalDivider(Modifier.padding(horizontal = 10.dp), color = line)
                 Row(Modifier.heightIntrinsic()) {
                     widths.forEachIndexed { c, w ->
-                        Box(Modifier.width(w).fillMaxHeight().padding(horizontal = 8.dp, vertical = 6.dp)) { cell(r, c) }
+                        Box(Modifier.width(w).fillMaxHeight().padding(horizontal = 10.dp, vertical = 9.dp)) { cell(r, c) }
                     }
                 }
             }

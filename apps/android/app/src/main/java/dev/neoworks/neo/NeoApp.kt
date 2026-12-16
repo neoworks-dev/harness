@@ -38,7 +38,13 @@ import kotlinx.coroutines.launch
  * and GitHub) and every computer's sessions as one list, shared by the screens, the notifications
  * and the connection service.
  */
-class NeoApp : Application() {
+class NeoApp : Application(), coil3.SingletonImageLoader.Factory {
+    /** Coil's loader for every image: the network from coil-network-okhttp, and SVG for the projects' icons. */
+    override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader =
+        coil3.ImageLoader.Builder(context)
+            .components { add(coil3.svg.SvgDecoder.Factory()) }
+            .build()
+
     lateinit var pairings: PairingStore
         private set
     /** The paired computers. */

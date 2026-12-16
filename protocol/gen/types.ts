@@ -47,6 +47,7 @@ export type Envelope =
   | AssetPutMessage
   | AssetGetMessage
   | AssetFetchMessage
+  | ProjectIconMessage
   | AssetInfoMessage
   | SpeechTranscribeMessage
   | SpeechTextMessage
@@ -691,6 +692,18 @@ export interface AssetGetMessage {
 export interface AssetRef {
   /** asset://<id> */
   handle: string;
+}
+
+/** Client → daemon: a project's own picture, to tell projects apart: its favicon, app icon or logo, found in the folder (or a package of it, in a monorepo) and copied into the asset store. Replied to with asset.info; bus.error not_found when the folder has none. */
+export interface ProjectIconMessage {
+  topic: "project.icon";
+  id: string;
+  payload: ProjectIcon;
+}
+
+export interface ProjectIcon {
+  /** The project's folder: a session's working directory. */
+  cwd: string;
 }
 
 /** Client → daemon: download an image from the web into the asset store, so a client can show a remote picture. Replied to with asset.info; the same URL is downloaded once. bus.error bad_request when it isn't a public http(s) image. */

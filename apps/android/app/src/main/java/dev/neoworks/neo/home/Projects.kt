@@ -27,7 +27,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.offset
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import dev.neoworks.neo.ui.sheetColor
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.CurrencyDollar
@@ -50,7 +57,7 @@ import dev.neoworks.ui.tokens.NeoTypography
 import kotlinx.coroutines.delay
 
 @Composable
-fun ProjectsScreen(projects: List<Project>, onOpen: (String) -> Unit, onSpend: () -> Unit) {
+fun ProjectsScreen(projects: List<Project>, iconOf: suspend (String) -> String?, onOpen: (String) -> Unit, onSpend: () -> Unit) {
     val colors = NeoTheme.colors
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -78,14 +85,14 @@ fun ProjectsScreen(projects: List<Project>, onOpen: (String) -> Unit, onSpend: (
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = bottomSpace() + 24.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(projects, key = { it.cwd }) { project -> ProjectRow(project, now) { onOpen(project.cwd) } }
+                items(projects, key = { it.cwd }) { project -> ProjectRow(project, now, iconOf) { onOpen(project.cwd) } }
             }
         }
     }
 }
 
 @Composable
-private fun ProjectRow(project: Project, now: Long, onClick: () -> Unit) {
+private fun ProjectRow(project: Project, now: Long, iconOf: suspend (String) -> String?, onClick: () -> Unit) {
     val colors = NeoTheme.colors
     Row(
         Modifier
@@ -97,7 +104,7 @@ private fun ProjectRow(project: Project, now: Long, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        ProjectTile(project)
+        ProjectTile(project, iconOf)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -133,20 +140,32 @@ private fun ProjectRow(project: Project, now: Long, onClick: () -> Unit) {
     }
 }
 
-/** A project's own mark: its initials on a colour of its own, with a spinner while it works. */
+/**
+ * A project's own mark: its favicon, app icon or logo as the desktop finds it in the folder, else
+ * its initials on a plain tile; a spinner at its corner while it works.
+ */
 @Composable
-private fun ProjectTile(project: Project) {
+internal fun ProjectTile(project: Project, iconOf: suspend (String) -> String?, size: Dp = 46.dp) {
     val colors = NeoTheme.colors
-    val hue = projectHue(project.name)
-    val dark = isDark()
-    val fill = Color.hsl(hue, 0.55f, if (dark) 0.28f else 0.86f)
-    val ink = Color.hsl(hue, 0.60f, if (dark) 0.80f else 0.30f)
-    Box(Modifier.size(46.dp)) {
+    val icon by produceState<String?>(null, project.cwd) { value = iconOf(project.cwd) }
+    var broken by remember(icon) { mutableStateOf(false) }
+    val shown = icon?.takeUnless { broken }
+    Box(Modifier.size(size)) {
         Box(
-            Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(fill),
+            Modifier.fillMaxSize().clip(RoundedCornerShape(size * 0.3f)).background(if (shown != null) sheetColor() else colors.hover),
             contentAlignment = Alignment.Center,
         ) {
-            Text(initials(project.name), style = NeoTypography.Body.copy(fontWeight = FontWeight.Bold), color = ink)
+            if (shown != null) {
+                AsyncImage(
+                    model = shown,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().padding(size * 0.17f),
+                    contentScale = ContentScale.Fit,
+                    onState = { if (it is AsyncImagePainter.State.Error) broken = true },
+                )
+            } else {
+                Text(initials(project.name), style = NeoTypography.Body.copy(fontWeight = FontWeight.Bold), color = colors.muted)
+            }
         }
         if (project.busy > 0) {
             Box(
@@ -167,13 +186,6 @@ internal fun initials(name: String): String {
         words.size == 1 -> words[0].take(1).uppercase()
         else -> (words[0].take(1) + words[1].take(1)).uppercase()
     }
-}
-
-/** A hue for a name, the same each time, spread over the wheel. */
-internal fun projectHue(name: String): Float {
-    var hash = 0
-    for (c in name) hash = hash * 31 + c.code
-    return ((hash.toLong() and 0xffffffffL) % 360L).toFloat()
 }
 
 /** The folder a project sits in, by its last name ("neoworks"); none for the home folder or the root. */

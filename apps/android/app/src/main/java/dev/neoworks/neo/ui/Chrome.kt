@@ -6,6 +6,8 @@ package dev.neoworks.neo.ui
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -159,26 +161,48 @@ fun RoundButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     size: Dp = 48.dp,
+    /** A toggle that is on: ink, like the main button. Null: not a toggle. */
+    on: Boolean? = null,
 ) {
     val colors = NeoTheme.colors
+    val fill by animateColorAsState(if (on == true) colors.fill else roundFill(), tween(160), label = "roundFill")
+    val tint by animateColorAsState(
+        when {
+            !enabled -> colors.faint
+            on == true -> colors.onFill
+            else -> colors.text
+        },
+        tween(160),
+        label = "roundTint",
+    )
     Box(
         modifier
             .size(size)
             .then(if (enabled) Modifier.pressable(onClick, shape = CircleShape) else Modifier)
             .clip(CircleShape)
-            .background(roundFill())
+            .background(fill)
             .semantics {
                 contentDescription = label
-                role = Role.Button
+                role = if (on != null) Role.Switch else Role.Button
+                if (on != null) selected = on
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, size = 22.dp, tint = if (enabled) colors.text else colors.faint)
+        Icon(icon, null, size = 22.dp, tint = tint)
     }
 }
 
-/** One tab of [TabBar]: [route] names it, [activeIcon] shows while it is the one open. */
-class Tab(val label: String, val route: String, val icon: ImageVector, val activeIcon: ImageVector)
+/**
+ * One tab of [TabBar]: [route] names it, [activeIcon] shows while it is the one open. A [glyph]
+ * draws it instead, moving as the tab opens.
+ */
+class Tab(
+    val label: String,
+    val route: String,
+    val icon: ImageVector,
+    val activeIcon: ImageVector,
+    val glyph: TabGlyph? = null,
+)
 
 /** The tabs under the sheet: plain icons on the canvas, the open one on a soft pill. */
 @Composable
@@ -208,10 +232,20 @@ private fun TabButton(tab: Tab, active: Boolean, onClick: () -> Unit) {
         label = "tabPillScale",
     )
     val tint by animateColorAsState(if (active) colors.text else colors.muted, tween(180), label = "tabTint")
-    // The icon pops as its tab opens.
+    // The icon pops as its tab opens, and a drawn one plays its move.
     val pop = remember { Animatable(1f) }
+    val move = remember { Animatable(1f) }
+    val fill by animateFloatAsState(if (active) 1f else 0f, tween(260, delayMillis = if (active) 80 else 0), label = "tabFill")
+    val shown = remember { booleanArrayOf(false) }
     LaunchedEffect(active) {
-        if (active) {
+        // Not for the tab already open when the bar first shows: only on switching to it.
+        val first = !shown[0]
+        shown[0] = true
+        if (active && !first) {
+            launch {
+                move.snapTo(0f)
+                move.animateTo(1f, tween(620, easing = LinearEasing))
+            }
             pop.snapTo(0.85f)
             pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium))
         }
@@ -241,8 +275,21 @@ private fun TabButton(tab: Tab, active: Boolean, onClick: () -> Unit) {
                 }
                 .background(colors.hover),
         )
-        Crossfade(active, Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }, animationSpec = tween(180), label = "tabIcon") { on ->
-            Icon(if (on) tab.activeIcon else tab.icon, null, size = 26.dp, tint = tint)
+        val glyph = tab.glyph
+        if (glyph != null) {
+            Box(Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }) {
+                TabGlyphIcon(glyph, fill, move.value, tint)
+            }
+        } else {
+            // A logo isn't redrawn: it wiggles instead.
+            val turn = Modifier.graphicsLayer {
+                scaleX = pop.value
+                scaleY = pop.value
+                rotationZ = -14f * swing(move.value)
+            }
+            Crossfade(active, turn, animationSpec = tween(180), label = "tabIcon") { on ->
+                Icon(if (on) tab.activeIcon else tab.icon, null, size = 26.dp, tint = tint)
+            }
         }
     }
 }

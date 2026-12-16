@@ -32,6 +32,8 @@ sealed interface ImageSource {
     }
 }
 
+private const val ICON_TTL_MS = 30 * 60_000L
+
 class Assets(private val bus: BusClient, private val pairing: Pairing) {
     /** Desktop path → its handle; a path keeps its handle while the app runs. */
     private val handles = ConcurrentHashMap<String, String>()
@@ -47,6 +49,25 @@ class Assets(private val bus: BusClient, private val pairing: Pairing) {
             }
             ImageSource.Unreachable -> null
         }
+    }
+
+    /** Folder → its picture's URL, or "" for none, and when that was asked. */
+    private val icons = ConcurrentHashMap<String, Pair<String, Long>>()
+
+    /**
+     * The URL of a project's own picture (its favicon, app icon or logo, as the desktop finds it in
+     * the folder), or null when it has none or the desktop can't say. Asked again after a while, so
+     * an icon added meanwhile shows up.
+     */
+    suspend fun projectIcon(cwd: String): String? {
+        val now = System.currentTimeMillis()
+        icons[cwd]?.let { (url, at) -> if (now - at < ICON_TTL_MS) return url.ifEmpty { null } }
+        val reply = runCatching { bus.request { Outgoing.projectIcon(it, cwd) } }
+        // Not connected (no answer at all): asked again next time, nothing remembered.
+        if (reply.isFailure && bus.state.value !is dev.neoworks.neo.bus.BusState.Connected) return null
+        val url = (reply.getOrNull() as? Incoming.AssetInfo)?.asset?.handle?.let(pairing::assetUrl)
+        icons[cwd] = (url ?: "") to now
+        return url
     }
 
     private suspend fun copyIn(path: String): String? {

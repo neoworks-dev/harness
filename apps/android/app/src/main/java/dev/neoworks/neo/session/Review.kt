@@ -62,6 +62,17 @@ import dev.neoworks.neo.protocol.DiffLine
 import kotlinx.coroutines.launch
 import dev.neoworks.neo.protocol.ViewItem
 import dev.neoworks.neo.sessions.shortPath
+import dev.neoworks.neo.ui.CARD_RADIUS
+import dev.neoworks.neo.ui.INNER_RADIUS
+import dev.neoworks.neo.ui.OnCard
+import dev.neoworks.neo.ui.PageHeader
+import dev.neoworks.neo.ui.Pill
+import dev.neoworks.neo.ui.PillKind
+import dev.neoworks.neo.ui.RoundButton
+import dev.neoworks.neo.ui.SectionTitle
+import dev.neoworks.neo.ui.SoftField
+import dev.neoworks.neo.ui.cardColor
+import dev.neoworks.neo.ui.sheetColor
 import dev.neoworks.neo.ui.render.ACTION_CHOOSE
 import dev.neoworks.neo.ui.render.DiffRow
 import dev.neoworks.neo.ui.render.LocalRenderEnv
@@ -212,21 +223,29 @@ private fun ReviewScreen(ref: String, diffs: List<DiffComponent>, onClose: () ->
     }
 
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // A page like the others: a round close button, the title, the files on the sheet.
         Column(Modifier.fillMaxSize().background(colors.canvas).systemBarsPadding().imePadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(PhosphorIcons.Bold.X, "Close", onClose)
-                Column(Modifier.weight(1f).padding(start = 4.dp)) {
-                    Text("Review changes", style = NeoTypography.Body.copy(fontWeight = FontWeight.SemiBold))
+            PageHeader(
+                start = { RoundButton(PhosphorIcons.Bold.X, "Close", onClose) },
+                end = {
                     Text(
-                        "${diffs.size} ${if (diffs.size == 1) "file" else "files"} · +${diffs.sumOf { it.added() }} −${diffs.sumOf { it.removed() }}",
-                        style = NeoTypography.Caption,
+                        "${draft.viewed.size}/${diffs.size} viewed",
+                        Modifier.clip(CircleShape).background(colors.surface).padding(horizontal = 14.dp, vertical = 8.dp),
+                        style = NeoTypography.Caption.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.muted,
                     )
-                }
-                Text("${draft.viewed.size}/${diffs.size} viewed", style = NeoTypography.Caption, color = colors.muted)
+                },
+            )
+            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 14.dp)) {
+                Text("Review changes", style = SectionTitle)
+                Text(
+                    "${diffs.size} ${if (diffs.size == 1) "file" else "files"} · +${diffs.sumOf { it.added() }} −${diffs.sumOf { it.removed() }}",
+                    style = NeoTypography.Caption,
+                    color = colors.muted,
+                )
             }
-            Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
-            LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(sheetColor())) {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(top = 8.dp)) {
                 diffs.forEach { diff ->
                     val path = diff.path.orEmpty()
                     item(key = "h:$path") {
@@ -265,7 +284,6 @@ private fun ReviewScreen(ref: String, diffs: List<DiffComponent>, onClose: () ->
                     }
                 }
             }
-            Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
             if (finishing) {
                 Finish(draft, { update(draft.copy(note = it)) }, onCancel = { finishing = false }) { option -> onSubmit(option, draft) }
             } else {
@@ -280,8 +298,9 @@ private fun ReviewScreen(ref: String, diffs: List<DiffComponent>, onClose: () ->
                         style = NeoTypography.Caption,
                         color = colors.muted,
                     )
-                    Button(onClick = { finishing = true }, variant = ButtonVariant.Primary) { Text("Finish review") }
+                    Pill("Finish review", { finishing = true }, kind = PillKind.Primary)
                 }
+            }
             }
         }
     }
@@ -302,9 +321,11 @@ private fun FileHeader(
 ) {
     val colors = NeoTheme.colors
     val path = diff.path.orEmpty()
-    Column(Modifier.fillMaxWidth().background(colors.surface)) {
+    // Each file starts on a card of its own, its lines on the sheet under it.
+    Column(Modifier.fillMaxWidth().background(sheetColor()).padding(horizontal = 12.dp, vertical = 6.dp)) {
         Row(
-            Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(start = 8.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(INNER_RADIUS)).background(cardColor())
+                .clickable(onClick = onToggle).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -354,7 +375,7 @@ private fun FileHeader(
             Row(
                 Modifier
                     .clip(CircleShape)
-                    .background(if (viewed) colors.successSoft else colors.sunken)
+                    .background(if (viewed) colors.successSoft else colors.surface)
                     .clickable(onClick = onViewed)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -369,7 +390,6 @@ private fun FileHeader(
                 Text("Viewed", style = NeoTypography.Caption, color = if (viewed) colors.success else colors.muted)
             }
         }
-        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
     }
 }
 
@@ -419,10 +439,9 @@ private fun CommentBubble(comment: ReviewComment, onDelete: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.line, RoundedCornerShape(12.dp))
-            .padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
+            .clip(RoundedCornerShape(INNER_RADIUS))
+            .background(colors.infoSoft)
+            .padding(start = 14.dp, top = 4.dp, bottom = 4.dp, end = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -440,18 +459,15 @@ private fun CommentField(onCancel: () -> Unit, onAdd: (String) -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(colors.surface)
-            .border(1.dp, colors.accent.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(CARD_RADIUS))
+            .background(cardColor())
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Field(text, { text = it }, "Comment on this line", minHeight = 56)
+        OnCard { Field(text, { text = it }, "Comment on this line", minHeight = 56) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            Button(onClick = onCancel, size = ButtonSize.Small, variant = ButtonVariant.Ghost) { Text("Cancel") }
-            Button(onClick = { onAdd(text.trim()) }, size = ButtonSize.Small, variant = ButtonVariant.Primary, enabled = text.isNotBlank()) {
-                Text("Comment")
-            }
+            Pill("Cancel", onCancel, kind = PillKind.Ghost, small = true)
+            Pill("Comment", { onAdd(text.trim()) }, kind = PillKind.Primary, enabled = text.isNotBlank(), small = true)
         }
     }
 }
@@ -459,40 +475,27 @@ private fun CommentField(onCancel: () -> Unit, onAdd: (String) -> Unit) {
 /** Finishing: a summary for the agent, then Approve or Request changes. */
 @Composable
 private fun Finish(draft: ReviewDraft, onNote: (String) -> Unit, onCancel: () -> Unit, onSubmit: (String) -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Finish your review", Modifier.weight(1f), style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold))
-            IconButton(PhosphorIcons.Bold.X, "Back to the review", onCancel, size = ButtonSize.Small, iconSize = 14.dp)
+            Text("Finish your review", Modifier.weight(1f), style = NeoTypography.Body.copy(fontWeight = FontWeight.Bold))
+            RoundButton(PhosphorIcons.Bold.X, "Back to the review", onCancel, size = 40.dp)
         }
         Field(draft.note, onNote, "Summary for the agent (optional)", minHeight = 64)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onSubmit(REVIEW_CHANGES) }, modifier = Modifier.weight(1f)) { Text("Request changes") }
-            Button(onClick = { onSubmit(REVIEW_APPROVE) }, modifier = Modifier.weight(1f), variant = ButtonVariant.Primary) { Text("Approve") }
+            Pill("Request changes", { onSubmit(REVIEW_CHANGES) }, Modifier.weight(1f))
+            Pill("Approve", { onSubmit(REVIEW_APPROVE) }, Modifier.weight(1f), kind = PillKind.Primary)
         }
     }
 }
 
 @Composable
 private fun Field(value: String, onChange: (String) -> Unit, placeholder: String, minHeight: Int) {
-    val colors = NeoTheme.colors
-    val style = NeoTypography.BodySmall.copy(fontFamily = NeoTheme.fontFamilies.sans, color = colors.text)
-    BasicTextField(
-        value = value,
-        onValueChange = onChange,
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = minHeight.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.sunken)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        textStyle = style,
-        cursorBrush = SolidColor(colors.accent),
+    SoftField(
+        value,
+        onChange,
+        Modifier.fillMaxWidth().heightIn(min = minHeight.dp),
+        placeholder = placeholder,
+        singleLine = false,
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-        decorationBox = { field ->
-            Box {
-                if (value.isEmpty()) Text(placeholder, style = style.copy(color = colors.faint))
-                field()
-            }
-        },
     )
 }

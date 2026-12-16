@@ -535,6 +535,11 @@ object Outgoing {
         put("path", path)
     }
 
+    /** A project's own picture (its favicon, app icon or logo) as an asset; bus.error not_found when it has none. */
+    fun projectIcon(id: String, cwd: String): JsonObject = frame("project.icon", id) {
+        put("cwd", cwd)
+    }
+
     /** Uploads bytes (base64) into the asset store. */
     fun assetPutData(id: String, base64: String, name: String?, mime: String?): JsonObject = frame("asset.put", id) {
         put("data", base64)

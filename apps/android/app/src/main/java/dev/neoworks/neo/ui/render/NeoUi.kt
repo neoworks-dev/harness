@@ -83,6 +83,16 @@ import dev.neoworks.neo.protocol.KvItem
 import dev.neoworks.neo.protocol.NeoJson
 import dev.neoworks.neo.protocol.UiDoc
 import dev.neoworks.neo.protocol.UiNode
+import androidx.compose.ui.draw.clip
+import com.adamglin.phosphoricons.fill.Info
+import com.adamglin.phosphoricons.regular.ArrowUpRight
+import dev.neoworks.neo.ui.CARD_RADIUS
+import dev.neoworks.neo.ui.INNER_RADIUS
+import dev.neoworks.neo.ui.OnCard
+import dev.neoworks.neo.ui.Pill
+import dev.neoworks.neo.ui.PillKind
+import dev.neoworks.neo.ui.SoftField
+import dev.neoworks.neo.ui.cardFill
 import dev.neoworks.neo.ui.onToneContainer
 import dev.neoworks.neo.ui.toneColor
 import dev.neoworks.neo.ui.toneContainer
@@ -339,7 +349,7 @@ private fun StackView(node: UiNode, modifier: Modifier) {
     if (fill != null || border != null) {
         Surface(
             modifier.fillMaxWidth(),
-            shape = if (node.bool("rounded") == true) RoundedCornerShape(10.dp) else RectangleShape,
+            shape = if (node.bool("rounded") == true) RoundedCornerShape(INNER_RADIUS) else RectangleShape,
             color = fill ?: Color.Transparent,
             border = border?.let { BorderStroke(1.dp, it) },
         ) { body() }
@@ -358,26 +368,30 @@ private fun CarouselView(node: UiNode, modifier: Modifier) {
 
 @Composable
 private fun UiCard(node: UiNode, modifier: Modifier) {
-    val tone = toneColor(node.str("tone"))
     val variant = node.str("variant")
     val children = remember(node) { node.nodes("children") }
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = if (variant == "clear") Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = if (variant == "card" || variant == null) BorderStroke(1.dp, tone ?: MaterialTheme.colorScheme.outlineVariant) else null,
+    TitledCard(node.str("title"), node.str("tone"), clear = variant == "clear", modifier) { UiColumn(children) }
+}
+
+/**
+ * A card in the chat: set off by its fill, no border; a tone washes it in that tone's colour and
+ * colours its title. [clear] keeps only the title and the spacing.
+ */
+@Composable
+internal fun TitledCard(title: String?, tone: String?, clear: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    val fill = if (clear) Color.Transparent else toneContainer(tone) ?: cardFill()
+    Column(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(CARD_RADIUS)).background(fill).padding(if (clear) 0.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            node.str("title")?.let {
-                Text(
-                    it,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tone ?: LocalContentColor.current,
-                )
-            }
-            UiColumn(children)
+        title?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = toneColor(tone) ?: LocalContentColor.current,
+            )
         }
+        if (clear) content() else OnCard(content)
     }
 }
 
@@ -400,19 +414,21 @@ private fun UiText(node: UiNode, style: androidx.compose.ui.text.TextStyle, modi
 @Composable
 private fun CalloutView(node: UiNode, modifier: Modifier) {
     val tone = node.str("tone")
-    val bar = toneColor(tone) ?: MaterialTheme.colorScheme.primary
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        color = toneContainer(tone) ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+    val ink = toneColor(tone) ?: LocalContentColor.current
+    Row(
+        modifier.fillMaxWidth().clip(RoundedCornerShape(INNER_RADIUS)).background(toneContainer(tone) ?: cardFill()).padding(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(Modifier.height(IntrinsicSize.Min)) {
-            Box(Modifier.width(4.dp).fillMaxHeight().background(bar))
-            CompositionLocalProvider(LocalContentColor provides (onToneContainer(tone) ?: LocalContentColor.current)) {
-                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    node.str("title")?.let { Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold) }
-                    UiText(node, MaterialTheme.typography.bodyMedium)
-                }
+        Icon(
+            if (tone == "danger") PhosphorIcons.Fill.WarningCircle else PhosphorIcons.Fill.Info,
+            null,
+            Modifier.padding(top = 1.dp).size(18.dp),
+            ink,
+        )
+        CompositionLocalProvider(LocalContentColor provides (onToneContainer(tone) ?: LocalContentColor.current)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                node.str("title")?.let { Text(it, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold) }
+                UiText(node, MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -427,7 +443,7 @@ private fun TabsView(node: UiNode, modifier: Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             tabs.forEachIndexed { i, tab ->
-                FilterChip(selected = i == index, onClick = { selected = i }, label = { Text(tab.str("label").orEmpty()) })
+                Pill(tab.str("label").orEmpty(), { selected = i }, kind = if (i == index) PillKind.Primary else PillKind.Secondary, small = true)
             }
         }
         UiColumn(remember(tabs, index) { tabs[index].nodes("children") })
@@ -486,8 +502,8 @@ private fun CommandOutputView(node: UiNode, modifier: Modifier) {
     val output = remember(node) { tailLines(node.str("output").orEmpty(), 200) }
     val exit = node.num("exit")?.toInt()
     val mono = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest) {
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Surface(modifier.fillMaxWidth(), shape = RoundedCornerShape(INNER_RADIUS), color = cardFill()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("$ ${node.str("command").orEmpty()}", Modifier.weight(1f), style = mono, fontWeight = FontWeight.Bold)
                 if (exit != null && exit != 0) Tag("exit $exit", "danger")
@@ -678,33 +694,33 @@ private fun UiButton(node: UiNode, modifier: Modifier = Modifier) {
             else -> Unit
         }
     }
-    when (node.str("variant")) {
-        "primary" -> Button(onClick, modifier, enabled = enabled) { Text(label) }
-        "danger" -> OutlinedButton(
-            onClick,
-            modifier,
-            enabled = enabled,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-        ) { Text(label, color = MaterialTheme.colorScheme.error) }
-        else -> OutlinedButton(onClick, modifier, enabled = enabled) { Text(label) }
+    val kind = when (node.str("variant")) {
+        "primary" -> PillKind.Primary
+        "danger" -> PillKind.Danger
+        else -> PillKind.Secondary
     }
+    Pill(label, onClick, modifier, kind, enabled)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FollowUps(items: List<UiNode>, modifier: Modifier) {
     val doc = LocalUiDoc.current
+    // What to say next, a pill each, an arrow saying a tap sends it.
     FlowRow(
         modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         items.forEach { item ->
             val key = item.key
-            AssistChip(
-                onClick = { if (key != null) doc?.pressButton(key) },
-                label = { Text(item.str("text").orEmpty()) },
+            Pill(
+                item.str("text").orEmpty(),
+                { if (key != null) doc?.pressButton(key) },
                 enabled = key != null && doc?.streaming != true,
+                trailing = PhosphorIcons.Regular.ArrowUpRight,
+                small = true,
+                maxLines = 2,
             )
         }
     }
@@ -719,7 +735,9 @@ private fun FormControlView(node: UiNode, modifier: Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             node.str("label").orEmpty() + if (required) " *" else "",
+            Modifier.padding(start = 4.dp),
             style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
         )
         if (input != null) UiNodeView(input)
         node.str("hint")?.let {
@@ -740,38 +758,34 @@ private fun UiTextField(node: UiNode, multiline: Boolean, modifier: Modifier) {
     val type = node.str("type")
     val placeholder = node.str("placeholder")
     val error = node.str("error")
-    OutlinedTextField(
-        value = text,
-        onValueChange = {
-            text = it
-            if (key != null) doc?.input(key, JsonPrimitive(it), debounce = true)
-        },
-        modifier = modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
-        enabled = key != null && doc?.streaming != true,
-        placeholder = if (placeholder != null) {
-            { Text(placeholder) }
-        } else {
-            null
-        },
-        isError = error != null,
-        supportingText = if (error != null) {
-            { Text(error) }
-        } else {
-            null
-        },
-        singleLine = !multiline,
-        minLines = if (multiline) 3 else 1,
-        visualTransformation = if (type == "password") PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = when (type) {
-                "email" -> KeyboardType.Email
-                "url" -> KeyboardType.Uri
-                "number" -> KeyboardType.Number
-                "password" -> KeyboardType.Password
-                else -> KeyboardType.Text
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        SoftField(
+            value = text,
+            onValueChange = {
+                text = it
+                if (key != null) doc?.input(key, JsonPrimitive(it), debounce = true)
             },
-        ),
-    )
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+            placeholder = placeholder,
+            enabled = key != null && doc?.streaming != true,
+            singleLine = !multiline,
+            minLines = if (multiline) 3 else 1,
+            error = error != null,
+            visualTransformation = if (type == "password") PasswordVisualTransformation() else VisualTransformation.None,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = when (type) {
+                    "email" -> KeyboardType.Email
+                    "url" -> KeyboardType.Uri
+                    "number" -> KeyboardType.Number
+                    "password" -> KeyboardType.Password
+                    else -> KeyboardType.Text
+                },
+            ),
+        )
+        if (error != null) {
+            Text(error, Modifier.padding(start = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        }
+    }
 }
 
 @Composable
@@ -808,9 +822,12 @@ private fun UiSelect(node: UiNode, modifier: Modifier) {
     val enabled = key != null && doc?.streaming != true
     val shown = options.firstOrNull { it.str("value") == selected }
     Box(modifier) {
-        OutlinedButton(onClick = { open = true }, enabled = enabled) {
-            Text(shown?.let { it.str("label") ?: it.str("value") } ?: node.str("placeholder") ?: "Select")
-        }
+        Pill(
+            shown?.let { it.str("label") ?: it.str("value") } ?: node.str("placeholder") ?: "Select",
+            { open = true },
+            enabled = enabled,
+            trailing = PhosphorIcons.Regular.CaretDown,
+        )
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
@@ -855,14 +872,15 @@ private fun UiChoices(node: UiNode, cards: Boolean, modifier: Modifier) {
             }
             val title = option.str("title") ?: option.str("label") ?: v
             val description = option.str("description")
+            // As cards, each on a card's fill, the chosen one ringed in ink.
             Surface(
                 Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                color = Color.Transparent,
-                border = if (cards) BorderStroke(if (on) 2.dp else 1.dp, if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant) else null,
+                shape = RoundedCornerShape(INNER_RADIUS),
+                color = if (cards) cardFill() else Color.Transparent,
+                border = if (cards && on) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
             ) {
                 Row(
-                    Modifier.clickable(enabled = enabled) { choose() }.padding(horizontal = if (cards) 12.dp else 0.dp, vertical = 4.dp),
+                    Modifier.clickable(enabled = enabled) { choose() }.padding(horizontal = if (cards) 12.dp else 0.dp, vertical = if (cards) 8.dp else 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

@@ -49,6 +49,15 @@ import com.adamglin.phosphoricons.regular.ArrowsOut
 import dev.neoworks.neo.protocol.Component
 import dev.neoworks.neo.protocol.ViewItem
 import dev.neoworks.neo.ui.render.Lang
+import dev.neoworks.neo.ui.INNER_RADIUS
+import dev.neoworks.neo.ui.OnCard
+import dev.neoworks.neo.ui.PageHeader
+import dev.neoworks.neo.ui.RoundButton
+import dev.neoworks.neo.ui.SectionTitle
+import dev.neoworks.neo.ui.sheetColor
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import dev.neoworks.neo.ui.cardFill
 import dev.neoworks.neo.ui.render.LocalFlatCode
 import dev.neoworks.neo.ui.render.LocalOverlays
 import dev.neoworks.neo.ui.render.LocalRenderEnv
@@ -96,9 +105,9 @@ internal fun StepBody(item: ViewItem, env: RenderEnv, modifier: Modifier = Modif
             // A diff is its own block, with its own way to open it whole.
             Box(modifier.fillMaxWidth()) { RenderComponent(result) }
         } else if (call != null || answered) {
-            val shape = RoundedCornerShape(10.dp)
+            val shape = RoundedCornerShape(INNER_RADIUS)
             val most = mostHeight()
-            Column(modifier.fillMaxWidth().clip(shape).border(1.dp, colors.line, shape)) {
+            Column(modifier.fillMaxWidth().clip(shape).background(cardFill()).padding(vertical = 4.dp)) {
                 if (call != null) {
                     PartHeader("Call", colors.faint) { Expand(openFull) }
                     Box(Modifier.heightIn(max = most / 2).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 10.dp)) {
@@ -127,7 +136,8 @@ private fun Expand(onClick: () -> Unit) {
 private fun PartHeader(label: String, tint: Color, trailing: @Composable () -> Unit = {}) {
     val colors = NeoTheme.colors
     Row(
-        Modifier.fillMaxWidth().background(colors.sunken).heightIn(min = 32.dp).padding(start = 12.dp, end = 4.dp),
+        // Just the label: the part's body under it says where it ends.
+        Modifier.fillMaxWidth().heightIn(min = 32.dp).padding(start = 14.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, Modifier.weight(1f), style = NeoTypography.Caption.copy(fontWeight = FontWeight.SemiBold), color = tint)
@@ -161,22 +171,35 @@ private fun CallBody(call: CallView, modifier: Modifier = Modifier) {
 private fun StepFull(title: String, call: CallView?, result: Component, failed: Boolean, env: RenderEnv, onClose: () -> Unit) {
     val colors = NeoTheme.colors
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Column(Modifier.fillMaxSize().background(colors.canvas).systemBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(PhosphorIcons.Bold.X, "Close", onClose)
-                Text(title, Modifier.weight(1f), style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-            Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+        // A page like the others: a round close button, the step's title, its call and result on the sheet.
+        Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding()) {
+            PageHeader(start = { RoundButton(PhosphorIcons.Bold.X, "Close", onClose) })
+            Text(
+                title,
+                Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 14.dp),
+                style = SectionTitle,
+                color = if (failed) colors.danger else colors.text,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
             CompositionLocalProvider(LocalRenderEnv provides env, LocalFlatCode provides true) {
-                SelectionContainer(Modifier.weight(1f)) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                SelectionContainer(
+                    Modifier.weight(1f).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(sheetColor()),
+                ) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(top = 12.dp, bottom = 16.dp)) {
                         if (call != null) {
                             PartHeader("Call", colors.faint)
-                            Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { CallBody(call) }
+                            Box(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(INNER_RADIUS)).background(cardFill()).padding(14.dp)) { CallBody(call) }
+                            }
                         }
                         if (hasContent(result)) {
                             PartHeader("Result", if (failed) colors.danger else colors.faint)
-                            Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) { RenderComponent(result) }
+                            Box(Modifier.padding(horizontal = 16.dp)) {
+                                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(INNER_RADIUS)).background(cardFill()).padding(14.dp)) {
+                                    OnCard { RenderComponent(result) }
+                                }
+                            }
                         }
                     }
                 }

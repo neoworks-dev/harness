@@ -113,6 +113,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import dev.neoworks.neo.ui.RoundButton
 import dev.neoworks.neo.ui.sheetColor
+import dev.neoworks.neo.ui.CARD_RADIUS
+import dev.neoworks.neo.ui.INNER_RADIUS
+import dev.neoworks.neo.ui.OnCard
+import dev.neoworks.neo.ui.cardColor
 import dev.neoworks.neo.ui.aboveTabs
 import dev.neoworks.neo.protocol.ConfigOption
 import dev.neoworks.ui.StatusBadge
@@ -490,17 +494,16 @@ private fun ChatItem(item: ViewItem, viewModel: SessionViewModel, imageUrl: susp
 @Composable
 private fun UserItem(item: ViewItem) {
     val colors = NeoTheme.colors
-    // The send button's fill, so what the user said stands apart from the replies at a glance; a
-    // little room above, as it starts a new turn.
-    Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.End) {
+    // A soft bubble at the right, as a card is set off from the sheet, so what the user said stands
+    // apart from the replies at a glance; a little room above, as it starts a new turn.
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp, start = 40.dp), horizontalAlignment = Alignment.End) {
         Box(
             Modifier
-                .widthIn(max = 320.dp)
-                .clip(RoundedCornerShape(20.dp, 20.dp, 6.dp, 20.dp))
-                .background(colors.fill)
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .clip(RoundedCornerShape(22.dp))
+                .background(cardColor())
+                .padding(horizontal = 16.dp, vertical = 11.dp),
         ) {
-            CompositionLocalProvider(LocalContentColor provides colors.onFill) {
+            OnCard {
                 SelectionContainer { RenderComponent(item.component) }
             }
         }
@@ -609,9 +612,9 @@ private fun NoticeItem(item: ViewItem) {
     var open by rememberSaveable(item.ref) { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Box(
-            Modifier.clip(RoundedCornerShape(10.dp)).background(NeoTheme.colors.sunken)
+            Modifier.clip(RoundedCornerShape(if (open) INNER_RADIUS else 18.dp)).background(cardColor())
                 .clickable(enabled = quiet) { open = !open }
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 14.dp, vertical = 7.dp),
         ) {
             if (quiet && !open) {
                 Text(
@@ -638,15 +641,16 @@ private fun SurfaceCard(item: ViewItem, viewModel: SessionViewModel, imageUrl: s
     val env = rememberItemEnv(item.ref, viewModel, imageUrl)
     val colors = NeoTheme.colors
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(NeoRadius.Card)).background(colors.surface)
-            .border(1.dp, colors.line, RoundedCornerShape(NeoRadius.Card))
-            .padding(start = 14.dp, top = 4.dp, end = 4.dp, bottom = 14.dp),
+        // A card over the chat, on the input's white so it stands off the sheet behind it.
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(CARD_RADIUS)).background(colors.surface)
+            .border(1.dp, colors.line, RoundedCornerShape(CARD_RADIUS))
+            .padding(start = 16.dp, top = 6.dp, end = 6.dp, bottom = 16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 item.label ?: item.ref.removePrefix("s-"),
                 Modifier.weight(1f),
-                style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold),
+                style = NeoTypography.Body.copy(fontWeight = FontWeight.Bold),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

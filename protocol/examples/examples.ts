@@ -847,6 +847,11 @@ export const examples: Record<string, Envelope> = {
     id: "23",
     payload: { url: "https://example.com/hotel.jpg" },
   },
+  "project-icon": {
+    topic: "project.icon",
+    id: "24",
+    payload: { cwd: "/home/user/src/shop" },
+  },
   "asset-info": {
     topic: "asset.info",
     id: "22",

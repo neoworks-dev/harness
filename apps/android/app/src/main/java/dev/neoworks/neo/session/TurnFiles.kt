@@ -69,10 +69,10 @@ fun turnFilesOf(item: ViewItem): List<TurnFile>? {
 internal fun TurnFilesCard(files: List<TurnFile>, env: RenderEnv, loadFile: suspend (String) -> List<dev.neoworks.neo.protocol.DiffLine>?) {
     val colors = NeoTheme.colors
     val overlays = LocalOverlays.current
-    val shape = RoundedCornerShape(12.dp)
-    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp).clip(shape).border(1.dp, colors.line, shape)) {
+    val shape = RoundedCornerShape(dev.neoworks.neo.ui.INNER_RADIUS)
+    Column(Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp).clip(shape).background(dev.neoworks.neo.ui.cardFill())) {
         files.forEachIndexed { i, file ->
-            if (i > 0) Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+            if (i > 0) Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).heightIn(min = 1.dp, max = 1.dp).background(colors.line))
             var reverted by remember(file.path) { mutableStateOf(false) }
             Row(
                 Modifier

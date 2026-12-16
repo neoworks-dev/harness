@@ -146,6 +146,9 @@
           "$ref": "#/$defs/AssetFetchMessage"
         },
         {
+          "$ref": "#/$defs/ProjectIconMessage"
+        },
+        {
           "$ref": "#/$defs/AssetInfoMessage"
         },
         {
@@ -1705,6 +1708,34 @@
         }
       },
       "required": ["handle"],
+      "additionalProperties": false
+    },
+    "ProjectIconMessage": {
+      "description": "Client → daemon: a project's own picture, to tell projects apart: its favicon, app icon or logo, found in the folder (or a package of it, in a monorepo) and copied into the asset store. Replied to with asset.info; bus.error not_found when the folder has none.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "project.icon"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/ProjectIcon"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "ProjectIcon": {
+      "type": "object",
+      "properties": {
+        "cwd": {
+          "type": "string",
+          "description": "The project's folder: a session's working directory."
+        }
+      },
+      "required": ["cwd"],
       "additionalProperties": false
     },
     "AssetFetchMessage": {

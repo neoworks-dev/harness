@@ -31,6 +31,7 @@ export const REPLY_TOPICS = {
   "asset.put": "asset.info",
   "asset.get": "asset.info",
   "asset.fetch": "asset.info",
+  "project.icon": "asset.info",
   "live.control": "bus.ack",
   "session.search": "session.search_result",
   "spend.get": "spend.result",

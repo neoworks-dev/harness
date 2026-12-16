@@ -106,9 +106,9 @@ private fun Modifier.opens(url: String?): Modifier {
 private fun Framed(modifier: Modifier, content: @Composable () -> Unit) {
     Surface(
         modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-    ) { Box(Modifier.padding(10.dp)) { content() } }
+        shape = RoundedCornerShape(dev.neoworks.neo.ui.INNER_RADIUS),
+        color = dev.neoworks.neo.ui.cardFill(),
+    ) { Box(Modifier.padding(14.dp)) { content() } }
 }
 
 // ---- FileTree -------------------------------------------------------------------------------

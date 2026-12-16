@@ -67,6 +67,7 @@ pub enum Envelope {
     AssetPutMessage(AssetPutMessage),
     AssetGetMessage(AssetGetMessage),
     AssetFetchMessage(AssetFetchMessage),
+    ProjectIconMessage(ProjectIconMessage),
     AssetInfoMessage(AssetInfoMessage),
     SpeechTranscribeMessage(SpeechTranscribeMessage),
     SpeechTextMessage(SpeechTextMessage),
@@ -306,6 +307,10 @@ impl Serialize for Envelope {
             ),
             Envelope::AssetFetchMessage(v) => (
                 "asset.fetch",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::ProjectIconMessage(v) => (
+                "project.icon",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::AssetInfoMessage(v) => (
@@ -663,6 +668,9 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "asset.fetch" => serde_json::from_value(value)
                 .map(Envelope::AssetFetchMessage)
+                .map_err(D::Error::custom),
+            "project.icon" => serde_json::from_value(value)
+                .map(Envelope::ProjectIconMessage)
                 .map_err(D::Error::custom),
             "asset.info" => serde_json::from_value(value)
                 .map(Envelope::AssetInfoMessage)
@@ -1095,6 +1103,12 @@ impl From<AssetGetMessage> for Envelope {
 impl From<AssetFetchMessage> for Envelope {
     fn from(v: AssetFetchMessage) -> Self {
         Envelope::AssetFetchMessage(v)
+    }
+}
+
+impl From<ProjectIconMessage> for Envelope {
+    fn from(v: ProjectIconMessage) -> Self {
+        Envelope::ProjectIconMessage(v)
     }
 }
 
@@ -2331,6 +2345,23 @@ pub struct AssetRef {
     /// asset://<id>
     #[serde(rename = "handle")]
     pub handle: String,
+}
+
+/// Client → daemon: a project's own picture, to tell projects apart: its favicon, app icon or logo, found in the folder (or a package of it, in a monorepo) and copied into the asset store. Replied to with asset.info; bus.error not_found when the folder has none.
+/// Tagged `topic: "project.icon"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectIconMessage {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: ProjectIcon,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProjectIcon {
+    /// The project's folder: a session's working directory.
+    #[serde(rename = "cwd")]
+    pub cwd: String,
 }
 
 /// Client → daemon: download an image from the web into the asset store, so a client can show a remote picture. Replied to with asset.info; the same URL is downloaded once. bus.error bad_request when it isn't a public http(s) image.

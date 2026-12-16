@@ -36,6 +36,7 @@ import { parseViewKey, type ViewManager, viewKey } from "./view/views.ts";
 import { BadRequestError, type FocusManager } from "./focus.ts";
 import { contextOf } from "./context.ts";
 import { changeOf, changesOf } from "./changes.ts";
+import { ProjectIcons } from "./project-icon.ts";
 
 export const PROTOCOL_VERSION = 1;
 
@@ -175,6 +176,7 @@ const LOAD_MS = 1000;
 
 export class Hub {
   private readonly clients = new Set<Client>();
+  private readonly projectIcons = new ProjectIcons();
   private readonly pendingChanges = new Map<string, ReturnType<typeof setTimeout>>();
   /** How many requests of each topic (and client) came in this window, and the time they took. */
   private readonly load = new Map<string, { count: number; ms: number }>();
@@ -931,6 +933,13 @@ export class Hub {
         if (name !== undefined) params.name = name;
         if (mime !== undefined) params.mime = mime;
         this.send(client, { topic: "asset.info", id: msg.id, payload: assets.put(params) });
+        return;
+      }
+      case "project.icon": {
+        const assets = this.requireAssets();
+        const path = this.projectIcons.find(msg.payload.cwd);
+        if (!path) throw new NotFoundError(`no icon in ${msg.payload.cwd}`);
+        this.send(client, { topic: "asset.info", id: msg.id, payload: assets.put({ path, app: client.name }) });
         return;
       }
       case "asset.get":

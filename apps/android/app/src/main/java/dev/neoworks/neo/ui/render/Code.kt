@@ -37,6 +37,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import dev.neoworks.neo.ui.PageHeader
+import dev.neoworks.neo.ui.RoundButton
+import dev.neoworks.neo.ui.SectionTitle
+import dev.neoworks.neo.ui.sheetColor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -109,7 +115,7 @@ fun CodeBox(code: String, language: String?, modifier: Modifier = Modifier) {
         }
         return
     }
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(colors.sunken)) {
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(dev.neoworks.neo.ui.INNER_RADIUS)).background(dev.neoworks.neo.ui.cardFill())) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 2.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(language.orEmpty(), Modifier.weight(1f), style = NeoTypography.Caption, color = colors.faint)
             IconButton(PhosphorIcons.Regular.Copy, "Copy", { copy(code) }, size = ButtonSize.Small, iconSize = 14.dp)
@@ -150,10 +156,10 @@ fun DiffBox(path: String?, lines: List<DiffLine>, modifier: Modifier = Modifier)
         if (overlays != null) overlays.open { DiffViewer(path, lines, fetch, overlays::close) } else full = true
     }
     val shown = rememberShown(path, lines)
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(dev.neoworks.neo.ui.INNER_RADIUS)
     val flat = LocalFlatCode.current
     // Flat, a tap on the lines opens the viewer, as the header's button does on the framed one.
-    val frame = if (flat) Modifier.clickable { openFull() } else Modifier.clip(shape).background(colors.surface).border(1.dp, colors.line, shape)
+    val frame = if (flat) Modifier.clickable { openFull() } else Modifier.clip(shape).background(dev.neoworks.neo.ui.cardFill())
     Column(modifier.fillMaxWidth().then(frame)) {
         // Flat, the step's line already names the file: the lines are the content.
         if (!flat) {
@@ -302,55 +308,85 @@ fun DiffViewer(
     val shown = rememberShown(path, lines)
     val digits = digitsOf(lines)
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Column(Modifier.fillMaxSize().background(colors.canvas).systemBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(PhosphorIcons.Bold.X, "Close", onClose)
-                // The counts are the change's whichever way it is shown (the whole file holds all of it).
-                DiffHeader(path, merged ?: hunks, Modifier.weight(1f)) {
-                    if (loading) LoadingSpinner(size = 18.dp, color = colors.muted)
+        // A page like the others: round buttons on the canvas, the file's name and counts under
+        // them, the lines on the sheet.
+        Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding()) {
+            PageHeader(
+                start = { RoundButton(PhosphorIcons.Bold.X, "Close", onClose) },
+                end = {
+                    if (loading) LoadingSpinner(Modifier.padding(end = 4.dp), size = 18.dp, color = colors.muted)
                     if (fetch != null && path != null && hunks.isNotEmpty()) {
-                        IconButton(
+                        RoundButton(
                             PhosphorIcons.Regular.FileText,
                             if (whole) "Show only the changes" else "Show the whole file",
                             {
                                 failed = false
                                 whole = !whole
                             },
-                            variant = if (whole) ButtonVariant.Surface else ButtonVariant.Ghost,
+                            on = whole,
                         )
                     }
-                    IconButton(
-                        PhosphorIcons.Regular.TextAlignLeft,
-                        if (wrap) "Don't wrap lines" else "Wrap lines",
-                        { wrap = !wrap },
-                        variant = if (wrap) ButtonVariant.Surface else ButtonVariant.Ghost,
-                    )
-                }
-            }
+                    RoundButton(PhosphorIcons.Regular.TextAlignLeft, if (wrap) "Don't wrap lines" else "Wrap lines", { wrap = !wrap }, on = wrap)
+                },
+            )
+            // The counts are the change's whichever way it is shown (the whole file holds all of it).
+            ViewerTitle(path, merged ?: hunks)
             if (failed) {
                 Text(
                     "The whole file isn't available for this diff.",
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
                     style = NeoTypography.Caption,
                     color = colors.muted,
                 )
             }
-            Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
-            val list = Modifier.fillMaxSize()
-            // A long press selects code to copy; the line numbers and marks stay out of it.
-            SelectionContainer(list) {
-                if (wrap) {
-                    LazyColumn(list) { itemsIndexed(shown) { _, it -> DiffRow(it, digits, wrap = true) } }
-                } else {
-                    // One sideways scroll for all lines: the widest line sets the width.
-                    val widest = remember(lines) { lines.maxOfOrNull { it.text.length } ?: 0 }
-                    Box(list.horizontalScroll(rememberScrollState())) {
-                        LazyColumn(Modifier.widthIn(min = ((widest + digits + 4) * 7.6f + 40).dp).width(((widest + digits + 4) * 7.6f + 40).dp)) {
-                            itemsIndexed(shown) { _, it -> DiffRow(it, digits, wrap = false) }
+            val list = Modifier.fillMaxSize().navigationBarsPadding().padding(vertical = 8.dp)
+            Box(Modifier.fillMaxSize().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(sheetColor())) {
+                // A long press selects code to copy; the line numbers and marks stay out of it.
+                SelectionContainer(list) {
+                    if (wrap) {
+                        LazyColumn(Modifier.fillMaxSize()) { itemsIndexed(shown) { _, it -> DiffRow(it, digits, wrap = true) } }
+                    } else {
+                        // One sideways scroll for all lines: the widest line sets the width.
+                        val widest = remember(lines) { lines.maxOfOrNull { it.text.length } ?: 0 }
+                        Box(Modifier.fillMaxSize().horizontalScroll(rememberScrollState())) {
+                            LazyColumn(Modifier.widthIn(min = ((widest + digits + 4) * 7.6f + 40).dp).width(((widest + digits + 4) * 7.6f + 40).dp)) {
+                                itemsIndexed(shown) { _, it -> DiffRow(it, digits, wrap = false) }
+                            }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+/** A viewer's title over its sheet: the file's name in bold, its folder and the change's counts under it. */
+@Composable
+internal fun ViewerTitle(path: String?, lines: List<DiffLine>) {
+    val colors = NeoTheme.colors
+    val added = remember(lines) { lines.count { it.kind == "add" } }
+    val removed = remember(lines) { lines.count { it.kind == "remove" } }
+    Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            path?.substringAfterLast('/') ?: "Changes",
+            style = SectionTitle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val dir = path?.substringBeforeLast('/', "")
+            if (!dir.isNullOrEmpty()) {
+                Text(
+                    shortPath(dir),
+                    Modifier.weight(1f, fill = false),
+                    style = NeoTypography.Caption.copy(fontFamily = NeoTheme.fontFamilies.mono),
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (added > 0) Text("+$added", style = NeoTypography.Caption.copy(fontWeight = FontWeight.SemiBold), color = colors.success)
+            if (removed > 0) Text("−$removed", style = NeoTypography.Caption.copy(fontWeight = FontWeight.SemiBold), color = colors.danger)
         }
     }
 }

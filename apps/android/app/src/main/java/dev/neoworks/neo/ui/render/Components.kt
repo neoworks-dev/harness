@@ -60,6 +60,10 @@ import dev.neoworks.neo.protocol.TextComponent
 import dev.neoworks.neo.protocol.UnknownComponent
 import dev.neoworks.neo.protocol.stringOrNull
 import dev.neoworks.neo.ui.toneColor
+import dev.neoworks.neo.ui.OnCard
+import dev.neoworks.neo.ui.Pill
+import dev.neoworks.neo.ui.PillKind
+import dev.neoworks.neo.ui.SoftField
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 
@@ -98,24 +102,8 @@ fun gap(name: String?, default: Dp = 8.dp): Dp = when (name) {
 
 @Composable
 private fun CardView(card: CardComponent, modifier: Modifier) {
-    val tone = toneColor(card.tone)
-    Surface(
-        modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, tone ?: MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (card.title != null) {
-                Text(
-                    card.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = tone ?: LocalContentColor.current,
-                )
-            }
-            card.children.forEach { RenderComponent(it) }
-        }
+    TitledCard(card.title, card.tone, clear = false, modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { card.children.forEach { RenderComponent(it) } }
     }
 }
 
@@ -217,19 +205,10 @@ fun ButtonView(button: ButtonComponent, modifier: Modifier = Modifier) {
     val option = (button.args as? JsonObject)?.get("option").stringOrNull()
     val asksUser = button.action == ACTION_PERMIT || button.action == ACTION_CHOOSE
     when {
-        asksUser && option in allowing -> Button(onClick, modifier) { Text(label) }
-        asksUser && option in denying -> OutlinedButton(
-            onClick,
-            modifier,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
-        ) { Text(label) }
-        button.current == true -> FilledTonalButton(onClick, modifier) {
-            Icon(PhosphorIcons.Bold.Check, null, Modifier.size(18.dp))
-            Text(label, Modifier.padding(start = 6.dp))
-        }
-        asksUser -> FilledTonalButton(onClick, modifier) { Text(label) }
-        else -> OutlinedButton(onClick, modifier) { Text(label) }
+        asksUser && option in allowing -> Pill(label, onClick, modifier, PillKind.Primary)
+        asksUser && option in denying -> Pill(label, onClick, modifier, PillKind.Danger)
+        button.current == true -> Pill(label, onClick, modifier, icon = PhosphorIcons.Bold.Check)
+        else -> Pill(label, onClick, modifier)
     }
 
     if (asking) {
@@ -238,13 +217,16 @@ fun ButtonView(button: ButtonComponent, modifier: Modifier = Modifier) {
             onDismissRequest = { asking = false },
             title = { Text(button.label) },
             text = {
-                OutlinedTextField(
-                    text,
-                    { text = it },
-                    Modifier.fillMaxWidth(),
-                    singleLine = button.input?.multiline != true,
-                    minLines = if (button.input?.multiline == true) 3 else 1,
-                )
+                // On the dialog's own fill, as on a card.
+                OnCard {
+                    SoftField(
+                        text,
+                        { text = it },
+                        Modifier.fillMaxWidth(),
+                        singleLine = button.input?.multiline != true,
+                        minLines = if (button.input?.multiline == true) 3 else 1,
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {

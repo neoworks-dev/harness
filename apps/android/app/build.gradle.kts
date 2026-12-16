@@ -61,6 +61,8 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    // Projects' favicons and logos are SVG as often as not.
+    implementation(libs.coil.svg)
     implementation(libs.okhttp)
     // The home screen widget (glance/).
     implementation(libs.androidx.glance.appwidget)

@@ -82,6 +82,7 @@ import dev.neoworks.neo.ui.LocalTabBarSpace
 import dev.neoworks.neo.ui.TAB_BAR_HEIGHT
 import dev.neoworks.neo.ui.Tab
 import dev.neoworks.neo.ui.TabBar
+import dev.neoworks.neo.ui.TabGlyph
 import dev.neoworks.ui.NeoTheme
 
 private const val OVERVIEW = "overview"
@@ -300,9 +301,9 @@ fun HomeScreen(
     }
     val tabs = remember(githubCwd) {
         listOfNotNull(
-            Tab("Chats", TAB_CHATS, PhosphorIcons.Regular.ChatsCircle, PhosphorIcons.Fill.ChatsCircle),
-            Tab("Projects", TAB_PROJECTS, PhosphorIcons.Regular.Folders, PhosphorIcons.Fill.Folders),
-            Tab("Inbox", TAB_INBOX, PhosphorIcons.Regular.Tray, PhosphorIcons.Fill.Tray),
+            Tab("Chats", TAB_CHATS, PhosphorIcons.Regular.ChatsCircle, PhosphorIcons.Fill.ChatsCircle, TabGlyph.Chats),
+            Tab("Projects", TAB_PROJECTS, PhosphorIcons.Regular.Folders, PhosphorIcons.Fill.Folders, TabGlyph.Projects),
+            Tab("Inbox", TAB_INBOX, PhosphorIcons.Regular.Tray, PhosphorIcons.Fill.Tray, TabGlyph.Inbox),
             githubCwd?.let { Tab("GitHub", TAB_GITHUB, PhosphorIcons.Regular.GithubLogo, PhosphorIcons.Fill.GithubLogo) },
         )
     }
@@ -425,7 +426,13 @@ fun HomeScreen(
             }
             composable("inbox") { InboxScreen(onOpen = openChat) }
             composable("projects") {
-                ProjectsScreen(lists.projects, onOpen = openProject, onSpend = { nav.navigate("spend") })
+                ProjectsScreen(
+                    lists.projects,
+                    // Asked of the computer the project's chats are on.
+                    iconOf = { cwd -> latestMachineFor.value(cwd)?.let(app.machines::byId)?.assets?.projectIcon(cwd) },
+                    onOpen = openProject,
+                    onSpend = { nav.navigate("spend") },
+                )
             }
             composable("project") {
                 val cwd = project ?: return@composable
