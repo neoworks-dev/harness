@@ -1,5 +1,6 @@
-// The projects: every folder the chats work in, the last worked in first. One opens into its
-// chats; the spend, which is counted by project, is a button up top.
+// The projects: every folder the chats work in, the last worked in first (chats with no project
+// are not here, only under Chats). One opens into its chats; the spend, which is counted by
+// project, is a button up top.
 package dev.neoworks.neo.home
 
 import androidx.compose.foundation.background
@@ -73,7 +74,7 @@ fun ProjectsScreen(projects: List<Project>, iconOf: suspend (String) -> String?,
         PageSheet {
             if (projects.isEmpty()) {
                 Text(
-                    "Projects show up once there are chats.",
+                    "Folders you chat in show up here. Chats with no folder are under Chats.",
                     Modifier.align(Alignment.Center).padding(24.dp),
                     style = NeoTypography.BodySmall,
                     color = colors.muted,

@@ -54,10 +54,15 @@ import dev.neoworks.ui.tokens.NeoTypography
  */
 val LocalComputerOf = staticCompositionLocalOf<(String) -> String?> { { null } }
 
-/** A chat's project as its row says it: with the computer's name when there are several. */
+/**
+ * A chat's project as its row says it: with the computer's name when there are several. A chat
+ * without a project ([project] null) names only the computer, or nothing.
+ */
 @Composable
-fun whereLabel(session: String, project: String): String =
-    LocalComputerOf.current(session)?.let { "$it · $project" } ?: project
+fun whereLabel(session: String, project: String?): String? {
+    val computer = LocalComputerOf.current(session)
+    return listOfNotNull(computer, project).joinToString(" · ").ifEmpty { null }
+}
 
 /** A computer's connection in a few words, for its row. */
 fun connectionLine(state: BusState, sessions: Int): String = when (state) {

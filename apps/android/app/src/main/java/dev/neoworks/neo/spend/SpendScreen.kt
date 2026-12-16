@@ -39,7 +39,7 @@ import dev.neoworks.neo.home.LocalSidebarDocked
 import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.Outgoing
 import dev.neoworks.neo.protocol.Spend
-import dev.neoworks.neo.sessions.projectName
+import dev.neoworks.neo.sessions.projectLabel
 import dev.neoworks.neo.ui.HarnessIcon
 import dev.neoworks.neo.ui.hasHarnessIcon
 import dev.neoworks.neo.ui.render.BarChartView
@@ -168,7 +168,7 @@ private fun SpendBody(spend: Spend) {
             val chart = remember(spend.days) { chartNode(spend.days) }
             BarChartView(chart, Modifier)
         }
-        Ranking("Projects", spend.projects.map { Entry(projectName(it.cwd), chats(it.sessions), it.cost, harness = null) })
+        Ranking("Projects", spend.projects.map { Entry(projectLabel(it.cwd) ?: "No project", chats(it.sessions), it.cost, harness = null) })
         Ranking("Harnesses", spend.harnesses.map { Entry(it.harness, null, it.cost, harness = it.harness) })
     }
 }

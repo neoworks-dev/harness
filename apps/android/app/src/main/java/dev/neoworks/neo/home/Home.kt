@@ -45,6 +45,7 @@ import dev.neoworks.neo.github.Kind
 import dev.neoworks.neo.session.AgentScreen
 import dev.neoworks.neo.session.SessionScreen
 import dev.neoworks.neo.session.SessionViewModel
+import dev.neoworks.neo.sessions.isHome
 import dev.neoworks.neo.sessions.projectName
 import dev.neoworks.neo.terminal.TerminalScreen
 import dev.neoworks.neo.terminal.TerminalsViewModel
@@ -179,9 +180,10 @@ fun HomeScreen(
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.arguments?.getString("id")
     // The repository the GitHub tab opens: the picked project's, else the open chat's, else that
-    // of the chat open last.
-    val githubCwd = project
-        ?: (current ?: app.places.lastSession)?.let { id -> sessions.firstOrNull { it.id == id }?.cwd }
+    // of the chat open last. A chat without a project (in the home directory) has no repository.
+    val githubCwd = (project
+        ?: (current ?: app.places.lastSession)?.let { id -> sessions.firstOrNull { it.id == id }?.cwd })
+        ?.takeUnless(::isHome)
     // The computer a folder is on: the open chat's when it works there, else that of the newest
     // chat in it, else any.
     fun machineFor(cwd: String): String? {

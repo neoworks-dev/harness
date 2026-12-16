@@ -18,7 +18,7 @@ class Places(context: Context) {
     val pinned: StateFlow<Set<String>> = _pinned.asStateFlow()
 
     /** The project picked in the sidebar (a working directory); null for all of them. */
-    private val _project = MutableStateFlow(prefs.getString("project", null))
+    private val _project = MutableStateFlow(prefs.getString("project", null)?.takeUnless(::isHome))
     val project: StateFlow<String?> = _project.asStateFlow()
 
     /** The chat open last; the app opens into it. */
@@ -41,9 +41,11 @@ class Places(context: Context) {
         prefs.edit { putStringSet("pinned", next) }
     }
 
+    /** Picks [cwd]; null, or the home directory (where chats without a project are), picks none. */
     fun pickProject(cwd: String?) {
-        _project.value = cwd
-        prefs.edit { if (cwd == null) remove("project") else putString("project", cwd) }
+        val project = cwd?.takeUnless(::isHome)
+        _project.value = project
+        prefs.edit { if (project == null) remove("project") else putString("project", project) }
     }
 
     /** Forgets what points at sessions the daemon no longer has. */

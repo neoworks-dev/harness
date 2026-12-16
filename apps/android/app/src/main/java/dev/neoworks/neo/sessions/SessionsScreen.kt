@@ -305,8 +305,8 @@ private fun SearchGroupView(group: SearchGroup, onOpen: (String) -> Unit) {
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        group.info?.let {
-            Text(projectName(it.cwd), style = NeoTypography.Caption, color = colors.faint, maxLines = 1)
+        group.info?.let { projectLabel(it.cwd) }?.let {
+            Text(it, style = NeoTypography.Caption, color = colors.faint, maxLines = 1)
         }
         group.hits.forEach { hit ->
             val who = when (hit.kind) {
@@ -397,7 +397,7 @@ private fun EmptyState(connection: BusState, loading: Boolean) {
         } else {
             Icon(PhosphorIcons.Regular.Robot, null, size = 32.dp, tint = NeoTheme.colors.faint)
             Text(
-                if (connection is BusState.Connected) "No sessions yet. Start one on your desktop." else "Sessions show up once connected.",
+                if (connection is BusState.Connected) "No chats yet. Start one with the pencil above." else "Chats show up once connected.",
                 style = NeoTypography.BodySmall,
                 color = NeoTheme.colors.muted,
             )
@@ -452,7 +452,7 @@ private fun SessionRowView(row: SessionRow, now: Long, pinned: Boolean, onOpen: 
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    session.title ?: "Untitled session",
+                    session.title ?: "Untitled chat",
                     Modifier.weight(1f),
                     style = NeoTypography.Body.copy(
                         fontSize = 16.sp,
@@ -486,7 +486,7 @@ private fun SessionRowView(row: SessionRow, now: Long, pinned: Boolean, onOpen: 
                 val marked = hasHarnessIcon(session.harness)
                 if (marked) HarnessIcon(session.harness, size = 12.dp, mono = true, tint = colors.faint)
                 Text(
-                    listOfNotNull(whereLabel(session.id, projectName(session.cwd)), session.harness.takeUnless { marked }).joinToString(" · "),
+                    listOfNotNull(whereLabel(session.id, projectLabel(session.cwd)), session.harness.takeUnless { marked }).joinToString(" · "),
                     Modifier.weight(1f, fill = false),
                     style = NeoTypography.Caption,
                     color = colors.faint,

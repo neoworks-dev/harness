@@ -19,7 +19,7 @@ import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.StyleSpan
-import dev.neoworks.neo.sessions.projectName
+import dev.neoworks.neo.sessions.projectLabel
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
@@ -180,7 +180,7 @@ object Notifications {
 
     /** The status line by the app's name: what the chat wants, or that it's done and what it changed. */
     private fun statusLine(context: Context, info: SessionInfo, kind: NoteKind): String {
-        val project = projectName(info.cwd)
+        val project = projectLabel(info.cwd)
         val status = when (kind) {
             NoteKind.Asking -> context.getString(R.string.note_status_asking)
             NoteKind.Finished -> {
@@ -190,7 +190,7 @@ object Notifications {
                 context.getString(R.string.note_status_done) + changes
             }
         }
-        return "$status · $project"
+        return listOfNotNull(status, project).joinToString(" · ")
     }
 
     /** A circle in the tone with its glyph, as the notification's large icon. */

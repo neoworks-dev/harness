@@ -283,6 +283,9 @@ data class ContextPart(val kind: String, val tokens: Long, val count: Int = 0)
 data class ContextItem(val kind: String, val label: String, val tokens: Long, val seq: Long)
 
 @Serializable
+private data class ToolCallPayload(val app: String, val tool: String, val args: JsonObject? = null)
+
+@Serializable
 private data class LiveEndPayload(val app: String, val stream: String, val session: String? = null)
 
 // ---- Incoming ------------------------------------------------------------------------------
@@ -348,6 +351,11 @@ sealed interface Incoming {
     data class TerminalOutput(val terminal: String, val data: String) : Incoming
     /** An attached shell ended; [code] null when a signal ended it. */
     data class TerminalExited(val terminal: String, val code: Int?) : Incoming
+    /**
+     * The daemon asks the phone to run one of its tools (app.tool_call); the answer goes back as
+     * app.tool_result with the same [id]. [args] is an object.
+     */
+    data class ToolCall(val id: String, val app: String, val tool: String, val args: JsonObject) : Incoming
     /** Any other topic, or a known one whose payload didn't decode. */
     data class Other(val topic: String, val id: String?, val payload: JsonElement?) : Incoming
 
@@ -428,6 +436,9 @@ sealed interface Incoming {
                 "terminal.output" -> decode(TerminalOutputPayload.serializer()).let { TerminalOutput(it.terminal, it.data) }
                 "terminal.exited" -> decode(TerminalExitedPayload.serializer()).let { TerminalExited(it.terminal, it.code) }
                 "live.end" -> decode(LiveEndPayload.serializer()).let { LiveEnded(it.app, it.stream, it.session) }
+                "app.tool_call" -> decode(ToolCallPayload.serializer()).let {
+                    ToolCall(id ?: return null, it.app, it.tool, it.args ?: JsonObject(emptyMap()))
+                }
                 "github.result" -> GithubResult(id ?: return null, (payload as? JsonObject)?.get("value") ?: JsonNull)
                 "session.events" -> {
                     val record = decode(EventRecord.serializer())
@@ -557,9 +568,9 @@ object Outgoing {
         put("session", session)
     }
 
-    /** A new session working in [cwd]; replied to with session.info. */
-    fun sessionCreate(id: String, cwd: String): JsonObject = frame("session.create", id) {
-        put("cwd", cwd)
+    /** A new session working in [cwd], or in the computer's home directory without one; replied to with session.info. */
+    fun sessionCreate(id: String, cwd: String? = null): JsonObject = frame("session.create", id) {
+        if (cwd != null) put("cwd", cwd)
     }
 
     /** What the session's harnesses offer to set; replied to with session.settings_result. */

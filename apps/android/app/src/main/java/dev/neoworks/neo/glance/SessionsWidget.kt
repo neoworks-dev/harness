@@ -99,7 +99,7 @@ private fun ChatRow(context: Context, row: GlanceRow) {
         Column(GlanceModifier.defaultWeight()) {
             Text(row.title, style = TextStyle(color = GlanceTheme.colors.onSurface, fontSize = 14.sp, fontWeight = FontWeight.Medium), maxLines = 1)
             Text(
-                if (row.waiting) "${row.project} · waiting on you" else "${row.project} · working",
+                listOfNotNull(row.project, if (row.waiting) "waiting on you" else "working").joinToString(" · "),
                 style = TextStyle(color = GlanceTheme.colors.onSurfaceVariant, fontSize = 12.sp),
                 maxLines = 1,
             )

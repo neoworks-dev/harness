@@ -91,7 +91,8 @@ import dev.neoworks.neo.home.Shared
 import dev.neoworks.neo.protocol.SessionUsage
 import dev.neoworks.neo.protocol.TextComponent
 import dev.neoworks.neo.protocol.ViewItem
-import dev.neoworks.neo.sessions.projectName
+import dev.neoworks.neo.sessions.isHome
+import dev.neoworks.neo.sessions.projectLabel
 import dev.neoworks.neo.ui.render.LocalRenderEnv
 import dev.neoworks.neo.ui.render.OverlayHost
 import dev.neoworks.neo.home.LocalSidebarDocked
@@ -174,8 +175,8 @@ fun SessionScreen(
     Box(Modifier.fillMaxSize().background(NeoTheme.colors.canvas)) {
         Column(Modifier.fillMaxSize().aboveTabs()) {
             TopBar(
-                title = info?.title ?: "Session",
-                subtitle = listOfNotNull(info?.cwd?.let(::projectName), info?.harness).joinToString(" · "),
+                title = info?.title ?: "Chat",
+                subtitle = listOfNotNull(info?.cwd?.let(::projectLabel), info?.harness).joinToString(" · "),
                 usage = info?.usage,
                 loadContext = viewModel::context,
                 running = running,
@@ -184,7 +185,7 @@ fun SessionScreen(
                 onPanels = { showPanels = true },
                 changed = (info?.added ?: 0) + (info?.removed ?: 0) > 0,
                 onChanges = { showChanges = true },
-                onGithub = info?.cwd?.let { cwd -> { onOpenGithub(cwd) } },
+                onGithub = info?.cwd?.takeUnless(::isHome)?.let { cwd -> { onOpenGithub(cwd) } },
                 onTerminal = onOpenTerminal,
                 onSettings = { showSettings = true },
                 onMenu = onMenu,

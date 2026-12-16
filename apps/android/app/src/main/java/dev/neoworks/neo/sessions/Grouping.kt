@@ -71,13 +71,22 @@ fun shortPath(cwd: String): String {
     return if (parts.size <= 3) path else "…/" + parts.takeLast(2).joinToString("/")
 }
 
+/**
+ * Whether [cwd] is a user's home directory. A chat made without a project starts there, so it is
+ * how a general chat is told from one working in a folder.
+ */
+fun isHome(cwd: String): Boolean = Regex("^/(home|Users)/[^/]+$").matches(cwd.trimEnd('/'))
+
 /** The project a session works in: its directory's last name. */
 fun projectName(cwd: String): String {
     val path = cwd.trimEnd('/')
     if (path.isEmpty()) return "/"
-    if (Regex("^/(home|Users)/[^/]+$").matches(path)) return "~"
+    if (isHome(path)) return "~"
     return path.substringAfterLast('/')
 }
+
+/** [projectName], or null for a general chat (one in the home directory), which has no project to name. */
+fun projectLabel(cwd: String): String? = if (isHome(cwd)) null else projectName(cwd)
 
 /** How long ago, in a few characters: now, 5m, 3h, 2d, 6w. */
 fun ago(then: Long, now: Long): String {

@@ -1,7 +1,8 @@
-// What the sidebar lists, as plain functions: the projects (the sessions' working directories),
-// then Pinned, Active (asking, working, a reply not read yet or ended a moment ago; not pinned) and
-// the picked project's other chats. A
-// chat is listed once, in the first of those it belongs to; subagents fold into their parent.
+// What the sidebar lists, as plain functions: the projects (the sessions' working directories,
+// except the home directory, where chats without a project live), then Pinned, Active (asking,
+// working, a reply not read yet or ended a moment ago; not pinned) and the picked project's other
+// chats. A chat is listed once, in the first of those it belongs to; subagents fold into their
+// parent.
 package dev.neoworks.neo.sessions
 
 import dev.neoworks.neo.protocol.SessionInfo
@@ -40,7 +41,8 @@ fun sidebar(
     val groups = groupSessions(sessions)
     val rows = (groups.needsAnswer + groups.working + groups.yourTurn + groups.recent)
         .sortedByDescending { it.info.lastActivity }
-    val projects = rows.groupBy { it.info.cwd.trimEnd('/') }.map { (cwd, chats) ->
+    // A chat in the home directory has no project: it is only a chat.
+    val projects = rows.filterNot { isHome(it.info.cwd) }.groupBy { it.info.cwd.trimEnd('/') }.map { (cwd, chats) ->
         Project(
             cwd = cwd,
             name = projectName(cwd),
@@ -63,7 +65,8 @@ fun sidebar(
             .thenByDescending { it.info.lastActivity },
     )
     val shown = (pinnedRows + active).mapTo(HashSet()) { it.info.id }
-    val picked = project?.trimEnd('/')
+    // A picked home directory (left over from before general chats were told apart) is no project.
+    val picked = project?.trimEnd('/')?.takeUnless(::isHome)
     val chats = rows.filter { it.info.id !in shown && (picked == null || it.info.cwd.trimEnd('/') == picked) }
     return SidebarLists(projects, pinnedRows, active, chats, rows.sumOf { it.asking })
 }

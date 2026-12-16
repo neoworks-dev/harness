@@ -34,7 +34,7 @@ import com.adamglin.phosphoricons.regular.CheckCircle
 import com.adamglin.phosphoricons.regular.List
 import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.sessions.groupSessions
-import dev.neoworks.neo.sessions.projectName
+import dev.neoworks.neo.sessions.projectLabel
 import dev.neoworks.neo.session.AskItem
 import dev.neoworks.neo.session.SessionViewModel
 import dev.neoworks.neo.session.rememberItemEnv
@@ -80,7 +80,7 @@ fun InboxScreen(onOpen: (String) -> Unit) {
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             items(asking, key = { it.id }) { session ->
-                Questions(app, session.id, session.title ?: "Untitled session", projectName(session.cwd), onOpen)
+                Questions(app, session.id, session.title ?: "Untitled chat", projectLabel(session.cwd), onOpen)
             }
         }
         } }
@@ -89,7 +89,7 @@ fun InboxScreen(onOpen: (String) -> Unit) {
 
 /** One chat's open questions under its title; the title opens the chat. */
 @Composable
-private fun Questions(app: NeoApp, id: String, title: String, project: String, onOpen: (String) -> Unit) {
+private fun Questions(app: NeoApp, id: String, title: String, project: String?, onOpen: (String) -> Unit) {
     val viewModel: SessionViewModel = viewModel(key = "inbox:$id", factory = SessionViewModel.factory(app, id))
     val state by viewModel.state.collectAsStateWithLifecycle()
     val imageUrl: suspend (String) -> String? = remember(app, id) { { src -> app.assetsOf(id)?.imageUrl(src) } }
@@ -105,7 +105,7 @@ private fun Questions(app: NeoApp, id: String, title: String, project: String, o
         ) {
             Column(Modifier.weight(1f)) {
                 Text(title, style = NeoTypography.Body.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(project, style = NeoTypography.Caption, color = colors.faint)
+                project?.let { Text(it, style = NeoTypography.Caption, color = colors.faint) }
             }
             Icon(PhosphorIcons.Regular.CaretRight, "Open the chat", size = 14.dp, tint = colors.faint)
         }

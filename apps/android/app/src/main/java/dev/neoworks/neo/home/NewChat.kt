@@ -1,7 +1,8 @@
-// A new chat from the phone: an empty chat with the usual composer. Where it works (a project)
-// and who answers (an agent) are two pills over it, each opening a sheet. Sending makes the
-// session (session.create), switches its agent with /harness when another one was picked
-// (commands are inputs like any other), sends the message and opens the chat.
+// A new chat from the phone: an empty chat with the usual composer. Where it works (a project, a
+// folder; none for a plain chat) and who answers (an agent) are two pills over it, each opening a
+// sheet. Sending makes the session (session.create, without a folder when no project is picked:
+// the computer starts it in its home directory), switches its agent with /harness when another one
+// was picked (commands are inputs like any other), sends the message and opens the chat.
 package dev.neoworks.neo.home
 
 import androidx.compose.foundation.background
@@ -70,6 +71,7 @@ import dev.neoworks.neo.protocol.HarnessInfo
 import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.Outgoing
 import dev.neoworks.neo.session.Composer
+import dev.neoworks.neo.sessions.isHome
 import dev.neoworks.neo.sessions.projectName
 import dev.neoworks.neo.sessions.sidebar
 import dev.neoworks.ui.Icon
@@ -94,7 +96,8 @@ fun NewChatScreen(
     val sessions by app.sessionStore.sessions.collectAsStateWithLifecycle()
     val picked by app.places.project.collectAsStateWithLifecycle()
     val projects = remember(sessions) { sidebar(sessions, emptySet(), null).projects }
-    var cwd by rememberSaveable { mutableStateOf(share?.cwd ?: picked ?: projects.firstOrNull()?.cwd ?: "") }
+    // The project the chat works in: a share's, else the one picked in the sidebar, else none.
+    var cwd by rememberSaveable { mutableStateOf(share?.cwd ?: picked ?: "") }
     var harness by rememberSaveable { mutableStateOf<String?>(null) }
     // The computer the chat is made on: the share's, else the one the project is on, else any.
     val machines by app.machines.list.collectAsStateWithLifecycle()
@@ -114,24 +117,19 @@ fun NewChatScreen(
         val reply = runCatching { bus.request { Outgoing.harnessesList(it) } }.getOrNull()
         harnesses = (reply as? Incoming.Harnesses)?.harnesses.orEmpty().filter { it.installed }
     }
-    // The sessions come after the screen: the first project once there is one.
-    LaunchedEffect(projects) { if (cwd.isEmpty()) cwd = picked ?: projects.firstOrNull()?.cwd ?: "" }
     // A share that says where (an issue from GitHub's page) picks it, on an open screen too.
     LaunchedEffect(share?.cwd) { share?.cwd?.let { cwd = it } }
 
-    val ready = cwd.trim().startsWith("/")
+    // None for a plain chat (or a path typed half way): the computer starts it in its home directory.
+    val project = cwd.trim().takeIf { it.startsWith("/") && !isHome(it) }
     fun start(text: String, images: List<String>) {
-        if (!ready) {
-            sheet = "project"
-            return
-        }
         busy = true
         error = null
         scope.launch {
             runCatching {
                 val on = machine ?: error("no computer is paired")
                 val bus = on.bus
-                val created = bus.request { Outgoing.sessionCreate(it, cwd.trim()) } as Incoming.SessionCreated
+                val created = bus.request { Outgoing.sessionCreate(it, project) } as Incoming.SessionCreated
                 val id = created.session.id
                 // Its screen opens before the computer's list has it.
                 app.machines.place(id, on.id)
@@ -170,10 +168,10 @@ fun NewChatScreen(
             if (busy) {
                 LoadingSpinner(color = colors.muted)
             } else {
-                Text("What should we work on?", style = PageTitle.copy(textAlign = TextAlign.Center))
+                Text("What can I help with?", style = PageTitle.copy(textAlign = TextAlign.Center))
                 // Wraps when the computer, project and agent don't fit on one line.
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill(PhosphorIcons.Regular.Folder, if (ready) projectName(cwd.trim()) else "Pick a project") { sheet = "project" }
+                    Pill(PhosphorIcons.Regular.Folder, project?.let(::projectName) ?: "No project") { sheet = "project" }
                     if (machines.size > 1) Pill(PhosphorIcons.Regular.Desktop, machine?.name ?: "Computer") { sheet = "computer" }
                     if (harnesses.isNotEmpty()) Pill(null, agentTitle, harness) { sheet = "agent" }
                 }
@@ -201,6 +199,10 @@ fun NewChatScreen(
         "project" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = colors.canvas) {
             Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 SheetTitle("Project")
+                Choice("No project", "Just a chat, not tied to a folder", project == null) {
+                    cwd = ""
+                    sheet = null
+                }
                 projects.forEach { p ->
                     val on = machineOfCwd(p.cwd)
                     val where = if (machines.size > 1) listOfNotNull(machines.firstOrNull { it.id == on }?.name, p.cwd).joinToString(" · ") else p.cwd
@@ -210,7 +212,7 @@ fun NewChatScreen(
                         sheet = null
                     }
                 }
-                PathField(cwd, { cwd = it }) { if (ready) sheet = null }
+                PathField(cwd, { cwd = it }) { sheet = null }
             }
         }
         "computer" -> ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = colors.canvas) {

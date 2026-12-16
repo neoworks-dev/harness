@@ -56,6 +56,35 @@ class SidebarTest {
     }
 
     @Test
+    fun chatsInTheHomeDirectoryAreNotProjects() {
+        val lists = sidebar(
+            listOf(
+                session("plain", "/home/moritz", 30),
+                session("mac", "/Users/moritz/", 20),
+                session("code", "/w/a", 10),
+            ),
+            emptySet(),
+            null,
+        )
+        assertEquals(listOf("a"), lists.projects.map { it.name })
+        assertEquals(1, lists.projects.single().chats)
+        // They are still chats: listed with the rest when no project is picked.
+        assertEquals(listOf("plain", "mac", "code"), lists.chats.map { it.info.id })
+    }
+
+    @Test
+    fun aPickedHomeDirectoryPicksNoProject() {
+        val lists = sidebar(listOf(session("plain", "/home/moritz", 2), session("code", "/w/a", 1)), emptySet(), "/home/moritz")
+        assertEquals(listOf("plain", "code"), lists.chats.map { it.info.id })
+    }
+
+    @Test
+    fun aPickedProjectListsOnlyItsChats() {
+        val lists = sidebar(listOf(session("plain", "/home/moritz", 2), session("code", "/w/a", 1)), emptySet(), "/w/a")
+        assertEquals(listOf("code"), lists.chats.map { it.info.id })
+    }
+
+    @Test
     fun aChatIsListedOnceFirstPinnedThenActiveThenTheProjects() {
         val lists = sidebar(
             listOf(

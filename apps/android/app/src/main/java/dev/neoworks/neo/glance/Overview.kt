@@ -3,13 +3,14 @@
 package dev.neoworks.neo.glance
 
 import dev.neoworks.neo.protocol.SessionInfo
-import dev.neoworks.neo.sessions.projectName
+import dev.neoworks.neo.sessions.projectLabel
 
 /** One chat as the widget lists it; [doing]: its latest line (what it works on now), if any. */
 data class GlanceRow(
     val id: String,
     val title: String,
-    val project: String,
+    /** The folder it works in; null for a chat without a project. */
+    val project: String?,
     val waiting: Boolean,
     val doing: String? = null,
 ) {
@@ -42,7 +43,7 @@ fun overviewOf(sessions: List<SessionInfo>, limit: Int = 5): Overview {
     val running = top.filter { it.running && (it.asking ?: 0) == 0 }.sortedByDescending { it.lastActivity }
     val rows = (waiting.map { it to true } + running.map { it to false }).take(limit).map { (s, asking) ->
         val doing = s.preview?.lineSequence()?.map { it.trim() }?.firstOrNull { it.isNotEmpty() }?.take(DOING_MAX)
-        GlanceRow(s.id, s.title?.takeIf { it.isNotBlank() } ?: "New chat", projectName(s.cwd), asking, doing)
+        GlanceRow(s.id, s.title?.takeIf { it.isNotBlank() } ?: "New chat", projectLabel(s.cwd), asking, doing)
     }
     return Overview(running.size + waiting.count { it.running }, waiting.size, rows)
 }

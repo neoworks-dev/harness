@@ -71,6 +71,8 @@ import dev.neoworks.neo.sessions.Project
 import dev.neoworks.neo.sessions.SessionRow
 import dev.neoworks.neo.sessions.SidebarLists
 import dev.neoworks.neo.sessions.ago
+import dev.neoworks.neo.sessions.isHome
+import dev.neoworks.neo.sessions.projectLabel
 import dev.neoworks.neo.sessions.projectName
 import dev.neoworks.ui.Icon
 import dev.neoworks.ui.IconButton
@@ -141,10 +143,13 @@ fun Drawer(
                 item(key = "spend") { NavRow(PhosphorIcons.Regular.CurrencyDollar, "Spend", onClick = actions::openSpend) }
             }
 
-            item(key = "project") {
-                ProjectPicker(project, lists.projects, picking, onToggle = { picking = !picking }) {
-                    actions.pickProject(it)
-                    picking = false
+            // Only once there are folders to pick: until then the chats are all there is.
+            if (project != null || lists.projects.isNotEmpty()) {
+                item(key = "project") {
+                    ProjectPicker(project, lists.projects, picking, onToggle = { picking = !picking }) {
+                        actions.pickProject(it)
+                        picking = false
+                    }
                 }
             }
             rows("pinned", "Pinned", lists.pinned, pinned, current, now, showProject = true, actions)
@@ -211,7 +216,7 @@ private fun ProjectPicker(project: String?, projects: List<Project>, open: Boole
             Column(Modifier.weight(1f)) {
                 Text("Project", style = NeoTypography.Caption, color = colors.faint)
                 Text(
-                    project?.let(::projectName) ?: "All projects",
+                    project?.let(::projectName) ?: "All chats",
                     style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.Medium),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -221,7 +226,7 @@ private fun ProjectPicker(project: String?, projects: List<Project>, open: Boole
         }
         AnimatedVisibility(open) {
             Column(Modifier.padding(bottom = 6.dp)) {
-                ProjectOption("All projects", null, project == null, busy = 0) { onPick(null) }
+                ProjectOption("All chats", null, project == null, busy = 0) { onPick(null) }
                 projects.forEach { p ->
                     ProjectOption(p.name, "${p.chats}", project?.trimEnd('/') == p.cwd, p.busy) { onPick(p.cwd) }
                 }
@@ -299,9 +304,12 @@ private fun ChatRow(row: SessionRow, pinned: Boolean, selected: Boolean, now: Lo
                 menu = false
                 actions.togglePin(row.info.id)
             }
-            MenuItem("Open in GitHub", PhosphorIcons.Regular.GithubLogo) {
-                menu = false
-                actions.openGithub(row.info.cwd)
+            // A chat without a project has no repository.
+            if (!isHome(row.info.cwd)) {
+                MenuItem("Open in GitHub", PhosphorIcons.Regular.GithubLogo) {
+                    menu = false
+                    actions.openGithub(row.info.cwd)
+                }
             }
             MenuItem("Copy session id", PhosphorIcons.Regular.Copy) {
                 menu = false
@@ -361,7 +369,7 @@ private fun ChatRowContent(
         }
         Column(Modifier.weight(1f)) {
             Text(
-                session.title ?: "Untitled session",
+                session.title ?: "Untitled chat",
                 style = NeoTypography.BodySmall.copy(
                     fontSize = 14.sp,
                     fontWeight = if (unseen || row.asking > 0 || selected) FontWeight.SemiBold else FontWeight.Normal,
@@ -369,9 +377,10 @@ private fun ChatRowContent(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (showProject) {
+            val where = if (showProject) whereLabel(session.id, projectLabel(session.cwd)) else null
+            if (where != null) {
                 Text(
-                    whereLabel(session.id, projectName(session.cwd)),
+                    where,
                     style = NeoTypography.Caption.copy(fontSize = 12.sp),
                     color = colors.faint,
                     maxLines = 1,

@@ -4,9 +4,14 @@ import dev.neoworks.neo.protocol.SessionInfo
 import dev.neoworks.neo.sessions.SessionRow
 import dev.neoworks.neo.sessions.ago
 import dev.neoworks.neo.sessions.groupSessions
+import dev.neoworks.neo.sessions.isHome
+import dev.neoworks.neo.sessions.projectLabel
 import dev.neoworks.neo.sessions.projectName
 import dev.neoworks.neo.sessions.shortPath
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GroupingTest {
@@ -74,6 +79,19 @@ class GroupingTest {
         assertEquals("harness", projectName("/home/moritz/Documents/neoworks/harness/"))
         assertEquals("~", projectName("/home/moritz"))
         assertEquals("/", projectName("/"))
+    }
+
+    @Test
+    fun onlyAUsersHomeDirectoryIsHome() {
+        assertTrue(isHome("/home/moritz"))
+        assertTrue(isHome("/Users/moritz/"))
+        assertFalse(isHome("/home/moritz/neo"))
+        assertFalse(isHome("/home"))
+        assertFalse(isHome("/"))
+        assertFalse(isHome("/work"))
+        // A general chat has no project to name.
+        assertNull(projectLabel("/home/moritz"))
+        assertEquals("harness", projectLabel("/home/moritz/harness"))
     }
 
     @Test
