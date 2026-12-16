@@ -294,7 +294,7 @@ private fun SearchGroupView(group: SearchGroup, onOpen: (String) -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
-            .pressable({ onOpen(group.session) })
+            .pressable({ onOpen(group.session) }, shape = RoundedCornerShape(NeoRadius.Card))
             .clip(RoundedCornerShape(NeoRadius.Card))
             .padding(vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -431,7 +431,7 @@ private fun SessionRowView(row: SessionRow, now: Long, pinned: Boolean, onOpen: 
         Modifier
             .padding(bottom = 8.dp)
             .fillMaxWidth()
-            .pressable({ onOpen(session.id) }, onLongClick = { onPin(session.id) })
+            .pressable({ onOpen(session.id) }, onLongClick = { onPin(session.id) }, shape = RoundedCornerShape(CARD_RADIUS))
             .clip(RoundedCornerShape(CARD_RADIUS))
             .background(cardColor())
             .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),

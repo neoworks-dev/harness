@@ -48,6 +48,8 @@ import com.adamglin.phosphoricons.regular.GitMerge
 import com.adamglin.phosphoricons.regular.GitPullRequest
 import com.adamglin.phosphoricons.regular.RadioButton
 import com.adamglin.phosphoricons.regular.WarningCircle
+import dev.neoworks.neo.ui.SectionTitle
+import dev.neoworks.neo.ui.cardColor
 import dev.neoworks.neo.ui.render.RenderBlocks
 import dev.neoworks.ui.Button
 import dev.neoworks.ui.ButtonSize
@@ -61,34 +63,6 @@ import dev.neoworks.ui.tokens.NeoTypography
 
 /** How long ago in words: `just now`, `5m ago`, `3d ago`. */
 fun since(ms: Long, now: Long): String = dev.neoworks.neo.sessions.ago(ms, now).let { if (it == "now") "just now" else "$it ago" }
-
-/** The top of a GitHub page: back, a title over a line under it, and what the page offers at the end. */
-@Composable
-fun GhTopBar(title: String, subtitle: String?, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
-    val colors = NeoTheme.colors
-    Column(Modifier.fillMaxWidth().background(colors.canvas).statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            IconButton(PhosphorIcons.Regular.ArrowLeft, "Back", onBack)
-            Column(Modifier.weight(1f)) {
-                Text(
-                    title,
-                    style = NeoTypography.Body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!subtitle.isNullOrEmpty()) {
-                    Text(subtitle, style = NeoTypography.Caption, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-            actions()
-        }
-        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
-    }
-}
 
 /** The mark of a state, as github.com has it: open green, merged and closed issues violet, a closed pull request red, a draft muted. */
 @Composable
@@ -217,8 +191,8 @@ fun GhField(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = minHeight.dp)
-            .clip(RoundedCornerShape(NeoRadius.Control))
-            .background(colors.sunken)
+            .clip(RoundedCornerShape(16.dp))
+            .background(cardColor())
             .padding(horizontal = 12.dp, vertical = 12.dp),
         textStyle = style,
         singleLine = singleLine,
@@ -233,13 +207,8 @@ fun GhField(
     )
 }
 
-/** A small caps heading over a block of the page. */
+/** A heading over a block of the page. */
 @Composable
 fun GhSection(title: String, modifier: Modifier = Modifier) {
-    Text(
-        title.uppercase(),
-        modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp),
-        style = NeoTypography.Label,
-        color = NeoTheme.colors.muted,
-    )
+    Text(title, modifier.padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 10.dp), style = SectionTitle)
 }

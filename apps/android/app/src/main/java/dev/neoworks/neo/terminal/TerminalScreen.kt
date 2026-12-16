@@ -203,6 +203,8 @@ private fun Switcher(state: TerminalsState, project: String, folder: String?, vi
             containerColor = colors.surface,
             shape = RoundedCornerShape(16.dp),
             border = BorderStroke(1.dp, colors.line),
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
         ) {
             fun pick(tab: String) {
                 open = false

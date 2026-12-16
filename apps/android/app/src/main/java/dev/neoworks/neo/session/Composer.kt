@@ -23,7 +23,15 @@ import dev.neoworks.neo.protocol.SlashCommand
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,7 +40,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -141,12 +152,6 @@ fun Composer(
     commands: List<SlashCommand> = emptyList(),
     /** Writes out a recording (base64, format); null when it failed. */
     transcribe: suspend (String, String) -> String? = { _, _ -> null },
-    /** The approvals mode (ask, review, edits, auto); null hides the picker. */
-    approvals: String? = null,
-    onApprovals: (String) -> Unit = {},
-    /** The agent's effort and the levels it takes; null hides the picker. */
-    effort: ConfigOption? = null,
-    onEffort: (String) -> Unit = {},
     /** Takes the user's queued messages back out of the queue, oldest first. */
     unqueue: (suspend () -> List<String>)? = null,
     /** Shared from another app: its text goes in the field and its pictures are attached, once. */
@@ -169,7 +174,6 @@ fun Composer(
     val scope = rememberCoroutineScope()
     val field = rememberSaveable(session, saver = TextFieldState.Saver) { TextFieldState() }
     val text = field.text.toString()
-    var steer by rememberSaveable(session) { mutableStateOf(false) }
     val attachments = remember(session) { mutableStateListOf<Attachment>() }
     val suggestions = remember(text, commands) { slashSuggestions(text, commands).take(6) }
 
@@ -268,12 +272,11 @@ fun Composer(
 
     val uploading = attachments.any { it.path == null && !it.failed }
     val ready = (text.isNotBlank() || attachments.any { it.path != null }) && !uploading
-    fun send() {
+    fun send(steer: Boolean) {
         haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         onSend(text.trim(), running && steer, attachments.mapNotNull { it.path })
         field.clearText()
         attachments.clear()
-        steer = false
     }
 
     // Held on Send: what is typed goes later, at a time picked in a sheet. Not with pictures: the
@@ -284,7 +287,6 @@ fun Composer(
         scheduling = false
         onSchedule?.invoke(text.trim(), at)
         field.clearText()
-        steer = false
     }
 
     Column(
@@ -365,7 +367,6 @@ fun Composer(
                                     recording -> "Listening… tap the mic to stop"
                                     transcribing -> "Writing out what you said…"
                                     !running -> "Ask neo"
-                                    steer -> "Tell the running turn…"
                                     else -> "For after this turn…"
                                 },
                                 style = NeoTypography.Body,
@@ -378,6 +379,10 @@ fun Composer(
                     }
                 },
             )
+                // The way out of hands-free, beside the mic that answers in it.
+                if (handsFree.on) {
+                    PillButton(PhosphorIcons.Fill.Headphones, "Turn hands-free off", ::toggleHandsFree, fill = colors.success, tint = colors.onFill)
+                }
                 val listening = recording || handsFree.phase == HandsFreePhase.Listening
                 if (transcribing || handsFree.phase == HandsFreePhase.Sending) {
                     Box(Modifier.size(PILL_BUTTON), contentAlignment = Alignment.Center) { LoadingSpinner(size = 18.dp, color = colors.muted) }
@@ -390,42 +395,39 @@ fun Composer(
                         tint = if (listening) colors.danger else colors.text,
                     )
                 }
-                // One round ink button, as Claude's: Send with something to send, Stop while a turn
-                // runs, else hands-free.
-                when {
-                    uploading -> Box(Modifier.size(PILL_BUTTON), contentAlignment = Alignment.Center) {
-                        LoadingSpinner(size = 18.dp, color = colors.muted)
-                    }
-                    ready -> PillButton(
-                        PhosphorIcons.Bold.ArrowUp,
-                        if (running && !steer) "Queue" else "Send",
-                        ::send,
-                        fill = colors.fill,
-                        tint = colors.onFill,
-                        onLongClick = if (canSchedule) ({ scheduling = true }) else null,
-                    )
-                    running -> PillButton(PhosphorIcons.Fill.Stop, "Stop the turn", onStop, fill = colors.fill, tint = colors.onFill)
-                    else -> PillButton(
-                        if (handsFree.on) PhosphorIcons.Bold.Waveform else PhosphorIcons.Regular.Waveform,
-                        if (handsFree.on) "Turn hands-free off" else "Hands-free: read replies aloud and listen",
-                        ::toggleHandsFree,
-                        fill = if (handsFree.on) colors.success else colors.fill,
-                        tint = colors.onFill,
-                    )
+                // While a turn runs, a message waits for it to end; this one goes into the turn now.
+                if (running && ready) {
+                    PillButton(PhosphorIcons.Regular.Lightning, "Steer now", { send(steer = true) }, fill = colors.sunken, tint = colors.text)
                 }
-            }
-            // The options, always in sight under the field: the approvals mode, Queue or Steer while a
-            // turn runs, and a way out of hands-free while it is on (the ink button is Stop then).
-            if (effort != null || approvals != null || running || handsFree.on) Row(
-                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (effort != null) EffortPicker(effort, onEffort)
-                if (approvals != null) ApprovalsPicker(approvals, onApprovals, compact = false)
-                if (running) ModeToggle(steer) { steer = it }
-                if (handsFree.on) {
-                    IconButton(PhosphorIcons.Fill.Headphones, "Turn hands-free off", ::toggleHandsFree, variant = ButtonVariant.Surface, size = ButtonSize.Small)
+                // One round ink button, as Claude's: Send (Queue while a turn runs) with something to
+                // send, Stop while a turn runs, else hands-free. One button, so its icon animates.
+                if (uploading) {
+                    Box(Modifier.size(PILL_BUTTON), contentAlignment = Alignment.Center) { LoadingSpinner(size = 18.dp, color = colors.muted) }
+                } else {
+                    val icon = when {
+                        ready -> PhosphorIcons.Bold.ArrowUp
+                        running -> PhosphorIcons.Fill.Stop
+                        handsFree.on -> PhosphorIcons.Bold.Waveform
+                        else -> PhosphorIcons.Regular.Waveform
+                    }
+                    val label = when {
+                        ready -> if (running) "Queue" else "Send"
+                        running -> "Stop the turn"
+                        handsFree.on -> "Turn hands-free off"
+                        else -> "Hands-free: read replies aloud and listen"
+                    }
+                    PillButton(
+                        icon,
+                        label,
+                        when {
+                            ready -> ({ send(steer = false) })
+                            running -> onStop
+                            else -> ::toggleHandsFree
+                        },
+                        fill = if (!ready && !running && handsFree.on) colors.success else colors.fill,
+                        tint = colors.onFill,
+                        onLongClick = if (ready && canSchedule) ({ scheduling = true }) else null,
+                    )
                 }
             }
         }
@@ -445,162 +447,29 @@ private fun PillButton(
     tint: Color,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val fillNow by animateColorAsState(fill, tween(200), label = "pillFill")
+    val tintNow by animateColorAsState(tint, tween(200), label = "pillTint")
     Box(
         Modifier
             .size(PILL_BUTTON)
-            .pressable(onClick, onLongClick)
+            .pressable(onClick, onLongClick, shape = CircleShape)
             .clip(CircleShape)
-            .background(fill)
+            .background(fillNow)
             .semantics {
                 contentDescription = label
                 role = Role.Button
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon, null, size = 20.dp, tint = tint)
-    }
-}
-
-/** Queue (wait for the turn) or Steer (into the turn now), as two small segments. */
-@Composable
-private fun ModeToggle(steer: Boolean, onChange: (Boolean) -> Unit) {
-    val colors = NeoTheme.colors
-    Row(
-        Modifier.clip(CircleShape).background(colors.sunken).padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Segment("Queue", PhosphorIcons.Regular.Queue, !steer) { onChange(false) }
-        Segment("Steer", PhosphorIcons.Regular.Lightning, steer) { onChange(true) }
-    }
-}
-
-@Composable
-private fun Segment(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, selected: Boolean, onClick: () -> Unit) {
-    val colors = NeoTheme.colors
-    Row(
-        Modifier
-            .clip(CircleShape)
-            .background(if (selected) colors.surface else colors.sunken)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        val tint = if (selected) colors.text else colors.muted
-        // Only the picked one is named: the row keeps room for the rest of the bar.
-        Icon(icon, if (selected) null else label, size = 14.dp, tint = tint)
-        if (selected) Text(label, style = NeoTypography.Caption, color = tint)
-    }
-}
-
-private class Approval(val value: String, val label: String, val description: String, val icon: ImageVector)
-
-private val APPROVALS = listOf(
-    Approval("ask", "Ask", "Edits are previewed first; commands ask", PhosphorIcons.Regular.ShieldCheck),
-    Approval("review", "Review", "Each edit is written, then kept or reverted", PhosphorIcons.Regular.Eye),
-    Approval("edits", "Edits", "Edits go ahead, reviewed after the turn; commands ask", PhosphorIcons.Regular.PencilSimple),
-    Approval("auto", "Auto", "Nothing asks", PhosphorIcons.Regular.FastForward),
-)
-
-/** What the agents ask before they act, as a chip that opens the four modes. */
-@Composable
-private fun EffortPicker(option: ConfigOption, onPick: (String) -> Unit) {
-    val colors = NeoTheme.colors
-    var open by remember { mutableStateOf(false) }
-    val current = option.values.firstOrNull { it.value == option.current }
-    Box {
-        Row(
-            Modifier
-                .clip(CircleShape)
-                .background(colors.sunken)
-                .clickable { open = true }
-                .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Icon(PhosphorIcons.Regular.Brain, null, size = 14.dp, tint = colors.text)
-            Text(current?.name ?: option.current ?: "Effort", style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium))
-            Icon(PhosphorIcons.Regular.CaretUp, null, size = 10.dp, tint = colors.faint)
-        }
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = colors.surface,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, colors.line),
-        ) {
-            Text("Effort", Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = NeoTypography.Caption, color = colors.muted)
-            option.values.forEach { value ->
-                val picked = value.value == option.current
-                Row(
-                    Modifier
-                        .widthIn(min = 200.dp, max = 300.dp)
-                        .clickable {
-                            open = false
-                            if (!picked) onPick(value.value)
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(value.name, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.Medium))
-                        value.description?.let { Text(it, style = NeoTypography.Caption, color = colors.muted) }
-                    }
-                    if (picked) Icon(PhosphorIcons.Bold.Check, "Current", size = 14.dp, tint = colors.accent)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ApprovalsPicker(current: String, onPick: (String) -> Unit, compact: Boolean = false) {
-    val colors = NeoTheme.colors
-    var open by remember { mutableStateOf(false) }
-    val mode = APPROVALS.firstOrNull { it.value == current } ?: APPROVALS.first()
-    Box {
-        Row(
-            Modifier
-                .clip(CircleShape)
-                .background(if (mode.value == "auto") colors.warningSoft else colors.sunken)
-                .clickable { open = true }
-                .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            val tint = if (mode.value == "auto") colors.warning else colors.text
-            Icon(mode.icon, if (compact) mode.label else null, size = 14.dp, tint = tint)
-            if (!compact) Text(mode.label, style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium), color = tint)
-            Icon(PhosphorIcons.Regular.CaretUp, null, size = 10.dp, tint = colors.faint)
-        }
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = colors.surface,
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, colors.line),
-        ) {
-            APPROVALS.forEach { option ->
-                Row(
-                    Modifier
-                        .widthIn(min = 240.dp, max = 300.dp)
-                        .clickable {
-                            open = false
-                            if (option.value != current) onPick(option.value)
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(option.icon, null, size = 16.dp, tint = if (option.value == current) colors.accent else colors.muted)
-                    Column(Modifier.weight(1f)) {
-                        Text(option.label, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.Medium))
-                        Text(option.description, style = NeoTypography.Caption, color = colors.muted)
-                    }
-                    if (option.value == current) Icon(PhosphorIcons.Bold.Check, "Current", size = 14.dp, tint = colors.accent)
-                }
-            }
-        }
+        // A new icon grows in as the old one shrinks away.
+        AnimatedContent(
+            icon,
+            transitionSpec = {
+                (fadeIn(tween(160, delayMillis = 60)) + scaleIn(tween(200, delayMillis = 60), initialScale = 0.6f)) togetherWith
+                    (fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.6f))
+            },
+            label = "pillIcon",
+        ) { shown -> Icon(shown, null, size = 20.dp, tint = tintNow) }
     }
 }
 

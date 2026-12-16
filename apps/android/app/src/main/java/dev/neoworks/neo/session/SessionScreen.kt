@@ -128,6 +128,8 @@ import kotlinx.coroutines.launch
 @Composable
 fun SessionScreen(
     viewModel: SessionViewModel,
+    /** Opens the sidebar. */
+    onMenu: () -> Unit = {},
     onOpenAgent: (SubagentRun) -> Unit = {},
     /** Opens the GitHub page of the folder the chat works in. */
     onOpenGithub: (cwd: String) -> Unit = {},
@@ -158,16 +160,6 @@ fun SessionScreen(
     val bottom = surfaces.filter { it.place == "bottom" }
     val panels = surfaces.filter { it.place != "bottom" }
 
-    // The agent's effort, for the input's picker: asked when the chat opens, its agent changes or
-    // the agent sheet closes (where it can be set too).
-    var effort by remember(state.id) { mutableStateOf<ConfigOption?>(null) }
-    LaunchedEffect(state.id, info?.harness, showSettings, state.connection is BusState.Connected) {
-        if (showSettings || state.connection !is BusState.Connected) return@LaunchedEffect
-        val harnesses = runCatching { viewModel.settings() }.getOrNull() ?: return@LaunchedEffect
-        val current = harnesses.firstOrNull { it.current } ?: harnesses.firstOrNull()
-        effort = current?.options?.firstOrNull { it.category == "thought_level" && it.values.isNotEmpty() }
-    }
-
     LaunchedEffect(state.error) {
         state.error?.let {
             snackbar.showSnackbar(it)
@@ -191,6 +183,7 @@ fun SessionScreen(
                 onGithub = info?.cwd?.let { cwd -> { onOpenGithub(cwd) } },
                 onTerminal = onOpenTerminal,
                 onSettings = { showSettings = true },
+                onMenu = onMenu,
             )
             OfflineStrip(state.connection, state.reconnect, viewModel::reconnectNow)
             // The chat on its sheet, the input floating over its bottom; the list leaves the
@@ -250,13 +243,6 @@ fun SessionScreen(
                 onStop = viewModel::cancel,
                 commands = info?.harness?.let { state.commands[it] }.orEmpty(),
                 transcribe = viewModel::transcribe,
-                approvals = info?.approvals,
-                onApprovals = { viewModel.send("/approvals $it") },
-                effort = effort,
-                onEffort = { level ->
-                    viewModel.send("/effort $level")
-                    effort = effort?.copy(current = level)
-                },
                 unqueue = viewModel::unqueue,
                 scheduled = info?.scheduled.orEmpty(),
                 onSchedule = viewModel::schedule,
@@ -314,6 +300,7 @@ private fun TopBar(
     /** Opens the chat's terminals (the agent's commands, shells on its computer). */
     onTerminal: (() -> Unit)?,
     onSettings: () -> Unit,
+    onMenu: () -> Unit,
 ) {
     val colors = NeoTheme.colors
     Column(Modifier.fillMaxWidth().background(colors.canvas).statusBarsPadding()) {
@@ -322,7 +309,9 @@ private fun TopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(Modifier.weight(1f).padding(start = 8.dp)) {
+            // The sidebar with the project's chats; docked beside the page, it needs no button.
+            if (!LocalSidebarDocked.current) RoundButton(PhosphorIcons.Regular.List, "Chats", onMenu, size = 44.dp)
+            Column(Modifier.weight(1f).padding(start = 4.dp)) {
                 Text(
                     title,
                     style = NeoTypography.Body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
@@ -363,6 +352,8 @@ private fun TopBar(
                         containerColor = colors.surface,
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, colors.line),
+                        shadowElevation = 0.dp,
+                        tonalElevation = 0.dp,
                     ) {
                         if (onTerminal != null) MoreRow(PhosphorIcons.Regular.TerminalWindow, "Terminal") { more = false; onTerminal() }
                         if (onGithub != null) MoreRow(PhosphorIcons.Regular.GithubLogo, "GitHub") { more = false; onGithub() }

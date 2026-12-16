@@ -46,6 +46,10 @@ import com.adamglin.phosphoricons.regular.CaretRight
 import com.adamglin.phosphoricons.regular.FileText
 import dev.neoworks.neo.protocol.DiffLine
 import dev.neoworks.neo.sessions.shortPath
+import dev.neoworks.neo.ui.bottomSpace
+import dev.neoworks.neo.ui.cardColor
+import dev.neoworks.neo.ui.pressable
+import dev.neoworks.neo.ui.sheetColor
 import dev.neoworks.neo.ui.render.DiffRow
 import dev.neoworks.neo.ui.render.Shown
 import dev.neoworks.neo.ui.render.digitsOf
@@ -153,7 +157,7 @@ fun ReviewFiles(viewModel: GithubItemViewModel, state: ItemState, detail: Detail
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = 8.dp, bottom = bottomSpace() + 48.dp)) {
         item(key = "summary") {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
@@ -202,7 +206,7 @@ fun ReviewFiles(viewModel: GithubItemViewModel, state: ItemState, detail: Detail
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .background(if (picked) colors.info.copy(alpha = 0.22f) else colors.canvas)
+                            .background(if (picked) colors.info.copy(alpha = 0.22f) else sheetColor())
                             .then(
                                 if (commentable) {
                                     Modifier.combinedClickable(
@@ -272,9 +276,9 @@ private fun FileHeader(
     onToggle: () -> Unit,
 ) {
     val colors = NeoTheme.colors
-    Column(Modifier.fillMaxWidth().background(colors.surface)) {
+    Column(Modifier.fillMaxWidth().background(cardColor())) {
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onToggle).padding(start = 12.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).pressable(onToggle).padding(start = 12.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {

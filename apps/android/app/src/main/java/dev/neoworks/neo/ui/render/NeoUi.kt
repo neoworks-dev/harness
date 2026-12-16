@@ -811,7 +811,15 @@ private fun UiSelect(node: UiNode, modifier: Modifier) {
         OutlinedButton(onClick = { open = true }, enabled = enabled) {
             Text(shown?.let { it.str("label") ?: it.str("value") } ?: node.str("placeholder") ?: "Select")
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = MaterialTheme.colorScheme.surface,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
+        ) {
             options.forEach { option ->
                 val v = option.str("value").orEmpty()
                 DropdownMenuItem(

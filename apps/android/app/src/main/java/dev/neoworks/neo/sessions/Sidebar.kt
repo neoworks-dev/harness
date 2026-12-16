@@ -7,7 +7,15 @@ package dev.neoworks.neo.sessions
 import dev.neoworks.neo.protocol.SessionInfo
 
 /** A project: a working directory and how many top-level chats are in it, how many busy. */
-data class Project(val cwd: String, val name: String, val chats: Int, val busy: Int, val lastActivity: Long)
+/** [latest]: the title of its newest chat, when it has one. */
+data class Project(
+    val cwd: String,
+    val name: String,
+    val chats: Int,
+    val busy: Int,
+    val lastActivity: Long,
+    val latest: String? = null,
+)
 
 data class SidebarLists(
     /** Most recently active first. */
@@ -39,6 +47,7 @@ fun sidebar(
             chats = chats.size,
             busy = chats.count { it.working || it.asking > 0 },
             lastActivity = chats.maxOf { it.info.lastActivity },
+            latest = chats.firstNotNullOfOrNull { it.info.title?.takeIf(String::isNotBlank) },
         )
     }.sortedByDescending { it.lastActivity }
 

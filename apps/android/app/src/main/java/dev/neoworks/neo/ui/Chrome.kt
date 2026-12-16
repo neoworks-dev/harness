@@ -3,10 +3,14 @@
 // the finger, and plain icon tabs below the sheet.
 package dev.neoworks.neo.ui
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -42,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -158,7 +164,7 @@ fun RoundButton(
     Box(
         modifier
             .size(size)
-            .then(if (enabled) Modifier.pressable(onClick) else Modifier)
+            .then(if (enabled) Modifier.pressable(onClick, shape = CircleShape) else Modifier)
             .clip(CircleShape)
             .background(roundFill())
             .semantics {
@@ -194,15 +200,28 @@ fun TabBar(tabs: List<Tab>, active: String?, onSelect: (Tab) -> Unit, modifier: 
 @Composable
 private fun TabButton(tab: Tab, active: Boolean, onClick: () -> Unit) {
     val colors = NeoTheme.colors
-    val pill by animateColorAsState(if (active) colors.hover else colors.hover.copy(alpha = 0f), label = "tab")
-    val tint by animateColorAsState(if (active) colors.text else colors.muted, label = "tabTint")
+    val pillAlpha by animateFloatAsState(if (active) 1f else 0f, tween(160), label = "tabPill")
+    // The pill grows out from the icon, a little springy, and shrinks back into it.
+    val pillScale by animateFloatAsState(
+        if (active) 1f else 0.4f,
+        spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium),
+        label = "tabPillScale",
+    )
+    val tint by animateColorAsState(if (active) colors.text else colors.muted, tween(180), label = "tabTint")
+    // The icon pops as its tab opens.
+    val pop = remember { Animatable(1f) }
+    LaunchedEffect(active) {
+        if (active) {
+            pop.snapTo(0.85f)
+            pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = Spring.StiffnessMedium))
+        }
+    }
     Box(
         Modifier
             .width(72.dp)
             .height(48.dp)
-            .pressable(onClick)
+            .pressable(onClick, shape = CircleShape)
             .clip(CircleShape)
-            .background(pill)
             .semantics {
                 contentDescription = tab.label
                 role = Role.Tab
@@ -210,7 +229,21 @@ private fun TabButton(tab: Tab, active: Boolean, onClick: () -> Unit) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        Icon(if (active) tab.activeIcon else tab.icon, null, size = 26.dp, tint = tint)
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    scaleX = pillScale
+                    scaleY = pillScale
+                    alpha = pillAlpha
+                    shape = CircleShape
+                    clip = true
+                }
+                .background(colors.hover),
+        )
+        Crossfade(active, Modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value }, animationSpec = tween(180), label = "tabIcon") { on ->
+            Icon(if (on) tab.activeIcon else tab.icon, null, size = 26.dp, tint = tint)
+        }
     }
 }
 
@@ -218,10 +251,14 @@ private const val PRESSED_SCALE = 0.96f
 
 /**
  * A click target that shrinks a little while pressed; [onLongClick] adds a long press with a
- * haptic tick. Clip and background after it, so the ripple stays inside the shape.
+ * haptic tick. The ripple stays inside [shape]: give the one the target is drawn in.
  */
 @OptIn(ExperimentalFoundationApi::class)
-fun Modifier.pressable(onClick: () -> Unit, onLongClick: (() -> Unit)? = null): Modifier = composed {
+fun Modifier.pressable(
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    shape: Shape = RectangleShape,
+): Modifier = composed {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val haptics = LocalHapticFeedback.current
@@ -233,6 +270,8 @@ fun Modifier.pressable(onClick: () -> Unit, onLongClick: (() -> Unit)? = null): 
     graphicsLayer {
         scaleX = scale
         scaleY = scale
+        this.shape = shape
+        clip = shape != RectangleShape
     }.combinedClickable(
         interactionSource = interaction,
         indication = LocalIndication.current,

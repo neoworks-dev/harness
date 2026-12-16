@@ -3,13 +3,12 @@
 package dev.neoworks.neo.github
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.graphics.Color
 import com.adamglin.phosphoricons.regular.PaperPlaneRight
+import com.adamglin.phosphoricons.regular.X
+import dev.neoworks.neo.ui.cardColor
+import dev.neoworks.neo.ui.pressable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,32 +84,47 @@ fun GithubScreen(
     }
     BackHandler(enabled = picked.isNotEmpty()) { picked = emptyList() }
 
-    Column(Modifier.fillMaxSize().background(colors.canvas)) {
+    Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding()) {
         if (picked.isEmpty()) {
-            Box(Modifier.statusBarsPadding()) {
-                PageHeader(
-                    start = {
-                        RoundButton(PhosphorIcons.Regular.ArrowLeft, "Back", onBack)
-                        Text("GitHub", Modifier.padding(start = 4.dp), style = PageTitle)
-                    },
-                    end = { RoundButton(PhosphorIcons.Regular.ArrowClockwise, "Refresh", { viewModel.load() }) },
-                )
-            }
+            PageHeader(
+                start = {
+                    RoundButton(PhosphorIcons.Regular.ArrowLeft, "Back", onBack)
+                    Text("GitHub", Modifier.padding(start = 4.dp), style = PageTitle)
+                },
+                end = {
+                    if (state.loading && state.items != null) {
+                        LoadingSpinner(Modifier.padding(end = 12.dp), size = 18.dp, color = colors.muted)
+                    } else {
+                        RoundButton(PhosphorIcons.Regular.ArrowClockwise, "Refresh", { viewModel.load() })
+                    }
+                },
+            )
         } else {
-            GhTopBar("${picked.size} selected", "Send to the chat", { picked = emptyList() }) {
-                IconButton(PhosphorIcons.Regular.PaperPlaneRight, "Send to chat", {
-                    val titles = state.items.orEmpty().associate { it.number to it.title }
-                    onSend(chatRefs(state.repo, state.kind, picked.map { it to titles[it].orEmpty() }))
-                    picked = emptyList()
-                })
-            }
+            PageHeader(
+                start = {
+                    RoundButton(PhosphorIcons.Regular.X, "Clear the selection", { picked = emptyList() })
+                    Text("${picked.size} selected", Modifier.padding(start = 4.dp), style = PageTitle)
+                },
+                end = {
+                    RoundButton(PhosphorIcons.Regular.PaperPlaneRight, "Send to chat", {
+                        val titles = state.items.orEmpty().associate { it.number to it.title }
+                        onSend(chatRefs(state.repo, state.kind, picked.map { it to titles[it].orEmpty() }))
+                        picked = emptyList()
+                    })
+                },
+            )
         }
         PageSheet { Column(Modifier.fillMaxSize()) {
         state.repo?.let {
-            Text(it, Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp), style = NeoTypography.Caption, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it, Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 10.dp), style = NeoTypography.Caption, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Tabs(state.kind, viewModel::setKind)
-        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
+        Segments(
+            listOf("Issues", "Pull requests"),
+            if (state.kind == Kind.Issue) 0 else 1,
+            { viewModel.setKind(if (it == 0) Kind.Issue else Kind.Pr) },
+            Modifier.padding(start = 16.dp, end = 16.dp, top = if (state.repo == null) 18.dp else 0.dp),
+        )
+        Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp)) {
             val people = remember(state.people) { state.people.map { it.login } }
             GhSuggestField(
                 state.query,
@@ -125,7 +139,7 @@ fun GithubScreen(
         }
         // GitHub's own filters, as its app has them: each chip is a qualifier in the search, on or off.
         Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             FilterChip(if (state.all) "Open and closed" else "Open", state.all) { viewModel.setAll(!state.all) }
@@ -133,7 +147,6 @@ fun GithubScreen(
                 FilterChip(label, hasQualifier(state.query, qualifier)) { viewModel.setQuery(toggleQualifier(state.query, qualifier)) }
             }
         }
-        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
         val items = state.items
         when {
             state.error != null && items.isNullOrEmpty() -> GhFailure(state.error!!, { viewModel.load() })
@@ -153,7 +166,11 @@ fun GithubScreen(
                 }
             }
             else -> Box(Modifier.fillMaxSize()) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomSpace() + 24.dp)) {
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = bottomSpace() + 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     items(items, key = { it.number }) { item ->
                         ItemRow(
                             state,
@@ -162,7 +179,6 @@ fun GithubScreen(
                             picked = item.number in picked,
                             onLongClick = { toggle(item.number) },
                         ) { if (picked.isEmpty()) onOpen(state.kind, item.number) else toggle(item.number) }
-                        Box(Modifier.padding(start = 52.dp).fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
                     }
                 }
                 // What is shown stays; the refresh is a thin line over its top, not a spinner pushing it down.
@@ -170,7 +186,7 @@ fun GithubScreen(
                     LinearProgressIndicator(
                         Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter),
                         color = colors.accent,
-                        trackColor = colors.canvas,
+                        trackColor = Color.Transparent,
                     )
                 }
             }
@@ -204,10 +220,10 @@ private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
             .heightIn(min = 36.dp)
+            .pressable(onClick, shape = CircleShape)
             .clip(CircleShape)
-            .background(if (on) colors.accent.copy(alpha = 0.16f) else colors.surface)
-            .border(1.dp, if (on) colors.accent else colors.line, CircleShape)
-            .clickable(onClick = onClick)
+            .background(if (on) colors.accent.copy(alpha = 0.16f) else cardColor())
+            .then(if (on) Modifier.border(1.dp, colors.accent, CircleShape) else Modifier)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -220,34 +236,7 @@ private fun FilterChip(label: String, on: Boolean, onClick: () -> Unit) {
     }
 }
 
-@Composable
-private fun Tabs(kind: Kind, onPick: (Kind) -> Unit) {
-    Row(Modifier.fillMaxWidth()) {
-        Tab("Issues", kind == Kind.Issue, Modifier.weight(1f)) { onPick(Kind.Issue) }
-        Tab("Pull requests", kind == Kind.Pr, Modifier.weight(1f)) { onPick(Kind.Pr) }
-    }
-}
-
-/** A tab: a 48dp-high word, the picked one underlined. */
-@Composable
-fun Tab(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val colors = NeoTheme.colors
-    // A fixed height: with only a minimum, the weighted word inside stretched each tab to fill the
-    // screen, and the list under them went out of sight.
-    Column(modifier.height(48.dp).clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.weight(1f).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-            Text(
-                text,
-                style = NeoTypography.BodySmall.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
-                color = if (selected) colors.text else colors.muted,
-                maxLines = 1,
-            )
-        }
-        Box(Modifier.fillMaxWidth().heightIn(min = 2.dp, max = 2.dp).background(if (selected) colors.accent else colors.canvas))
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
+/** An issue or pull request as a card; a picked one is washed in the accent. */
 @Composable
 private fun ItemRow(
     state: ListState,
@@ -258,20 +247,15 @@ private fun ItemRow(
     onClick: () -> Unit,
 ) {
     val colors = NeoTheme.colors
-    val haptics = LocalHapticFeedback.current
-    Row(
+    GhCard(
+        onClick = onClick,
+        onLongClick = onLongClick,
+        tint = if (picked) colors.accent.copy(alpha = 0.16f) else Color.Transparent,
+    ) { Row(
         Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .background(if (picked) colors.accent.copy(alpha = 0.12f) else colors.canvas)
-            .combinedClickable(
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onLongClick()
-                },
-                onClick = onClick,
-            )
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.padding(top = 1.dp)) { StateMark(item.state, state.kind == Kind.Pr) }
@@ -300,5 +284,5 @@ private fun ItemRow(
             )
             LabelRow(item.labels, state.labelColors)
         }
-    }
+    } }
 }

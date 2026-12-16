@@ -127,6 +127,8 @@ fun UsageChip(usage: SessionUsage?, modifier: Modifier = Modifier, loadContext: 
             containerColor = colors.surface,
             shape = RoundedCornerShape(14.dp),
             border = BorderStroke(1.dp, colors.line),
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
         ) {
             Column(Modifier.widthIn(min = 200.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val used = usage.contextUsed

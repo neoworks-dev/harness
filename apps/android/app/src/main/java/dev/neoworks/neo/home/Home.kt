@@ -6,6 +6,11 @@ package dev.neoworks.neo.home
 import android.net.Uri
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.navigation.NavBackStackEntry
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -20,6 +25,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -85,15 +92,37 @@ private const val TAB_INBOX = "inbox"
 private const val TAB_GITHUB = "github"
 private const val TAB_PROJECTS = "projects"
 
-/** A page coming in: from a little to the right going forward, from a little to the left going back. */
-private fun pageIn(forward: Boolean): EnterTransition =
-    fadeIn(tween(220, delayMillis = 40)) +
-        slideInHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { width -> (if (forward) width else -width) / 8 }
+private val EMPHASIZED = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+private val EMPHASIZED_ACCELERATE = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
 
-/** A page leaving: fading as it slides a little the other way. */
-private fun pageOut(forward: Boolean): ExitTransition =
-    fadeOut(tween(160)) +
-        slideOutHorizontally(spring(stiffness = Spring.StiffnessMediumLow)) { width -> (if (forward) -width else width) / 8 }
+/** Whether a route is a page pushed on top of another (it slides), not one of the tabs' pages (they fade). */
+private fun isPushed(route: String?): Boolean =
+    route != null && (
+        route.startsWith("agent/") || route.startsWith("terminal/") || route == "spend" || route == "project" ||
+            route == "new" || (route.startsWith("github/") && route.endsWith("{number}"))
+        )
+
+/**
+ * A page coming in. Between the tabs' pages it fades through (in after the other is gone); over or
+ * back from a pushed page it slides a little (about 30dp) as it fades, from the right going
+ * forward, from the left going back.
+ */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.pageIn(forward: Boolean): EnterTransition {
+    if (!isPushed(initialState.destination.route) && !isPushed(targetState.destination.route)) {
+        return fadeIn(tween(210, delayMillis = 90, easing = LinearOutSlowInEasing))
+    }
+    return fadeIn(tween(300, easing = EMPHASIZED)) +
+        slideInHorizontally(tween(300, easing = EMPHASIZED)) { width -> (if (forward) width else -width) / 12 }
+}
+
+/** A page leaving: out quickly between the tabs' pages, else sliding a little the other way as it fades. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.pageOut(forward: Boolean): ExitTransition {
+    if (!isPushed(initialState.destination.route) && !isPushed(targetState.destination.route)) {
+        return fadeOut(tween(90, easing = LinearEasing))
+    }
+    return fadeOut(tween(200, easing = EMPHASIZED_ACCELERATE)) +
+        slideOutHorizontally(tween(300, easing = EMPHASIZED)) { width -> (if (forward) -width else width) / 12 }
+}
 
 /** A repository's GitHub page (by a chat's computer and folder), or with a kind and number one issue or pull request of it. */
 private fun githubRoute(machine: String, cwd: String, kind: Kind? = null, number: Long? = null): String {
@@ -127,7 +156,12 @@ fun HomeScreen(
     onGithubOpened: () -> Unit = {},
 ) {
     val nav = rememberNavController()
+    val drawer = rememberSwipeDrawerState()
+    val scope = rememberCoroutineScope()
+    fun closeDrawer() = scope.launch { drawer.close() }
+    val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
     val sessions by app.sessionStore.sessions.collectAsStateWithLifecycle()
+    val latestSessions = rememberUpdatedState(sessions)
     val loaded by app.sessionStore.loaded.collectAsStateWithLifecycle()
     val connection by app.machines.connection.collectAsStateWithLifecycle()
     val pinned by app.places.pinned.collectAsStateWithLifecycle()
@@ -172,15 +206,30 @@ fun HomeScreen(
             nav.show("new")
         }
     }
+    // A chat opened makes its project the current one: the sidebar lists its chats.
     val openChat: (String) -> Unit = { id ->
         app.places.lastSession = id
+        latestSessions.value.firstOrNull { it.id == id }?.let { app.places.pickProject(it.cwd.trimEnd('/')) }
         nav.show("chat/${Uri.encode(id)}")
+        closeDrawer()
     }
 
-    // Open into the chat open last, once.
-    LaunchedEffect(Unit) {
+    // The chat the Chats tab shows: the one open last, else the newest. There is always one while
+    // there are chats; the list is behind it.
+    fun selectedChat(): String? {
         val last = app.places.lastSession
-        if (open == null && last != null) nav.show("chat/${Uri.encode(last)}")
+        if (last != null && (!loaded || sessions.any { it.id == last })) return last
+        return sessions.filter { it.parent == null }.maxByOrNull { it.lastActivity }?.id
+    }
+
+    // Open into the selected chat, once it is known.
+    var openedFirst by remember { mutableStateOf(false) }
+    LaunchedEffect(loaded) {
+        if (openedFirst || open != null) return@LaunchedEffect
+        val chat = selectedChat()
+        if (chat == null && !loaded) return@LaunchedEffect
+        openedFirst = true
+        chat?.let(openChat)
     }
     LaunchedEffect(open) {
         if (open != null) {
@@ -206,16 +255,28 @@ fun HomeScreen(
     val actions = remember(nav) {
         object : DrawerActions {
             override fun openChat(id: String) = openChat(id)
-            override fun openInbox() = nav.show("inbox")
+            override fun openInbox() {
+                nav.show("inbox")
+                closeDrawer()
+            }
             override fun openOverview() {
                 nav.popBackStack(OVERVIEW, inclusive = false)
+                closeDrawer()
             }
-            override fun newChat() = nav.show("new")
+            override fun newChat() {
+                nav.show("new")
+                closeDrawer()
+            }
             override fun openGithub(cwd: String) {
                 latestMachineFor.value(cwd)?.let { nav.show(githubRoute(it, cwd)) }
+                closeDrawer()
             }
-            override fun openSpend() = nav.show("spend")
+            override fun openSpend() {
+                nav.show("spend")
+                closeDrawer()
+            }
             override fun computers() {
+                closeDrawer()
                 showComputers = true
             }
             override fun pickProject(cwd: String?) = app.places.pickProject(cwd)
@@ -247,7 +308,15 @@ fun HomeScreen(
     }
     val onTab: (Tab) -> Unit = { item ->
         when (item.route) {
-            TAB_CHATS -> actions.openOverview()
+            // From elsewhere to the selected chat; in it, to the list of chats.
+            TAB_CHATS -> {
+                val chat = selectedChat()
+                if (tab == TAB_CHATS && entry?.destination?.route != OVERVIEW || chat == null) {
+                    actions.openOverview()
+                } else {
+                    openChat(chat)
+                }
+            }
             TAB_PROJECTS -> nav.show("projects")
             TAB_INBOX -> actions.openInbox()
             TAB_GITHUB -> githubCwd?.let(actions::openGithub)
@@ -260,7 +329,7 @@ fun HomeScreen(
     }
 
     CompositionLocalProvider(LocalComputerOf provides computerOf) {
-    DockedSidebar(sidebar = { Drawer(lists, connection, project, pinned, current, githubCwd, actions) }) {
+    SwipeDrawer(state = drawer, drawerContent = { Drawer(lists, connection, project, pinned, current, githubCwd, actions) }) {
         // Docked beside a wide screen, the sidebar leads to the pages and there are no tabs. The
         // tab pages' sheets end above the bar whichever page is showing, so none jumps as it goes.
         val docked = LocalSidebarDocked.current
@@ -284,6 +353,7 @@ fun HomeScreen(
                 val id = backStackEntry.arguments?.getString("id") ?: return@composable
                 SessionScreen(
                     viewModel = viewModel(key = id, factory = SessionViewModel.factory(app, id, withCommands = true)),
+                    onMenu = openDrawer,
                     // On top of its chat: back returns to it.
                     onOpenGithub = { cwd -> app.machines.of(id)?.let { nav.navigate(githubRoute(it.id, cwd)) } },
                     onOpenTerminal = { nav.navigate("terminal/${Uri.encode(id)}") },

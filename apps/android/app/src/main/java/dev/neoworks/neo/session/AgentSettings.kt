@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,11 +59,20 @@ import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoRadius
 import dev.neoworks.ui.tokens.NeoTypography
 
+/** What asks before the agents act, on every harness (/approvals). */
+private val APPROVALS = listOf(
+    ConfigValue("ask", "Ask", "Edits are previewed first; commands ask"),
+    ConfigValue("review", "Review", "Each edit is written, then kept or reverted"),
+    ConfigValue("edits", "Edits", "Edits go ahead, reviewed after the turn; commands ask"),
+    ConfigValue("auto", "Auto", "Nothing asks"),
+)
+
 /** The agent and its settings; [onCommand] sends a /command as input. */
 @Composable
 fun SettingsSheet(viewModel: SessionViewModel, onCommand: (String) -> Unit) {
     val colors = NeoTheme.colors
     val places = (LocalContext.current.applicationContext as NeoApp).places
+    val state by viewModel.state.collectAsStateWithLifecycle()
     var harnesses by remember { mutableStateOf<List<HarnessSettings>?>(null) }
     LaunchedEffect(Unit) { harnesses = viewModel.settings() }
     Column(
@@ -94,8 +104,54 @@ fun SettingsSheet(viewModel: SessionViewModel, onCommand: (String) -> Unit) {
             Section("Effort") { Segments(option) { onCommand("/effort $it") } }
         }
         current.options.firstOrNull { it.category == "mode" && it.values.isNotEmpty() }?.let { option ->
-            Section("Mode") { Options(option) { onCommand("/mode $it") } }
+            // What asks is Approvals' job; the mode left to pick is whether it plans first.
+            val plan = option.values.firstOrNull { it.value == "plan" }
+            val other = option.values.firstOrNull { it.value != "plan" }
+            if (plan != null && other != null && option.values.size == 2) {
+                PlanFirst(option.current == "plan") { on -> onCommand("/mode ${if (on) plan.value else other.value}") }
+            } else {
+                Section("Mode") { Options(option) { onCommand("/mode $it") } }
+            }
         }
+        val approvals = state.info?.approvals ?: "ask"
+        Section("Approvals") { Options(ConfigOption("approvals", approvals, APPROVALS)) { onCommand("/approvals $it") } }
+    }
+}
+
+/** Plan mode as one switch: on, the agent reads and proposes a plan, and changes nothing until it is approved. */
+@Composable
+private fun PlanFirst(on: Boolean, onChange: (Boolean) -> Unit) {
+    val colors = NeoTheme.colors
+    val shape = RoundedCornerShape(NeoRadius.Card)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.surface)
+            .border(1.dp, colors.line, shape)
+            .clickable { onChange(!on) }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("Plan first", style = NeoTypography.BodySmall.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium))
+            Text(
+                "Reads and proposes a plan; changes nothing until you approve it",
+                style = NeoTypography.Caption.copy(fontSize = 12.sp),
+                color = colors.muted,
+            )
+        }
+        androidx.compose.material3.Switch(
+            checked = on,
+            onCheckedChange = onChange,
+            colors = androidx.compose.material3.SwitchDefaults.colors(
+                checkedTrackColor = colors.accent,
+                uncheckedTrackColor = colors.sunken,
+                uncheckedBorderColor = colors.lineStrong,
+                uncheckedThumbColor = colors.muted,
+            ),
+        )
     }
 }
 

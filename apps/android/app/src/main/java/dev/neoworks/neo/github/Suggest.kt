@@ -32,6 +32,8 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import dev.neoworks.neo.ui.cardColor
+import dev.neoworks.neo.ui.pressable
 import dev.neoworks.ui.NeoTheme
 import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoTypography
@@ -202,9 +204,9 @@ private fun SuggestionStrip(suggestions: List<Suggestion>, onPick: (Suggestion) 
                 Modifier
                     .heightIn(min = 36.dp)
                     .clip(CircleShape)
-                    .background(colors.surface)
-                    .border(1.dp, colors.line, CircleShape)
-                    .clickable { onPick(s) }
+                    .pressable({ onPick(s) }, shape = CircleShape)
+                    .clip(CircleShape)
+                    .background(cardColor())
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
@@ -119,7 +120,14 @@ private fun QuietSteps(items: List<ViewItem>, viewModel: SessionViewModel, image
             Icon(PhosphorIcons.Regular.MagnifyingGlass, null, size = 14.dp, tint = colors.faint)
         }
         Text(quietSummary(items.size), Modifier.weight(1f), style = NeoTypography.Caption, color = colors.faint, maxLines = 1)
-        Icon(if (open) PhosphorIcons.Regular.CaretDown else PhosphorIcons.Regular.CaretRight, null, size = 12.dp, tint = colors.faint)
+        val turn by androidx.compose.animation.core.animateFloatAsState(
+            if (open) 90f else 0f,
+            androidx.compose.animation.core.tween(220, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            label = "caret",
+        )
+        Box(Modifier.graphicsLayer { rotationZ = turn }) {
+            Icon(PhosphorIcons.Regular.CaretRight, null, size = 12.dp, tint = colors.faint)
+        }
     }
     if (open) items.forEach { StepLine(it, viewModel, imageUrl) }
 }

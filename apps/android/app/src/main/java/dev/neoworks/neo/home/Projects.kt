@@ -26,14 +26,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.Color
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
-import com.adamglin.phosphoricons.regular.CaretRight
 import com.adamglin.phosphoricons.regular.CurrencyDollar
-import com.adamglin.phosphoricons.regular.Folder
 import dev.neoworks.neo.sessions.Project
 import dev.neoworks.neo.sessions.ago
 import dev.neoworks.neo.ui.CARD_RADIUS
+import dev.neoworks.neo.ui.isDark
 import dev.neoworks.neo.ui.PageHeader
 import dev.neoworks.neo.ui.PageSheet
 import dev.neoworks.neo.ui.PageTitle
@@ -89,31 +90,98 @@ private fun ProjectRow(project: Project, now: Long, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .pressable(onClick)
+            .pressable(onClick, shape = RoundedCornerShape(CARD_RADIUS))
             .clip(RoundedCornerShape(CARD_RADIUS))
             .background(cardColor())
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(colors.surface), contentAlignment = Alignment.Center) {
-            if (project.busy > 0) {
-                LoadingSpinner(size = 18.dp, thickness = 2f, color = colors.accent, label = "Working")
-            } else {
-                Icon(PhosphorIcons.Regular.Folder, null, size = 20.dp, tint = colors.muted)
+        ProjectTile(project)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        project.name,
+                        Modifier.weight(1f, fill = false),
+                        style = NeoTypography.Body.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    folderOf(project.cwd)?.let {
+                        Text(it, style = NeoTypography.Caption, color = colors.faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Text(ago(project.lastActivity, now), style = NeoTypography.Caption, color = colors.faint, maxLines = 1)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    project.latest ?: "No titled chats",
+                    Modifier.weight(1f),
+                    style = NeoTypography.BodySmall,
+                    color = colors.muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (project.busy > 0) {
+                    Text("${project.busy} working", style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium), color = colors.success, maxLines = 1)
+                } else {
+                    Text(if (project.chats == 1) "1 chat" else "${project.chats} chats", style = NeoTypography.Caption, color = colors.faint, maxLines = 1)
+                }
             }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                project.name,
-                style = NeoTypography.Body.copy(fontWeight = FontWeight.SemiBold),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val chats = if (project.chats == 1) "1 chat" else "${project.chats} chats"
-            val working = if (project.busy > 0) " · ${project.busy} working" else ""
-            Text("$chats$working · ${ago(project.lastActivity, now)}", style = NeoTypography.Caption, color = colors.faint, maxLines = 1)
-        }
-        Icon(PhosphorIcons.Regular.CaretRight, null, size = 14.dp, tint = colors.faint)
     }
+}
+
+/** A project's own mark: its initials on a colour of its own, with a spinner while it works. */
+@Composable
+private fun ProjectTile(project: Project) {
+    val colors = NeoTheme.colors
+    val hue = projectHue(project.name)
+    val dark = isDark()
+    val fill = Color.hsl(hue, 0.55f, if (dark) 0.28f else 0.86f)
+    val ink = Color.hsl(hue, 0.60f, if (dark) 0.80f else 0.30f)
+    Box(Modifier.size(46.dp)) {
+        Box(
+            Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)).background(fill),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(initials(project.name), style = NeoTypography.Body.copy(fontWeight = FontWeight.Bold), color = ink)
+        }
+        if (project.busy > 0) {
+            Box(
+                Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp).size(20.dp).clip(CircleShape).background(cardColor()),
+                contentAlignment = Alignment.Center,
+            ) {
+                LoadingSpinner(size = 14.dp, thickness = 1.8f, color = colors.success, label = "Working")
+            }
+        }
+    }
+}
+
+/** Up to two letters for a name: the first of its first two words, else its first letter. */
+internal fun initials(name: String): String {
+    val words = name.split(Regex("[-_. ]+|(?<=[a-z])(?=[A-Z])")).filter { it.isNotEmpty() }
+    return when {
+        words.isEmpty() -> "?"
+        words.size == 1 -> words[0].take(1).uppercase()
+        else -> (words[0].take(1) + words[1].take(1)).uppercase()
+    }
+}
+
+/** A hue for a name, the same each time, spread over the wheel. */
+internal fun projectHue(name: String): Float {
+    var hash = 0
+    for (c in name) hash = hash * 31 + c.code
+    return ((hash.toLong() and 0xffffffffL) % 360L).toFloat()
+}
+
+/** The folder a project sits in, by its last name ("neoworks"); none for the home folder or the root. */
+internal fun folderOf(cwd: String): String? {
+    val parts = cwd.trimEnd('/').split('/').filter { it.isNotEmpty() }
+    if (parts.size < 2) return null
+    val parent = parts[parts.size - 2]
+    // /home/<user> itself, the parent of a project right in home.
+    if (parts.size == 3 && parts[0] == "home") return "~"
+    return parent
 }

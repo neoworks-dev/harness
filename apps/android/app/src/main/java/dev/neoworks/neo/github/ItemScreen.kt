@@ -5,8 +5,20 @@
 package dev.neoworks.neo.github
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.unit.sp
+import com.adamglin.phosphoricons.regular.ArrowLeft
+import dev.neoworks.neo.ui.LocalTabBarSpace
+import dev.neoworks.neo.ui.PageHeader
+import dev.neoworks.neo.ui.PageSheet
+import dev.neoworks.neo.ui.PageTitle
+import dev.neoworks.neo.ui.RoundButton
+import dev.neoworks.neo.ui.pressable
+import dev.neoworks.neo.ui.sheetColor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -91,46 +103,60 @@ fun GithubItemScreen(
     }
     LaunchedEffect(tab) { if (tab == 1) viewModel.loadFiles() }
 
+    // This page opens over the tabs, which hide: its sheet runs to the bottom, no room kept for them.
+    CompositionLocalProvider(LocalTabBarSpace provides 0.dp) {
     Box(Modifier.fillMaxSize().background(colors.canvas)) {
-        Column(Modifier.fillMaxSize().imePadding()) {
-            GhTopBar(
-                "${if (pr) "Pull request" else "Issue"} #${viewModel.number}",
-                null,
-                onBack,
-            ) {
-                if (state.busy || (state.refreshing && detail != null)) LoadingSpinner(size = 18.dp, color = colors.muted)
-                IconButton(PhosphorIcons.Regular.PaperPlaneRight, "Send to chat", {
-                    if (detail != null) onSend(chatRef(repoOfUrl(detail.url), viewModel.kind, viewModel.number, detail.title))
-                }, enabled = detail != null)
-                IconButton(PhosphorIcons.Regular.SlidersHorizontal, "Settings", { settings = true }, enabled = detail != null)
-                IconButton(PhosphorIcons.Regular.DotsThreeVertical, "More", { closing = true }, enabled = detail != null && !state.busy)
-            }
-            if (pr) {
-                Row(Modifier.fillMaxWidth()) {
-                    Tab("Conversation", tab == 0, Modifier.weight(1f)) { tab = 0 }
-                    Tab(detail?.files?.size?.let { "Files · $it" } ?: "Files", tab == 1, Modifier.weight(1f)) { tab = 1 }
+        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
+            PageHeader(
+                start = { RoundButton(PhosphorIcons.Regular.ArrowLeft, "Back", onBack) },
+                end = {
+                    if (state.busy || (state.refreshing && detail != null)) {
+                        LoadingSpinner(Modifier.padding(end = 4.dp), size = 18.dp, color = colors.muted)
+                    }
+                    RoundButton(PhosphorIcons.Regular.PaperPlaneRight, "Send to chat", {
+                        if (detail != null) onSend(chatRef(repoOfUrl(detail.url), viewModel.kind, viewModel.number, detail.title))
+                    }, enabled = detail != null)
+                    RoundButton(PhosphorIcons.Regular.SlidersHorizontal, "Settings", { settings = true }, enabled = detail != null)
+                    RoundButton(PhosphorIcons.Regular.DotsThreeVertical, "More", { closing = true }, enabled = detail != null && !state.busy)
+                },
+            )
+            PageSheet(Modifier.weight(1f)) { Column(Modifier.fillMaxSize()) {
+                if (pr) {
+                    Segments(
+                        listOf("Conversation", detail?.files?.size?.let { "Files · $it" } ?: "Files"),
+                        tab,
+                        { tab = it },
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 4.dp),
+                    )
                 }
-            }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                when {
-                    detail != null && tab == 1 -> ReviewFiles(viewModel, state, detail)
-                    detail != null -> Conversation(viewModel, state, detail, onEdit = { editing = it })
-                    state.error != null -> GhFailure(state.error!!, { viewModel.refresh() })
-                    else -> LoadingSpinner(Modifier.align(Alignment.Center), color = colors.muted)
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    when {
+                        detail != null && tab == 1 -> ReviewFiles(viewModel, state, detail)
+                        detail != null -> Conversation(
+                            viewModel,
+                            state,
+                            detail,
+                            label = "${if (pr) "Pull request" else "Issue"} #${viewModel.number}",
+                            onEdit = { editing = it },
+                        )
+                        state.error != null -> GhFailure(state.error!!, { viewModel.refresh() })
+                        else -> LoadingSpinner(Modifier.align(Alignment.Center), color = colors.muted)
+                    }
                 }
-            }
-            if (detail != null && tab == 0) Composer(state.busy, people) { body, done -> viewModel.comment(body, done) }
+                if (detail != null && tab == 0) Composer(state.busy, people) { body, done -> viewModel.comment(body, done) }
+            } }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
     }
+    }
 
     if (settings && detail != null) {
-        ModalBottomSheet(onDismissRequest = { settings = false }, containerColor = colors.canvas) {
+        ModalBottomSheet(onDismissRequest = { settings = false }, containerColor = sheetColor()) {
             SettingsSheet(viewModel, state, detail) { settings = false }
         }
     }
     editing?.let { edit ->
-        ModalBottomSheet(onDismissRequest = { editing = null }, containerColor = colors.canvas) {
+        ModalBottomSheet(onDismissRequest = { editing = null }, containerColor = sheetColor()) {
             EditSheet(edit, state.busy, people, onCancel = { editing = null }) { text ->
                 val done: (Boolean) -> Unit = { ok -> if (ok) editing = null }
                 val comment = edit.comment
@@ -139,7 +165,7 @@ fun GithubItemScreen(
         }
     }
     if (closing && detail != null) {
-        ModalBottomSheet(onDismissRequest = { closing = false }, containerColor = colors.canvas) {
+        ModalBottomSheet(onDismissRequest = { closing = false }, containerColor = sheetColor()) {
             val open = dev.neoworks.neo.ui.render.rememberUrlOpener()
             val copy = dev.neoworks.neo.ui.render.rememberCopier()
             MoreSheet(
@@ -165,12 +191,15 @@ private fun Conversation(
     viewModel: GithubItemViewModel,
     state: ItemState,
     detail: Detail,
+    /** What it is, over its title: "Issue #12". */
+    label: String,
     onEdit: (Editing) -> Unit,
 ) {
     val colors = NeoTheme.colors
     val now = remember(detail) { System.currentTimeMillis() }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
-        item(key = "head") { Head(detail, state.labelColors, now) }
+    // The comment box under the list is what keeps it off the system bar.
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (detail.isPr) 8.dp else 20.dp, bottom = 16.dp)) {
+        item(key = "head") { Head(detail, label, state.labelColors, now) }
         if (detail.isPr) {
             if (detail.checks.isNotEmpty()) {
                 item(key = "checks-h") { GhSection("Checks") }
@@ -182,13 +211,13 @@ private fun Conversation(
             }
         }
         item(key = "body-h") {
-            Row(Modifier.fillMaxWidth().padding(end = 4.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.fillMaxWidth().padding(end = 12.dp), verticalAlignment = Alignment.Bottom) {
                 GhSection("Description", Modifier.weight(1f))
                 IconButton(PhosphorIcons.Regular.PencilSimple, "Edit the description", { onEdit(Editing(null, detail.body)) }, enabled = !state.busy)
             }
         }
         item(key = "body") {
-            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+            Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
                 if (detail.body.isBlank()) {
                     Text("No description.", style = NeoTypography.BodySmall, color = colors.faint)
                 } else {
@@ -198,7 +227,7 @@ private fun Conversation(
         }
         item(key = "comments-h") { GhSection(if (detail.comments.isEmpty()) "Comments" else "Comments · ${detail.comments.size}") }
         if (detail.comments.isEmpty()) {
-            item(key = "none") { Text("No comments yet.", Modifier.padding(horizontal = 16.dp), style = NeoTypography.BodySmall, color = colors.faint) }
+            item(key = "none") { Text("No comments yet.", Modifier.padding(horizontal = 20.dp), style = NeoTypography.BodySmall, color = colors.faint) }
         }
         items(detail.comments.size, key = { "c:${detail.comments[it].id}:$it" }) { i ->
             val c = detail.comments[i]
@@ -211,10 +240,13 @@ private fun Conversation(
 
 /** Title, state, who and when, and what is set on it. */
 @Composable
-private fun Head(detail: Detail, labelColors: Map<String, Long>, now: Long) {
+private fun Head(detail: Detail, label: String, labelColors: Map<String, Long>, now: Long) {
     val colors = NeoTheme.colors
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(detail.title, style = NeoTypography.Title.copy(fontWeight = FontWeight.Medium))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(label, style = NeoTypography.Caption, color = colors.muted)
+        // The page title, a size down so a long one doesn't fill the page.
+        Text(detail.title, style = PageTitle.copy(fontSize = 26.sp, lineHeight = 32.sp))
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatePill(detail.state, detail.isPr)
             if (detail.author.isNotEmpty()) Avatar(detail.author, 20)
@@ -241,6 +273,7 @@ private fun Head(detail: Detail, labelColors: Map<String, Long>, now: Long) {
             }
         }
         LabelRow(detail.labels, labelColors)
+    }
         Properties(detail)
     }
 }
@@ -263,11 +296,13 @@ private fun Properties(detail: Detail) {
         "Blocking" to detail.blocking.joinToString(", ") { "#$it" }.takeIf { it.isNotEmpty() },
     ).mapNotNull { (key, value) -> value?.let { key to it } }
     if (lines.isEmpty()) return
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        lines.forEach { (key, value) ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(key, Modifier.heightIn(min = 22.dp).padding(end = 0.dp), style = NeoTypography.Caption, color = colors.faint)
-                Text(value, Modifier.weight(1f), style = NeoTypography.Caption, color = colors.text)
+    GhCard {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            lines.forEach { (key, value) ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(key, Modifier.width(84.dp), style = NeoTypography.Caption, color = colors.muted)
+                    Text(value, Modifier.weight(1f), style = NeoTypography.Caption, color = colors.text)
+                }
             }
         }
     }
@@ -278,25 +313,25 @@ private fun CheckRow(check: Check) {
     val colors = NeoTheme.colors
     val (icon, tint) = checkLook(check.state)
     val open = dev.neoworks.neo.ui.render.rememberUrlOpener()
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .clickable(enabled = check.url.isNotEmpty()) { open(check.url) }
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Icon(icon, check.state, size = 20.dp, tint = tint)
-        Text(check.name, Modifier.weight(1f), style = NeoTypography.BodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(
-            when (check.state) {
-                "pass" -> "Passed"
-                "fail" -> "Failed"
-                "skipped" -> "Skipped"
-                else -> "Running"
-            },
-            style = NeoTypography.Caption,
-            color = colors.muted,
-        )
+    GhCard(Modifier.padding(horizontal = 16.dp, vertical = 3.dp), onClick = check.url.takeIf { it.isNotEmpty() }?.let { url -> { open(url) } }) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, check.state, size = 20.dp, tint = tint)
+            Text(check.name, Modifier.weight(1f), style = NeoTypography.BodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                when (check.state) {
+                    "pass" -> "Passed"
+                    "fail" -> "Failed"
+                    "skipped" -> "Skipped"
+                    else -> "Running"
+                },
+                style = NeoTypography.Caption,
+                color = colors.muted,
+            )
+        }
     }
 }
 
@@ -321,17 +356,19 @@ private fun ReviewRow(review: Review, now: Long) {
         "PENDING" -> "pending review" to colors.faint
         else -> "reviewed" to colors.muted
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(review.author, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold))
-            Text(word, style = NeoTypography.BodySmall, color = tint)
-            Text(since(review.atMs, now), style = NeoTypography.Caption, color = colors.faint)
+    GhCard(Modifier.padding(horizontal = 16.dp, vertical = 3.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(review.author, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold))
+                Text(word, style = NeoTypography.BodySmall, color = tint)
+                Text(since(review.atMs, now), style = NeoTypography.Caption, color = colors.faint)
+            }
+            if (review.body.isNotBlank()) Markdown(review.body)
         }
-        if (review.body.isNotBlank()) Markdown(review.body)
     }
 }
 
-/** A comment: who and when over its text, a hairline above, flat across the width. */
+/** A comment as a card: who and when over its text. */
 @Composable
 fun CommentCard(
     author: String,
@@ -344,8 +381,7 @@ fun CommentCard(
     onEdit: (() -> Unit)? = null,
 ) {
     val colors = NeoTheme.colors
-    Column(Modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+    GhCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(author, 24)
@@ -414,14 +450,12 @@ fun emojiOf(content: String): String = when (content) {
 /** The comment box under the conversation; [onSend] gets the text and clears the box when it worked. */
 @Composable
 private fun Composer(busy: Boolean, people: List<String>, onSend: (String, (Boolean) -> Unit) -> Unit) {
-    val colors = NeoTheme.colors
     var text by rememberSaveable { mutableStateOf("") }
-    Column(Modifier.fillMaxWidth().background(colors.canvas).navigationBarsPadding()) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+    Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(Modifier.weight(1f).heightIn(max = 210.dp)) {
                 GhSuggestField(text, { text = it }, "Comment", SuggestMode.Comment, emptyList(), people, above = true)
@@ -454,7 +488,7 @@ private fun MoreSheet(
         SheetRow("Edit the description", onClick = onEdit)
         onBrowser?.let { SheetRow("Open on GitHub", onClick = it) }
         onCopy?.let { SheetRow("Copy link", onClick = it) }
-        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp).heightIn(min = 1.dp, max = 1.dp).background(NeoTheme.colors.line))
+        Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 6.dp).heightIn(min = 1.dp, max = 1.dp).background(NeoTheme.colors.line))
         when {
             !open -> SheetRow("Reopen") { onPick(null) }
             pr -> SheetRow("Close pull request") { onPick(null) }
@@ -470,7 +504,12 @@ private fun MoreSheet(
 internal fun SheetRow(text: String, selected: Boolean = false, onClick: () -> Unit) {
     val colors = NeoTheme.colors
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable(onClick = onClick).padding(horizontal = 24.dp),
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .heightIn(min = 56.dp)
+            .pressable(onClick, shape = RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

@@ -180,7 +180,7 @@ private fun ConnectionDot(connection: BusState) {
 private fun NavRow(icon: ImageVector, label: String, badge: Int? = null, onClick: () -> Unit) {
     val colors = NeoTheme.colors
     Row(
-        Modifier.fillMaxWidth().pressable(onClick).clip(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().pressable(onClick, shape = RoundedCornerShape(14.dp)).clip(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -286,7 +286,15 @@ private fun ChatRow(row: SessionRow, pinned: Boolean, selected: Boolean, now: Lo
     var menu by remember { mutableStateOf(false) }
     Box {
         ChatRowContent(row, pinned, selected, now, showProject, actions, onMenu = { menu = true })
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+        DropdownMenu(
+            expanded = menu,
+            onDismissRequest = { menu = false },
+            containerColor = NeoTheme.colors.surface,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            border = androidx.compose.foundation.BorderStroke(1.dp, NeoTheme.colors.line),
+            shadowElevation = 0.dp,
+            tonalElevation = 0.dp,
+        ) {
             MenuItem(if (pinned) "Unpin" else "Pin", if (pinned) PhosphorIcons.Regular.PushPinSlash else PhosphorIcons.Regular.PushPin) {
                 menu = false
                 actions.togglePin(row.info.id)
@@ -332,7 +340,7 @@ private fun ChatRowContent(
             .fillMaxWidth()
             // A finger's height: the list is long and its rows sit close.
             .heightIn(min = 48.dp)
-            .pressable(onClick = { actions.openChat(session.id) }, onLongClick = onMenu)
+            .pressable(onClick = { actions.openChat(session.id) }, onLongClick = onMenu, shape = RoundedCornerShape(14.dp))
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) colors.sunken else colors.canvas)
             .padding(horizontal = 12.dp, vertical = 9.dp),
