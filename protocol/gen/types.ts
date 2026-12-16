@@ -64,6 +64,8 @@ export type Envelope =
   | AppCall
   | AppNote
   | AppCallResult
+  | AppToolCall
+  | AppToolResult
   | SessionChangedMessage
   | SessionRemovedMessage
   | TerminalOpenMessage
@@ -1497,6 +1499,20 @@ export interface AppCallOutcome {
   structured?: unknown;
 }
 
+/** Daemon → the client that registered the app: an agent called one of the app's tools (the ones in its app.presence `tools`, for an app with no MCP server of its own). The id is the daemon's. Answered with app.tool_result carrying the same id; a connection that closes first fails the call. */
+export interface AppToolCall {
+  topic: "app.tool_call";
+  id: string;
+  payload: AppCallParams;
+}
+
+/** Client → daemon: what the tool of an app.tool_call returned. A result for a call that is no longer waiting (it timed out or was cancelled) is dropped without an error; one from another client than was asked is bad_request. */
+export interface AppToolResult {
+  topic: "app.tool_result";
+  id: string;
+  payload: AppCallOutcome;
+}
+
 /** Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth. */
 export interface SessionChangedMessage {
   topic: "session.changed";
@@ -1547,6 +1563,28 @@ export interface AppPresence {
   components?: Record<string, AppComponent>;
   /** One line for the agent about what the app is for, shown when it first connects in a session. Default: the first sentence of the MCP server's instructions. */
   description?: string;
+  /** Tools the app runs itself, for an app the daemon can't reach with an MCP server (a phone). The daemon sends each call to this connection as app.tool_call and waits for the app.tool_result. Ignored when the app has an `mcp` server. Sending presence again with other tools updates them. */
+  tools?: AppToolDef[];
+  /** Skills the app brings itself, with their text, for an app that has no MCP server to serve them as prompts. Ignored when the app has an `mcp` server. */
+  skills?: AppSkillDef[];
+}
+
+/** A tool an app runs over the bus (AppPresence.tools): what an MCP server's tools/list would say. */
+export interface AppToolDef {
+  /** Without the app in front; the agent calls it app.name. */
+  name: string;
+  description: string;
+  /** JSON Schema of its arguments (an object schema). Calls are checked against it before the app hears of them. */
+  inputSchema: Record<string, unknown>;
+}
+
+/** A skill an app brings with its presence (AppPresence.skills). */
+export interface AppSkillDef {
+  name: string;
+  /** When to load it; the agent reads this in the app's line. */
+  description: string;
+  /** The instructions skills_load returns. */
+  text: string;
 }
 
 /** A neoui component an app offers: what the agent may write as `<app.Name …/>`, and the markup that draws it. The name is a PascalCase identifier; the app id in front makes it its own, so it can clash with no library component and no other app's. */

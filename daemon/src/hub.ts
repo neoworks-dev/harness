@@ -18,6 +18,7 @@ import type {
   ViewPage,
 } from "@neoworks-dev/neo-protocol/types";
 import { validateEnvelope } from "@neoworks-dev/neo-protocol/validate";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { readFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import type { AppAsks } from "./app-ask.ts";
@@ -151,6 +152,19 @@ interface PendingSecret {
   resolve: (value: string | undefined) => void;
 }
 
+/** A tool call sent to the app that runs the tool itself, and waiting for its answer. */
+interface PendingToolCall {
+  client: Client;
+  settle: (result: CallToolResult | Error) => void;
+}
+
+/** How long an app has to answer a tool call; the same as an MCP tool's. */
+const TOOL_CALL_MS = 5 * 60_000;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** Best-effort id of an invalid frame, so the error can still be correlated. */
 function frameId(parsed: unknown): string | undefined {
   if (typeof parsed !== "object" || parsed === null || !("id" in parsed)) return undefined;
@@ -184,6 +198,9 @@ export class Hub {
   /** Open secret questions by id. Kept only here: never in the store, never in a log. */
   private readonly secrets = new Map<string, PendingSecret>();
   private secretCount = 0;
+  /** Tool calls sent to apps that run their tools themselves, by id. */
+  private readonly toolCalls = new Map<string, PendingToolCall>();
+  private toolCallCount = 0;
 
   constructor(
     private readonly store: SessionStore,
@@ -194,6 +211,10 @@ export class Hub {
   ) {
     this.loadTimer.unref();
     const { connectors, focus, views } = parts;
+    // An app with no MCP server of its own (a phone) runs its tools on its bus connection.
+    connectors?.carryCalls((owner, app, tool, args, signal) =>
+      this.callClient(owner as Client, app, tool, args, signal),
+    );
     if (views) {
       views.watched = (session, agent) => {
         const key = viewKey(session, agent);
@@ -274,6 +295,9 @@ export class Hub {
           this.secrets.delete(id);
           pending.resolve(undefined);
         }
+        for (const pending of [...this.toolCalls.values()]) {
+          if (pending.client === client) pending.settle(new Error("the app disconnected"));
+        }
         void this.parts.connectors?.disconnect(client);
         // Its questions are withdrawn: the cards close, nobody is left to answer them.
         this.parts.appAsks?.disconnect(client);
@@ -321,6 +345,41 @@ export class Hub {
       };
       if (question.placeholder !== undefined) payload.placeholder = question.placeholder;
       this.send(client, { topic: "secret.request", payload });
+    });
+  }
+
+  /**
+   * Runs `app`'s tool on the client that registered it: sent as app.tool_call, answered with
+   * app.tool_result. Rejects when the client goes away, doesn't answer in time or the signal
+   * aborts first.
+   */
+  private callClient(
+    client: Client,
+    app: string,
+    tool: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<CallToolResult> {
+    if (!this.clients.has(client)) return Promise.reject(new Error("the app disconnected"));
+    if (signal?.aborted === true) return Promise.reject(new Error("cancelled"));
+    this.toolCallCount += 1;
+    const id = `t${this.toolCallCount}`;
+    return new Promise((resolve, reject) => {
+      const onAbort = (): void => settle(new Error("cancelled"));
+      const timer = setTimeout(
+        () => settle(new Error(`the app didn't answer in ${TOOL_CALL_MS / 60_000} minutes`)),
+        TOOL_CALL_MS,
+      );
+      const settle = (result: CallToolResult | Error): void => {
+        clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
+        this.toolCalls.delete(id);
+        if (result instanceof Error) reject(result);
+        else resolve(result);
+      };
+      this.toolCalls.set(id, { client, settle });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      this.send(client, { topic: "app.tool_call", id, payload: { app, tool, args } });
     });
   }
 
@@ -939,7 +998,11 @@ export class Hub {
         const assets = this.requireAssets();
         const path = this.projectIcons.find(msg.payload.cwd);
         if (!path) throw new NotFoundError(`no icon in ${msg.payload.cwd}`);
-        this.send(client, { topic: "asset.info", id: msg.id, payload: assets.put({ path, app: client.name }) });
+        this.send(client, {
+          topic: "asset.info",
+          id: msg.id,
+          payload: assets.put({ path, app: client.name }),
+        });
         return;
       }
       case "asset.get":
@@ -991,6 +1054,20 @@ export class Hub {
         }
         this.secrets.delete(id);
         pending.resolve(value);
+        return;
+      }
+      case "app.tool_result": {
+        // One that nobody waits for any more (timed out, cancelled) is dropped: the app can't know.
+        const pending = this.toolCalls.get(msg.id);
+        if (!pending) return;
+        if (pending.client !== client) {
+          throw new BadRequestError(`tool call ${msg.id} was not sent to this client`);
+        }
+        const { error, text, structured } = msg.payload;
+        const result: CallToolResult = { content: [{ type: "text", text }] };
+        if (error === true) result.isError = true;
+        if (isRecord(structured)) result.structuredContent = structured;
+        pending.settle(result);
         return;
       }
       case "file.changed":
@@ -1175,6 +1252,7 @@ export class Hub {
       case "session.removed":
       case "session.draft":
       case "app.call_result":
+      case "app.tool_call":
       case "connectors.list_result":
       case "connectors.changed":
       case "agent.focus":

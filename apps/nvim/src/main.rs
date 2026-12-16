@@ -158,6 +158,8 @@ fn presence(app: &str, cwd: &str, mcp: McpEndpoint) -> AppPresence {
         pid: Some(i64::from(std::process::id())),
         templates: None,
         components: None,
+        tools: None,
+        skills: None,
         description: Some(
             "The user's Neovim, in a directory of theirs (its cwd): show them code in it, and \
              see what they are looking at."

@@ -84,6 +84,8 @@ pub enum Envelope {
     AppCall(AppCall),
     AppNote(AppNote),
     AppCallResult(AppCallResult),
+    AppToolCall(AppToolCall),
+    AppToolResult(AppToolResult),
     SessionChangedMessage(SessionChangedMessage),
     SessionRemovedMessage(SessionRemovedMessage),
     TerminalOpenMessage(TerminalOpenMessage),
@@ -375,6 +377,14 @@ impl Serialize for Envelope {
             ),
             Envelope::AppCallResult(v) => (
                 "app.call_result",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::AppToolCall(v) => (
+                "app.tool_call",
+                serde_json::to_value(v).map_err(S::Error::custom)?,
+            ),
+            Envelope::AppToolResult(v) => (
+                "app.tool_result",
                 serde_json::to_value(v).map_err(S::Error::custom)?,
             ),
             Envelope::SessionChangedMessage(v) => (
@@ -719,6 +729,12 @@ impl<'de> Deserialize<'de> for Envelope {
                 .map_err(D::Error::custom),
             "app.call_result" => serde_json::from_value(value)
                 .map(Envelope::AppCallResult)
+                .map_err(D::Error::custom),
+            "app.tool_call" => serde_json::from_value(value)
+                .map(Envelope::AppToolCall)
+                .map_err(D::Error::custom),
+            "app.tool_result" => serde_json::from_value(value)
+                .map(Envelope::AppToolResult)
                 .map_err(D::Error::custom),
             "session.changed" => serde_json::from_value(value)
                 .map(Envelope::SessionChangedMessage)
@@ -1205,6 +1221,18 @@ impl From<AppNote> for Envelope {
 impl From<AppCallResult> for Envelope {
     fn from(v: AppCallResult) -> Self {
         Envelope::AppCallResult(v)
+    }
+}
+
+impl From<AppToolCall> for Envelope {
+    fn from(v: AppToolCall) -> Self {
+        Envelope::AppToolCall(v)
+    }
+}
+
+impl From<AppToolResult> for Envelope {
+    fn from(v: AppToolResult) -> Self {
+        Envelope::AppToolResult(v)
     }
 }
 
@@ -3643,6 +3671,26 @@ pub struct AppCallOutcome {
     pub structured: Option<serde_json::Value>,
 }
 
+/// Daemon → the client that registered the app: an agent called one of the app's tools (the ones in its app.presence `tools`, for an app with no MCP server of its own). The id is the daemon's. Answered with app.tool_result carrying the same id; a connection that closes first fails the call.
+/// Tagged `topic: "app.tool_call"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppToolCall {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: AppCallParams,
+}
+
+/// Client → daemon: what the tool of an app.tool_call returned. A result for a call that is no longer waiting (it timed out or was cancelled) is dropped without an error; one from another client than was asked is bad_request.
+/// Tagged `topic: "app.tool_result"` inside [`Envelope`].
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppToolResult {
+    #[serde(rename = "id")]
+    pub id: String,
+    #[serde(rename = "payload")]
+    pub payload: AppCallOutcome,
+}
+
 /// Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth.
 /// Tagged `topic: "session.changed"` inside [`Envelope`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -3725,6 +3773,38 @@ pub struct AppPresence {
         skip_serializing_if = "Option::is_none"
     )]
     pub description: Option<String>,
+    /// Tools the app runs itself, for an app the daemon can't reach with an MCP server (a phone). The daemon sends each call to this connection as app.tool_call and waits for the app.tool_result. Ignored when the app has an `mcp` server. Sending presence again with other tools updates them.
+    #[serde(rename = "tools", default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<Vec<AppToolDef>>,
+    /// Skills the app brings itself, with their text, for an app that has no MCP server to serve them as prompts. Ignored when the app has an `mcp` server.
+    #[serde(rename = "skills", default, skip_serializing_if = "Option::is_none")]
+    pub skills: Option<Vec<AppSkillDef>>,
+}
+
+/// A tool an app runs over the bus (AppPresence.tools): what an MCP server's tools/list would say.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppToolDef {
+    /// Without the app in front; the agent calls it app.name.
+    #[serde(rename = "name")]
+    pub name: String,
+    #[serde(rename = "description")]
+    pub description: String,
+    /// JSON Schema of its arguments (an object schema). Calls are checked against it before the app hears of them.
+    #[serde(rename = "inputSchema")]
+    pub input_schema: BTreeMap<String, serde_json::Value>,
+}
+
+/// A skill an app brings with its presence (AppPresence.skills).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AppSkillDef {
+    #[serde(rename = "name")]
+    pub name: String,
+    /// When to load it; the agent reads this in the app's line.
+    #[serde(rename = "description")]
+    pub description: String,
+    /// The instructions skills_load returns.
+    #[serde(rename = "text")]
+    pub text: String,
 }
 
 /// A neoui component an app offers: what the agent may write as `<app.Name …/>`, and the markup that draws it. The name is a PascalCase identifier; the app id in front makes it its own, so it can clash with no library component and no other app's.

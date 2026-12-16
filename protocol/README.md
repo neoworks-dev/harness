@@ -69,3 +69,32 @@ Apps add their own neoui components, built from the library, for the agent to us
 - **`neoui`** is a body in neoui over the `neo@1` library (not over other app components) with the use's attributes in scope by name (`asset`) and as `args` (`args.asset`). Fields, `Query`, requests (`hx-post`) and forms work as they do in the agent's own program. It is checked at registration: it has to parse without repairs and draw (with sample arguments). A component registered with a `neoui` body is left out.
 - **Each use is a program of its own**: two `photo-editor.BrightnessCard`s in one reply do not share `level`, queries or keys. Renderers only ever see the library components it draws; the keys of its fields and buttons are `<where it sits>/<key in the component>`.
 - **Kept** by the daemon like templates, so docs that use a component still draw after the app closes. The agent hears of the components of connected apps: `components=` in the `<app connected …/>` line (a change of them is a new version, `<app updated …/>`), and `ui_library` returns their signatures and descriptions ([docs/neoui.md](../docs/neoui.md#how-the-agent-learns-it)).
+
+## Tools and skills without an MCP server
+
+An app the daemon can't reach with an MCP server (a phone, behind a tailnet or a NAT) puts its tools and skills in its `app.presence` instead:
+
+```jsonc
+{
+  "app": "phone",
+  "kind": "app",
+  "open": true,
+  "description": "Neo on the user's phone.",
+  "tools": [
+    {
+      "name": "notify",
+      "description": "…",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "title": { "type": "string" } },
+        "required": ["title"],
+      },
+    },
+  ],
+  "skills": [{ "name": "answering", "description": "when to load it", "text": "the instructions" }],
+}
+```
+
+- The gateway treats them as it does an MCP server's tools and prompts: the agent finds the tools with `tools_search`, calls them as `phone.notify` through `tools_call` (arguments are checked against `inputSchema` first), and loads a skill with `skills_load`. `<app connected …/>` lists the skills.
+- A call goes back over the connection that registered the app: the daemon sends `app.tool_call` (`{app, tool, args}`, with an id of its own) and the app answers `app.tool_result` with that id (`{text, error?, structured?}`, like `app.call_result`). The call fails when the connection closes, the agent's turn is aborted, or the app doesn't answer in five minutes; a late answer is dropped without an error.
+- Sending the presence again with other tools or skills is a new version of the app (`<app updated …/>`). An app with an `mcp` endpoint keeps using it, and its `tools` and `skills` are ignored.

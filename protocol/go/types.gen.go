@@ -8,7 +8,7 @@ import (
 )
 
 // Envelope
-// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentsList, AgentsListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, ProjectIconMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, AppAsk, AppAskResult, AppAskCancel, AppMessage, AppDraft, SessionDraftMessage, AppCall, AppNote, AppCallResult, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
+// Value is one of: BusHello, BusWelcome, BusAck, BusError, SessionCreate, SessionList, SessionListResult, SessionSettings, SessionSettingsResult, SessionCommands, SessionCommandsResult, SessionSubscribe, SessionUnsubscribe, SessionSubscribed, SessionCancel, SessionUnqueue, SessionUnqueued, SessionInfoMessage, SessionEvents, SessionInputMessage, AppPresenceMessage, ConnectorsList, ConnectorsListResult, HarnessesList, HarnessesListResult, AgentsList, AgentsListResult, AgentFocusMessage, AgentMoveMessage, ConnectorsChanged, ViewSubscribe, ViewUnsubscribe, ViewPageRequest, ViewPageResult, ViewDiffRequest, ViewDiffResult, ViewSnapshotMessage, ViewPatchMessage, ThemeMessage, UserSettingsMessage, UiActionMessage, SecretRequestMessage, SecretAnswerMessage, AssetPutMessage, AssetGetMessage, AssetFetchMessage, ProjectIconMessage, AssetInfoMessage, SpeechTranscribeMessage, SpeechTextMessage, GithubCallMessage, GithubResultMessage, FileChangedMessage, AppContextMessage, AppAsk, AppAskResult, AppAskCancel, AppMessage, AppDraft, SessionDraftMessage, AppCall, AppNote, AppCallResult, AppToolCall, AppToolResult, SessionChangedMessage, SessionRemovedMessage, TerminalOpenMessage, TerminalInfoMessage, TerminalListMessage, TerminalListResultMessage, TerminalAttachMessage, TerminalAttachedMessage, TerminalDetachMessage, TerminalInputMessage, TerminalResizeMessage, TerminalCloseMessage, TerminalOutputMessage, TerminalExitedMessage, LiveFrameMessage, LiveEndMessage, LiveControlMessage, LiveInputMessage, SessionBranchMessage, SessionBranchedMessage, SessionContextMessage, SessionContextResultMessage, SessionChangesMessage, SessionChangesResultMessage, SessionChangeMessage, SessionChangeResultMessage, SessionSearchMessage, SessionSearchResultMessage, SpendGetMessage, SpendResultMessage, ScheduleAddMessage, ScheduleAddedMessage, ScheduleListMessage, ScheduleListResultMessage, ScheduleCancelMessage, UnknownEnvelope.
 type Envelope struct {
 	Value EnvelopeVariant
 }
@@ -425,6 +425,18 @@ func (u *Envelope) UnmarshalJSON(data []byte) error {
 		u.Value = v
 	case "app.call_result":
 		var v AppCallResult
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "app.tool_call":
+		var v AppToolCall
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		u.Value = v
+	case "app.tool_result":
+		var v AppToolResult
 		if err := json.Unmarshal(data, &v); err != nil {
 			return err
 		}
@@ -3182,6 +3194,40 @@ type AppCallOutcome struct {
 	Structured json.RawMessage `json:"structured,omitempty"`
 }
 
+// AppToolCall: Daemon → the client that registered the app: an agent called one of the app's tools (the ones in its app.presence `tools`, for an app with no MCP server of its own). The id is the daemon's. Answered with app.tool_result carrying the same id; a connection that closes first fails the call.
+type AppToolCall struct {
+	ID      string        `json:"id"`
+	Payload AppCallParams `json:"payload"`
+}
+
+func (AppToolCall) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v AppToolCall) MarshalJSON() ([]byte, error) {
+	type plain AppToolCall
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"app.tool_call", plain(v)})
+}
+
+// AppToolResult: Client → daemon: what the tool of an app.tool_call returned. A result for a call that is no longer waiting (it timed out or was cancelled) is dropped without an error; one from another client than was asked is bad_request.
+type AppToolResult struct {
+	ID      string         `json:"id"`
+	Payload AppCallOutcome `json:"payload"`
+}
+
+func (AppToolResult) isEnvelope() {}
+
+// MarshalJSON adds the "topic" tag.
+func (v AppToolResult) MarshalJSON() ([]byte, error) {
+	type plain AppToolResult
+	return json.Marshal(struct {
+		Tag string `json:"topic"`
+		plain
+	}{"app.tool_result", plain(v)})
+}
+
 // SessionChangedMessage: Daemon → every client: a session's info changed (state, queue, title, preview, lines changed). Coalesced per session; the latest one is the truth.
 type SessionChangedMessage struct {
 	Payload SessionInfo `json:"payload"`
@@ -3252,6 +3298,28 @@ type AppPresence struct {
 	Components map[string]AppComponent `json:"components,omitempty"`
 	// One line for the agent about what the app is for, shown when it first connects in a session. Default: the first sentence of the MCP server's instructions.
 	Description *string `json:"description,omitempty"`
+	// Tools the app runs itself, for an app the daemon can't reach with an MCP server (a phone). The daemon sends each call to this connection as app.tool_call and waits for the app.tool_result. Ignored when the app has an `mcp` server. Sending presence again with other tools updates them.
+	Tools []AppToolDef `json:"tools,omitempty"`
+	// Skills the app brings itself, with their text, for an app that has no MCP server to serve them as prompts. Ignored when the app has an `mcp` server.
+	Skills []AppSkillDef `json:"skills,omitempty"`
+}
+
+// AppToolDef: A tool an app runs over the bus (AppPresence.tools): what an MCP server's tools/list would say.
+type AppToolDef struct {
+	// Without the app in front; the agent calls it app.name.
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	// JSON Schema of its arguments (an object schema). Calls are checked against it before the app hears of them.
+	InputSchema map[string]json.RawMessage `json:"inputSchema"`
+}
+
+// AppSkillDef: A skill an app brings with its presence (AppPresence.skills).
+type AppSkillDef struct {
+	Name string `json:"name"`
+	// When to load it; the agent reads this in the app's line.
+	Description string `json:"description"`
+	// The instructions skills_load returns.
+	Text string `json:"text"`
 }
 
 // AppComponent: A neoui component an app offers: what the agent may write as `<app.Name …/>`, and the markup that draws it. The name is a PascalCase identifier; the app id in front makes it its own, so it can clash with no library component and no other app's.

@@ -18,6 +18,7 @@ import androidx.navigation.compose.rememberNavController
 import dev.neoworks.neo.home.HomeScreen
 import dev.neoworks.neo.pairing.Pairing
 import dev.neoworks.neo.pairing.PairingScreen
+import dev.neoworks.neo.phone.PhoneRequestHost
 import dev.neoworks.neo.ui.AppTheme
 import dev.neoworks.neo.home.Shared
 import dev.neoworks.neo.home.sharedOf
@@ -65,6 +66,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             AppTheme {
                 NeoNavigation(app, command, onHandled = { command = null })
+                PhoneRequestHost(app.phoneRequests)
             }
         }
     }

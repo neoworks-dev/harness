@@ -18,6 +18,7 @@ import type {
 } from "@neoworks-dev/neo-protocol/types";
 import type { Logger } from "../log.ts";
 import type { SessionStore, StoredConnector, StoredSkill, StoredTool } from "../store.ts";
+import { bringsOwn, busUpstream, type Carrier, sameOwn } from "./bus-upstream.ts";
 import type { ConnectUpstream, Upstream } from "./upstream.ts";
 
 /** An open connector as sessions are told about it. */
@@ -93,6 +94,8 @@ export class ConnectorRegistry {
   private readonly listeners = new Set<() => void>();
   /** The library of every known app's components; built when asked, dropped when one changes. */
   private apps: AppLibrary | undefined;
+  /** Runs a tool of an app that has no MCP server on the connection that registered it. */
+  private carrier: Carrier | undefined;
 
   constructor(
     private readonly store: SessionStore,
@@ -141,7 +144,14 @@ export class ConnectorRegistry {
     }
     this.remember(presence);
     if (existing?.owner === owner && sameEndpoint(existing.presence.mcp, presence.mcp)) {
+      const changed = !sameOwn(existing.presence, presence);
       existing.presence = presence; // title/context/launch update
+      if (changed && bringsOwn(presence)) {
+        // New tools or skills of its own: listed again, so sessions hear of a new version.
+        existing.upstream = this.carried(app, owner, presence);
+        await this.refresh(app, existing);
+        return;
+      }
       this.notify();
       return existing.ready;
     }
@@ -151,7 +161,26 @@ export class ConnectorRegistry {
     this.live.set(app, live);
     this.notify();
     if (presence.mcp) await this.attach(app, live, presence.mcp);
+    else if (bringsOwn(presence)) {
+      live.upstream = this.carried(app, owner, presence);
+      await this.refresh(app, live);
+    }
     markReady();
+  }
+
+  /**
+   * Makes tool calls to apps that run their tools themselves go to the connection that
+   * registered them (see bus-upstream.ts); the hub knows the connections.
+   */
+  carryCalls(carrier: Carrier): void {
+    this.carrier = carrier;
+  }
+
+  private carried(app: string, owner: object, presence: AppPresence): Upstream {
+    return busUpstream(presence, (tool, args, signal) => {
+      if (!this.carrier) return Promise.reject(new Error("this daemon can't reach the app"));
+      return this.carrier(owner, app, tool, args, signal);
+    });
   }
 
   /**

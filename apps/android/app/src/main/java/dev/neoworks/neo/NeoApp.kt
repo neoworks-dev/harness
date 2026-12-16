@@ -62,6 +62,8 @@ class NeoApp : Application(), coil3.SingletonImageLoader.Factory {
         private set
     /** What waits to go into a chat's input (sent from GitHub's page). */
     val drafts = dev.neoworks.neo.home.Drafts()
+    /** What agents asked the user to pick on the phone (a photo, a file) and wait for; MainActivity shows it. */
+    val phoneRequests = dev.neoworks.neo.phone.PhoneRequests()
     /** Pinned chats, the last one open, the project picked: kept on the phone. */
     lateinit var places: Places
         private set
@@ -82,7 +84,7 @@ class NeoApp : Application(), coil3.SingletonImageLoader.Factory {
         viewCache = dev.neoworks.neo.session.ViewCache(java.io.File(cacheDir, "views"))
         Notifications.createChannels(this)
         // What changed on GitHub that needs the user (checks, reviews, mentions) is a notification.
-        machines = Machines(this, scope, pairings, GithubCache(SqliteStore(this))) { machine, cwd, repo, found ->
+        machines = Machines(this, scope, pairings, GithubCache(SqliteStore(this)), phoneRequests) { machine, cwd, repo, found ->
             Notifications.github(this, machine.id, cwd, repo, found)
         }
         notifier = SessionNotifier(this, machines, viewLeases, scope)

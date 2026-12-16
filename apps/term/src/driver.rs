@@ -142,6 +142,8 @@ pub fn presence(app_id: &str, cwd: &str, mcp: Option<McpEndpoint>) -> AppPresenc
         pid: Some(i64::from(std::process::id())),
         templates: None,
         components: None,
+        tools: None,
+        skills: None,
         description: Some(
             "Neo in the user's terminal, in a directory of theirs (its cwd): where they talk to \
              you about any kind of work."

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_agent">From Neo</string>
+    <string name="channel_agent_description">Notifications an agent chose to send you: a long task is done, it needs you.</string>
+    <string name="pick_photo_title">Neo asks for a photo</string>
+    <string name="pick_file_title">Neo asks for a file</string>
+    <string name="pick_photo_default">An agent would like a photo from your phone.</string>
+    <string name="pick_file_default">An agent would like a file from your phone.</string>
+</resources>

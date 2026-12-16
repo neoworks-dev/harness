@@ -1,0 +1,29 @@
+{
+  "topic": "app.presence",
+  "id": "40",
+  "payload": {
+    "app": "phone",
+    "kind": "app",
+    "title": "Neo",
+    "open": true,
+    "description": "Neo on the user's phone.",
+    "tools": [
+      {
+        "name": "notify",
+        "description": "Puts up a notification on the user's phone.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "title": { "type": "string" }, "text": { "type": "string" } },
+          "required": ["title"]
+        }
+      }
+    ],
+    "skills": [
+      {
+        "name": "answering",
+        "description": "Answering a question on a small screen",
+        "text": "Keep the answer short."
+      }
+    ]
+  }
+}

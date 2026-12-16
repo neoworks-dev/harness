@@ -18,6 +18,10 @@ import dev.neoworks.neo.pairing.Paired
 import dev.neoworks.neo.pairing.Pairing
 import dev.neoworks.neo.pairing.PairingStore
 import dev.neoworks.neo.pairing.withPairing
+import dev.neoworks.neo.phone.AndroidPhoneTools
+import dev.neoworks.neo.phone.PhoneApp
+import dev.neoworks.neo.phone.PhoneRequests
+import dev.neoworks.neo.phone.phoneSkills
 import dev.neoworks.neo.protocol.SessionInfo
 import dev.neoworks.neo.sessions.SessionEvent
 import dev.neoworks.neo.sessions.SessionStore
@@ -47,6 +51,7 @@ class Machine internal constructor(
     context: Context,
     parent: CoroutineScope,
     cache: GithubCache,
+    requests: PhoneRequests,
     alert: (machine: Machine, cwd: String, repo: String, alert: GithubAlert) -> Unit,
 ) {
     /** Its address (ws://host:port): what tells two computers apart. */
@@ -63,8 +68,11 @@ class Machine internal constructor(
     val github = GithubClient(bus, cache)
     val prefetch = GithubPrefetch(github, scope, alert = { cwd, repo, found -> alert(this, cwd, repo, found) })
     private val network = NetworkWatcher(context, bus)
+    /** The phone as an app on this computer's bus: the agent there knows the user is on a phone, and has its tools. */
+    private val phone = PhoneApp(bus, scope, AndroidPhoneTools(context, requests, assets) { name }) { phoneSkills(context) }
 
     internal fun start() {
+        phone.start()
         network.start()
         bus.connect(paired.pairing)
     }
@@ -101,6 +109,7 @@ class Machines(
     private val scope: CoroutineScope,
     private val pairings: PairingStore,
     private val cache: GithubCache,
+    private val requests: PhoneRequests,
     private val alert: (machine: Machine, cwd: String, repo: String, alert: GithubAlert) -> Unit,
 ) : SessionsView {
     private val _list = MutableStateFlow<List<Machine>>(emptyList())
@@ -112,7 +121,7 @@ class Machines(
         _list.value.forEach { it.start() }
     }
 
-    private fun make(paired: Paired) = Machine(paired, context, scope, cache, alert)
+    private fun make(paired: Paired) = Machine(paired, context, scope, cache, requests, alert)
 
     /** Pairs with a computer, or with a known one again (a new token); connects it. */
     fun pair(pairing: Pairing): Machine {

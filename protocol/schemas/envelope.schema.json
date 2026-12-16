@@ -197,6 +197,12 @@
           "$ref": "#/$defs/AppCallResult"
         },
         {
+          "$ref": "#/$defs/AppToolCall"
+        },
+        {
+          "$ref": "#/$defs/AppToolResult"
+        },
+        {
           "$ref": "#/$defs/SessionChangedMessage"
         },
         {
@@ -3640,6 +3646,40 @@
         }
       },
       "required": ["text"],
+      "additionalProperties": false
+    },
+    "AppToolCall": {
+      "description": "Daemon → the client that registered the app: an agent called one of the app's tools (the ones in its app.presence `tools`, for an app with no MCP server of its own). The id is the daemon's. Answered with app.tool_result carrying the same id; a connection that closes first fails the call.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "app.tool_call"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AppCallParams"
+        }
+      },
+      "required": ["topic", "id", "payload"],
+      "additionalProperties": false
+    },
+    "AppToolResult": {
+      "description": "Client → daemon: what the tool of an app.tool_call returned. A result for a call that is no longer waiting (it timed out or was cancelled) is dropped without an error; one from another client than was asked is bad_request.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "const": "app.tool_result"
+        },
+        "id": {
+          "type": "string"
+        },
+        "payload": {
+          "$ref": "#/$defs/AppCallOutcome"
+        }
+      },
+      "required": ["topic", "id", "payload"],
       "additionalProperties": false
     },
     "SessionChangedMessage": {

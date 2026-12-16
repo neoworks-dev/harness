@@ -951,6 +951,45 @@ export const examples: Record<string, Envelope> = {
     id: "39",
     payload: { error: true, text: "nvim didn't answer in 10 s" },
   },
+  "app-presence-phone": {
+    topic: "app.presence",
+    id: "40",
+    payload: {
+      app: "phone",
+      kind: "app",
+      title: "Neo",
+      open: true,
+      description: "Neo on the user's phone.",
+      tools: [
+        {
+          name: "notify",
+          description: "Puts up a notification on the user's phone.",
+          inputSchema: {
+            type: "object",
+            properties: { title: { type: "string" }, text: { type: "string" } },
+            required: ["title"],
+          },
+        },
+      ],
+      skills: [
+        {
+          name: "answering",
+          description: "Answering a question on a small screen",
+          text: "Keep the answer short.",
+        },
+      ],
+    },
+  },
+  "app-tool-call": {
+    topic: "app.tool_call",
+    id: "t1",
+    payload: { app: "phone", tool: "notify", args: { title: "Build is done" } },
+  },
+  "app-tool-result": {
+    topic: "app.tool_result",
+    id: "t1",
+    payload: { text: "Notification shown." },
+  },
   "session-draft": {
     topic: "session.draft",
     payload: { session, app: "nvim", text: "@src/lib/parse.ts:12-30" },

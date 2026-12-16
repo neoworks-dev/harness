@@ -66,6 +66,7 @@ function setup(): { hub: Hub; relay: LiveRelay<Client>; owners: Set<unknown> } {
     appsOf: (owner: object) => ["kit"].filter(() => owners.has(owner)),
     disconnect: async () => {},
     onChange: () => {},
+    carryCalls: () => {},
     list: () => [],
   } as unknown as ConnectorRegistry;
   const hub = new Hub(store, sessions, { version: "test", pid: 1, startedAt: 0 }, silentLogger, {

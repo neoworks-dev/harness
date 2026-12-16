@@ -1,0 +1,5 @@
+{
+  "topic": "app.tool_call",
+  "id": "t1",
+  "payload": { "app": "phone", "tool": "notify", "args": { "title": "Build is done" } }
+}

@@ -80,6 +80,8 @@ fn app(name: &str, home: bool) -> AppPresence {
         description: None,
         templates: None,
         components: None,
+        tools: None,
+        skills: None,
         app: name.into(),
         kind: ConnectorKind::App,
         title: Some(name.into()),

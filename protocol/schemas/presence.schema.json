@@ -60,9 +60,64 @@
         "description": {
           "type": "string",
           "description": "One line for the agent about what the app is for, shown when it first connects in a session. Default: the first sentence of the MCP server's instructions."
+        },
+        "tools": {
+          "type": "array",
+          "description": "Tools the app runs itself, for an app the daemon can't reach with an MCP server (a phone). The daemon sends each call to this connection as app.tool_call and waits for the app.tool_result. Ignored when the app has an `mcp` server. Sending presence again with other tools updates them.",
+          "items": {
+            "$ref": "#/$defs/AppToolDef"
+          }
+        },
+        "skills": {
+          "type": "array",
+          "description": "Skills the app brings itself, with their text, for an app that has no MCP server to serve them as prompts. Ignored when the app has an `mcp` server.",
+          "items": {
+            "$ref": "#/$defs/AppSkillDef"
+          }
         }
       },
       "required": ["app", "kind", "open"],
+      "additionalProperties": false
+    },
+    "AppToolDef": {
+      "description": "A tool an app runs over the bus (AppPresence.tools): what an MCP server's tools/list would say.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "description": "Without the app in front; the agent calls it app.name."
+        },
+        "description": {
+          "type": "string"
+        },
+        "inputSchema": {
+          "type": "object",
+          "description": "JSON Schema of its arguments (an object schema). Calls are checked against it before the app hears of them.",
+          "additionalProperties": {}
+        }
+      },
+      "required": ["name", "description", "inputSchema"],
+      "additionalProperties": false
+    },
+    "AppSkillDef": {
+      "description": "A skill an app brings with its presence (AppPresence.skills).",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+        },
+        "description": {
+          "type": "string",
+          "description": "When to load it; the agent reads this in the app's line."
+        },
+        "text": {
+          "type": "string",
+          "description": "The instructions skills_load returns."
+        }
+      },
+      "required": ["name", "description", "text"],
       "additionalProperties": false
     },
     "AppComponent": {
