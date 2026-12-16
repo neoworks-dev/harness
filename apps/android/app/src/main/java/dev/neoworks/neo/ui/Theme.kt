@@ -8,6 +8,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -30,6 +33,13 @@ fun AppTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable ()
         MaterialTheme(
             colorScheme = materialScheme(colors, darkTheme),
             typography = materialTypography(fonts.sans),
+            shapes = Shapes(
+                extraSmall = RoundedCornerShape(6.dp),
+                small = RoundedCornerShape(10.dp),
+                medium = RoundedCornerShape(14.dp),
+                large = RoundedCornerShape(20.dp),
+                extraLarge = RoundedCornerShape(28.dp),
+            ),
         ) {
             // Material's text takes LocalContentColor, black unless a Surface sets it; the screens
             // draw on the design system's own backgrounds, so the root sets it to the text color.
@@ -41,8 +51,10 @@ fun AppTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable ()
 private fun materialScheme(c: NeoColors, dark: Boolean): ColorScheme {
     val base = if (dark) darkColorScheme() else lightColorScheme()
     return base.copy(
-        primary = c.accent,
-        onPrimary = c.onAccent,
+        // Primary actions in ink, near-white on dark and near-black on light, like otter and drift;
+        // links take tertiary, the info blue.
+        primary = c.fill,
+        onPrimary = c.onFill,
         primaryContainer = c.successSoft,
         onPrimaryContainer = c.text,
         secondary = c.muted,
@@ -76,17 +88,17 @@ private fun materialScheme(c: NeoColors, dark: Boolean): ColorScheme {
     )
 }
 
-/** Material's roles on Geist, sized like the design system's type scale for a phone. */
+/** Material's roles on Geist, sized for a phone; headings bold, as otter's and drift's are. */
 private fun materialTypography(sans: FontFamily): Typography {
     fun style(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, tracking: Double = 0.0) =
         TextStyle(fontFamily = sans, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = tracking.sp)
     return Typography(
-        displaySmall = style(36, 40, tracking = -1.2),
-        headlineLarge = style(32, 36, tracking = -1.1),
-        headlineMedium = style(28, 32, tracking = -0.9),
-        headlineSmall = style(24, 30, tracking = -0.6),
-        titleLarge = style(22, 28, tracking = -0.4),
-        titleMedium = style(17, 24, FontWeight.Medium, -0.2),
+        displaySmall = style(36, 42, FontWeight.Bold, -1.2),
+        headlineLarge = style(32, 38, FontWeight.Bold, -1.0),
+        headlineMedium = style(28, 34, FontWeight.Bold, -0.8),
+        headlineSmall = style(24, 30, FontWeight.Bold, -0.6),
+        titleLarge = style(22, 28, FontWeight.Bold, -0.4),
+        titleMedium = style(17, 24, FontWeight.SemiBold, -0.2),
         titleSmall = style(15, 20, FontWeight.Medium),
         bodyLarge = style(17, 26),
         bodyMedium = style(15, 22),

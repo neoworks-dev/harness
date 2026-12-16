@@ -44,8 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +63,8 @@ import com.adamglin.phosphoricons.regular.GithubLogo
 import com.adamglin.phosphoricons.regular.NotePencil
 import com.adamglin.phosphoricons.regular.Desktop
 import dev.neoworks.neo.machines.whereLabel
+import dev.neoworks.neo.ui.PageTitle
+import dev.neoworks.neo.ui.pressable
 import com.adamglin.phosphoricons.regular.Tray
 import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.sessions.Project
@@ -115,28 +115,31 @@ fun Drawer(
         }
     }
     var picking by rememberSaveable { mutableStateOf(false) }
+    // On a phone the tab bar leads to the pages; docked beside a wide screen, the sidebar does.
+    val docked = LocalSidebarDocked.current
     Column(Modifier.fillMaxHeight().width(320.dp).background(colors.canvas).statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("neo", Modifier.weight(1f), style = NeoTypography.Title.copy(fontWeight = FontWeight.Medium))
+            Text("neo", Modifier.weight(1f), style = PageTitle)
             ConnectionDot(connection)
             IconButton(PhosphorIcons.Regular.Desktop, "Computers", actions::computers)
         }
         LazyColumn(Modifier.fillMaxWidth().weight(1f), contentPadding = PaddingValues(start = 10.dp, end = 10.dp, bottom = 24.dp)) {
             item(key = "new") { NavRow(PhosphorIcons.Regular.NotePencil, "New chat", onClick = actions::newChat) }
-            item(key = "inbox") {
-                NavRow(PhosphorIcons.Regular.Tray, "Inbox", badge = lists.asking.takeIf { it > 0 }, onClick = actions::openInbox)
-            }
-            item(key = "all") { NavRow(PhosphorIcons.Regular.ChatsCircle, "All chats", onClick = actions::openOverview) }
-            if (githubCwd != null) {
-                item(key = "github") {
-                    NavRow(PhosphorIcons.Regular.GithubLogo, "GitHub · ${projectName(githubCwd)}", onClick = { actions.openGithub(githubCwd) })
+            if (docked) {
+                item(key = "inbox") {
+                    NavRow(PhosphorIcons.Regular.Tray, "Inbox", badge = lists.asking.takeIf { it > 0 }, onClick = actions::openInbox)
                 }
+                item(key = "all") { NavRow(PhosphorIcons.Regular.ChatsCircle, "All chats", onClick = actions::openOverview) }
+                if (githubCwd != null) {
+                    item(key = "github") {
+                        NavRow(PhosphorIcons.Regular.GithubLogo, "GitHub · ${projectName(githubCwd)}", onClick = { actions.openGithub(githubCwd) })
+                    }
+                }
+                item(key = "spend") { NavRow(PhosphorIcons.Regular.CurrencyDollar, "Spend", onClick = actions::openSpend) }
             }
-
-            item(key = "spend") { NavRow(PhosphorIcons.Regular.CurrencyDollar, "Spend", onClick = actions::openSpend) }
 
             item(key = "project") {
                 ProjectPicker(project, lists.projects, picking, onToggle = { picking = !picking }) {
@@ -177,12 +180,12 @@ private fun ConnectionDot(connection: BusState) {
 private fun NavRow(icon: ImageVector, label: String, badge: Int? = null, onClick: () -> Unit) {
     val colors = NeoTheme.colors
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).combinedClickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().pressable(onClick).clip(RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Icon(icon, null, size = 20.dp, tint = colors.muted)
-        Text(label, Modifier.weight(1f), style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.Medium))
+        Text(label, Modifier.weight(1f), style = NeoTypography.Body.copy(fontWeight = FontWeight.SemiBold))
         if (badge != null) {
             Box(
                 Modifier.clip(CircleShape).background(colors.warning).padding(horizontal = 8.dp, vertical = 1.dp),
@@ -197,10 +200,10 @@ private fun NavRow(icon: ImageVector, label: String, badge: Int? = null, onClick
 private fun ProjectPicker(project: String?, projects: List<Project>, open: Boolean, onToggle: () -> Unit, onPick: (String?) -> Unit) {
     val colors = NeoTheme.colors
     Column(
-        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp).clip(RoundedCornerShape(14.dp)).background(colors.surface),
+        Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp).clip(RoundedCornerShape(20.dp)).background(colors.sunken),
     ) {
         Row(
-            Modifier.fillMaxWidth().combinedClickable(onClick = onToggle).padding(horizontal = 12.dp, vertical = 11.dp),
+            Modifier.fillMaxWidth().pressable(onToggle).padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -261,10 +264,9 @@ private fun LazyListScope.rows(
     if (rows.isEmpty()) return
     item(key = "h:$key") {
         Text(
-            title.uppercase(),
-            Modifier.padding(start = 12.dp, top = 18.dp, bottom = 6.dp),
-            style = NeoTypography.Label.copy(fontSize = 11.sp),
-            color = NeoTheme.colors.faint,
+            title,
+            Modifier.padding(start = 12.dp, top = 22.dp, bottom = 6.dp),
+            style = NeoTypography.Body.copy(fontWeight = FontWeight.Bold),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -323,7 +325,6 @@ private fun ChatRowContent(
     onMenu: () -> Unit,
 ) {
     val colors = NeoTheme.colors
-    val haptics = LocalHapticFeedback.current
     val session = row.info
     val unseen = session.unseen == true
     Row(
@@ -331,15 +332,9 @@ private fun ChatRowContent(
             .fillMaxWidth()
             // A finger's height: the list is long and its rows sit close.
             .heightIn(min = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) colors.surface else colors.canvas)
-            .combinedClickable(
-                onClick = { actions.openChat(session.id) },
-                onLongClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onMenu()
-                },
-            )
+            .pressable(onClick = { actions.openChat(session.id) }, onLongClick = onMenu)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) colors.sunken else colors.canvas)
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),

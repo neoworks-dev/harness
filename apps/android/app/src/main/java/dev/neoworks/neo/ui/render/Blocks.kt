@@ -149,7 +149,7 @@ private fun TableBlockView(table: TableBlock, style: TextStyle) {
 @Composable
 fun SpansText(spans: List<Span>, style: TextStyle, modifier: Modifier = Modifier) {
     val open = rememberUrlOpener()
-    val linkColor = MaterialTheme.colorScheme.primary
+    val linkColor = MaterialTheme.colorScheme.tertiary
     val codeBackground = MaterialTheme.colorScheme.surfaceContainerHighest
     val text = remember(spans, linkColor, codeBackground, open) { spansToText(spans, linkColor, codeBackground, open) }
     Text(text, modifier, style = style)

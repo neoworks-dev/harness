@@ -57,6 +57,13 @@ import dev.neoworks.ui.LoadingSpinner
 import dev.neoworks.ui.NeoTheme
 import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoTypography
+import dev.neoworks.neo.ui.bottomSpace
+import dev.neoworks.neo.ui.PageHeader
+import dev.neoworks.neo.ui.PageSheet
+import dev.neoworks.neo.ui.PageTitle
+import dev.neoworks.neo.ui.RoundButton
+import androidx.compose.foundation.layout.statusBarsPadding
+import com.adamglin.phosphoricons.regular.ArrowLeft
 
 /**
  * [onSend]: the picked items, as the lines a chat's input starts with (see chatRefs). A long press
@@ -80,8 +87,14 @@ fun GithubScreen(
 
     Column(Modifier.fillMaxSize().background(colors.canvas)) {
         if (picked.isEmpty()) {
-            GhTopBar("GitHub", state.repo, onBack) {
-                IconButton(PhosphorIcons.Regular.ArrowClockwise, "Refresh", { viewModel.load() })
+            Box(Modifier.statusBarsPadding()) {
+                PageHeader(
+                    start = {
+                        RoundButton(PhosphorIcons.Regular.ArrowLeft, "Back", onBack)
+                        Text("GitHub", Modifier.padding(start = 4.dp), style = PageTitle)
+                    },
+                    end = { RoundButton(PhosphorIcons.Regular.ArrowClockwise, "Refresh", { viewModel.load() }) },
+                )
             }
         } else {
             GhTopBar("${picked.size} selected", "Send to the chat", { picked = emptyList() }) {
@@ -91,6 +104,10 @@ fun GithubScreen(
                     picked = emptyList()
                 })
             }
+        }
+        PageSheet { Column(Modifier.fillMaxSize()) {
+        state.repo?.let {
+            Text(it, Modifier.padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp), style = NeoTypography.Caption, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Tabs(state.kind, viewModel::setKind)
         Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp)) {
@@ -136,7 +153,7 @@ fun GithubScreen(
                 }
             }
             else -> Box(Modifier.fillMaxSize()) {
-                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomSpace() + 24.dp)) {
                     items(items, key = { it.number }) { item ->
                         ItemRow(
                             state,
@@ -158,6 +175,7 @@ fun GithubScreen(
                 }
             }
         }
+        } }
     }
 }
 

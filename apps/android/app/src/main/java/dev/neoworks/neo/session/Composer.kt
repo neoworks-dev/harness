@@ -93,8 +93,19 @@ import dev.neoworks.neo.protocol.ScheduledPrompt
 import dev.neoworks.neo.protocol.WaitingInput
 import dev.neoworks.neo.schedule.ScheduleSheet
 import dev.neoworks.neo.schedule.ScheduledRow
-import dev.neoworks.neo.schedule.onLongPress
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import com.adamglin.phosphoricons.regular.Plus
+import com.adamglin.phosphoricons.regular.Waveform
+import com.adamglin.phosphoricons.bold.Waveform
+import dev.neoworks.neo.ui.pressable
+import dev.neoworks.neo.protocol.ConfigOption
+import com.adamglin.phosphoricons.regular.Brain
 import dev.neoworks.ui.ButtonSize
+import dev.neoworks.ui.neoShadow
 import dev.neoworks.ui.ButtonVariant
 import dev.neoworks.ui.Icon
 import dev.neoworks.ui.IconButton
@@ -133,6 +144,9 @@ fun Composer(
     /** The approvals mode (ask, review, edits, auto); null hides the picker. */
     approvals: String? = null,
     onApprovals: (String) -> Unit = {},
+    /** The agent's effort and the levels it takes; null hides the picker. */
+    effort: ConfigOption? = null,
+    onEffort: (String) -> Unit = {},
     /** Takes the user's queued messages back out of the queue, oldest first. */
     unqueue: (suspend () -> List<String>)? = null,
     /** Shared from another app: its text goes in the field and its pictures are attached, once. */
@@ -274,7 +288,8 @@ fun Composer(
     }
 
     Column(
-        modifier.fillMaxWidth().background(colors.canvas).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
+        // No fill of its own: it floats over the chat's bottom.
+        modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (scheduling) ScheduleSheet(text.trim(), running, onPick = ::scheduleAt, onDismiss = { scheduling = false })
@@ -282,9 +297,9 @@ fun Composer(
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(28.dp))
                 .background(colors.surface)
-                .border(1.dp, colors.line, RoundedCornerShape(24.dp)),
+                .border(1.dp, colors.line, RoundedCornerShape(28.dp)),
         ) {
             if (waiting.isNotEmpty()) {
                 // Edit takes the user's queued messages back into the field, after what is typed.
@@ -309,11 +324,23 @@ fun Composer(
                     attachments.forEach { attachment -> Thumbnail(attachment) { attachments.remove(attachment) } }
                 }
             }
+            Row(
+                Modifier.fillMaxWidth().padding(8.dp),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                PillButton(
+                    PhosphorIcons.Regular.Plus,
+                    "Attach pictures",
+                    { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                    fill = colors.sunken,
+                    tint = colors.text,
+                )
             BasicTextField(
                 state = field,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 24.dp)
+                    .weight(1f)
+                    .heightIn(min = PILL_BUTTON)
                     .contentReceiver { content ->
                         if (!content.hasMediaType(MediaType.Image)) return@contentReceiver content
                         val uris = mutableListOf<Uri>()
@@ -321,96 +348,116 @@ fun Composer(
                         attach(uris)
                         rest
                     }
-                    .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 textStyle = NeoTypography.Body.copy(fontFamily = NeoTheme.fontFamilies.sans, color = colors.text),
                 cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
                 decorator = { inner ->
-                    Box {
+                    Box(contentAlignment = Alignment.CenterStart) {
                         if (text.isEmpty()) {
                             Text(
                                 when {
                                     handsFree.phase == HandsFreePhase.Listening -> "Listening… tap the mic to send"
                                     handsFree.phase == HandsFreePhase.Speaking -> "Reading the reply… tap the mic to answer"
                                     handsFree.phase == HandsFreePhase.Sending -> "Writing out what you said…"
-                                    handsFree.on -> if (running) "Hands-free: waiting for the reply" else "Hands-free: tap the mic to speak"
+                                    handsFree.on -> if (running) "Hands-free: waiting for the reply" else "Hands-free: tap the mic"
                                     recording -> "Listening… tap the mic to stop"
                                     transcribing -> "Writing out what you said…"
-                                    !running -> "Message, or / for commands"
+                                    !running -> "Ask neo"
                                     steer -> "Tell the running turn…"
-                                    else -> "Message for after this turn…"
+                                    else -> "For after this turn…"
                                 },
                                 style = NeoTypography.Body,
                                 color = colors.faint,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         inner()
                     }
                 },
             )
-            Row(
-                Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                // The tools take what is left and scroll when it is too little: Send and Stop keep their size.
-                Row(
-                    Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    IconButton(
-                        PhosphorIcons.Regular.ImageSquare,
-                        "Attach pictures",
-                        { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                        size = ButtonSize.Small,
+                val listening = recording || handsFree.phase == HandsFreePhase.Listening
+                if (transcribing || handsFree.phase == HandsFreePhase.Sending) {
+                    Box(Modifier.size(PILL_BUTTON), contentAlignment = Alignment.Center) { LoadingSpinner(size = 18.dp, color = colors.muted) }
+                } else {
+                    PillButton(
+                        if (listening) PhosphorIcons.Fill.Microphone else PhosphorIcons.Regular.Microphone,
+                        if (listening) "Stop recording" else "Speak",
+                        ::toggleMic,
+                        fill = if (listening) colors.dangerSoft else colors.sunken,
+                        tint = if (listening) colors.danger else colors.text,
                     )
-                    val listening = recording || handsFree.phase == HandsFreePhase.Listening
-                    if (transcribing || handsFree.phase == HandsFreePhase.Sending) {
-                        Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) { LoadingSpinner(size = 16.dp, color = colors.muted) }
-                    } else {
-                        IconButton(
-                            if (listening) PhosphorIcons.Fill.Microphone else PhosphorIcons.Regular.Microphone,
-                            if (listening) "Stop recording" else "Speak",
-                            ::toggleMic,
-                            variant = if (listening) ButtonVariant.Danger else ButtonVariant.Ghost,
-                            size = ButtonSize.Small,
-                        )
-                    }
-                    IconButton(
-                        if (handsFree.on) PhosphorIcons.Fill.Headphones else PhosphorIcons.Regular.Headphones,
-                        if (handsFree.on) "Turn hands-free off" else "Hands-free: read replies aloud and listen",
-                        ::toggleHandsFree,
-                        variant = if (handsFree.on) ButtonVariant.Surface else ButtonVariant.Ghost,
-                        size = ButtonSize.Small,
-                    )
-                    // While a turn runs Queue/Steer joins the row; the mode keeps only its icon to make room.
-                    if (approvals != null) ApprovalsPicker(approvals, onApprovals, compact = running)
-                    AnimatedVisibility(running) { ModeToggle(steer) { steer = it } }
                 }
+                // One round ink button, as Claude's: Send with something to send, Stop while a turn
+                // runs, else hands-free.
                 when {
-                    running && !ready && text.isBlank() && attachments.isEmpty() ->
-                        IconButton(PhosphorIcons.Fill.Stop, "Stop the turn", onStop, variant = ButtonVariant.Danger, size = ButtonSize.Small, iconSize = 16.dp)
-                    uploading -> Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                    uploading -> Box(Modifier.size(PILL_BUTTON), contentAlignment = Alignment.Center) {
                         LoadingSpinner(size = 18.dp, color = colors.muted)
                     }
-                    else -> IconButton(
+                    ready -> PillButton(
                         PhosphorIcons.Bold.ArrowUp,
                         if (running && !steer) "Queue" else "Send",
                         ::send,
-                        Modifier.onLongPress(enabled = canSchedule) {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            scheduling = true
-                        },
-                        variant = ButtonVariant.Primary,
-                        size = ButtonSize.Small,
-                        iconSize = 18.dp,
-                        enabled = ready,
+                        fill = colors.fill,
+                        tint = colors.onFill,
+                        onLongClick = if (canSchedule) ({ scheduling = true }) else null,
+                    )
+                    running -> PillButton(PhosphorIcons.Fill.Stop, "Stop the turn", onStop, fill = colors.fill, tint = colors.onFill)
+                    else -> PillButton(
+                        if (handsFree.on) PhosphorIcons.Bold.Waveform else PhosphorIcons.Regular.Waveform,
+                        if (handsFree.on) "Turn hands-free off" else "Hands-free: read replies aloud and listen",
+                        ::toggleHandsFree,
+                        fill = if (handsFree.on) colors.success else colors.fill,
+                        tint = colors.onFill,
                     )
                 }
             }
+            // The options, always in sight under the field: the approvals mode, Queue or Steer while a
+            // turn runs, and a way out of hands-free while it is on (the ink button is Stop then).
+            if (effort != null || approvals != null || running || handsFree.on) Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                if (effort != null) EffortPicker(effort, onEffort)
+                if (approvals != null) ApprovalsPicker(approvals, onApprovals, compact = false)
+                if (running) ModeToggle(steer) { steer = it }
+                if (handsFree.on) {
+                    IconButton(PhosphorIcons.Fill.Headphones, "Turn hands-free off", ::toggleHandsFree, variant = ButtonVariant.Surface, size = ButtonSize.Small)
+                }
+            }
         }
+    }
+}
+
+/** The size of the round buttons in the input, and so the height of its single line. */
+private val PILL_BUTTON = 40.dp
+
+/** A round button in the input's pill. */
+@Composable
+private fun PillButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    fill: Color,
+    tint: Color,
+    onLongClick: (() -> Unit)? = null,
+) {
+    Box(
+        Modifier
+            .size(PILL_BUTTON)
+            .pressable(onClick, onLongClick)
+            .clip(CircleShape)
+            .background(fill)
+            .semantics {
+                contentDescription = label
+                role = Role.Button
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, null, size = 20.dp, tint = tint)
     }
 }
 
@@ -456,6 +503,57 @@ private val APPROVALS = listOf(
 )
 
 /** What the agents ask before they act, as a chip that opens the four modes. */
+@Composable
+private fun EffortPicker(option: ConfigOption, onPick: (String) -> Unit) {
+    val colors = NeoTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val current = option.values.firstOrNull { it.value == option.current }
+    Box {
+        Row(
+            Modifier
+                .clip(CircleShape)
+                .background(colors.sunken)
+                .clickable { open = true }
+                .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(PhosphorIcons.Regular.Brain, null, size = 14.dp, tint = colors.text)
+            Text(current?.name ?: option.current ?: "Effort", style = NeoTypography.Caption.copy(fontWeight = FontWeight.Medium))
+            Icon(PhosphorIcons.Regular.CaretUp, null, size = 10.dp, tint = colors.faint)
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, colors.line),
+        ) {
+            Text("Effort", Modifier.padding(horizontal = 14.dp, vertical = 6.dp), style = NeoTypography.Caption, color = colors.muted)
+            option.values.forEach { value ->
+                val picked = value.value == option.current
+                Row(
+                    Modifier
+                        .widthIn(min = 200.dp, max = 300.dp)
+                        .clickable {
+                            open = false
+                            if (!picked) onPick(value.value)
+                        }
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(value.name, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.Medium))
+                        value.description?.let { Text(it, style = NeoTypography.Caption, color = colors.muted) }
+                    }
+                    if (picked) Icon(PhosphorIcons.Bold.Check, "Current", size = 14.dp, tint = colors.accent)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ApprovalsPicker(current: String, onPick: (String) -> Unit, compact: Boolean = false) {
     val colors = NeoTheme.colors

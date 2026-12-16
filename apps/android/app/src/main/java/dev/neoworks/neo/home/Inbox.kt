@@ -5,7 +5,6 @@
 package dev.neoworks.neo.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -47,19 +46,23 @@ import dev.neoworks.ui.LoadingSpinner
 import dev.neoworks.ui.NeoTheme
 import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoTypography
+import dev.neoworks.neo.ui.PageTitle
+import dev.neoworks.neo.ui.PageHeader
+import dev.neoworks.neo.ui.PageSheet
+import dev.neoworks.neo.ui.RoundButton
+import dev.neoworks.neo.ui.bottomSpace
+import dev.neoworks.neo.ui.pressable
 
 @Composable
-fun InboxScreen(onMenu: () -> Unit, onOpen: (String) -> Unit) {
+fun InboxScreen(onOpen: (String) -> Unit) {
     val app = LocalContext.current.applicationContext as NeoApp
     val sessions by app.sessionStore.sessions.collectAsStateWithLifecycle()
     val asking = remember(sessions) { groupSessions(sessions).needsAnswer.map { it.info } }
     val colors = NeoTheme.colors
 
     Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!LocalSidebarDocked.current) IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
-            Text("Inbox", Modifier.weight(1f).padding(start = 4.dp), style = NeoTypography.Title.copy(fontWeight = FontWeight.Medium))
-        }
+        PageHeader(start = { Text("Inbox", Modifier.padding(start = 8.dp), style = PageTitle) })
+        PageSheet { Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
         if (asking.isEmpty()) {
             Column(
                 Modifier.fillMaxSize().padding(bottom = 80.dp),
@@ -69,17 +72,18 @@ fun InboxScreen(onMenu: () -> Unit, onOpen: (String) -> Unit) {
                 Icon(PhosphorIcons.Regular.CheckCircle, null, size = 36.dp, tint = colors.success)
                 Text("Nothing waits for you.", style = NeoTypography.BodySmall, color = colors.muted)
             }
-            return
+            return@Column
         }
         LazyColumn(
             Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomSpace() + 32.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             items(asking, key = { it.id }) { session ->
                 Questions(app, session.id, session.title ?: "Untitled session", projectName(session.cwd), onOpen)
             }
         }
+        } }
     }
 }
 
@@ -95,12 +99,12 @@ private fun Questions(app: NeoApp, id: String, title: String, project: String, o
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            Modifier.fillMaxWidth().clickable { onOpen(id) }.padding(horizontal = 4.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().pressable({ onOpen(id) }).padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(Modifier.weight(1f)) {
-                Text(title, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, style = NeoTypography.Body.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(project, style = NeoTypography.Caption, color = colors.faint)
             }
             Icon(PhosphorIcons.Regular.CaretRight, "Open the chat", size = 14.dp, tint = colors.faint)

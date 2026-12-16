@@ -20,7 +20,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -47,15 +46,44 @@ import dev.neoworks.neo.sessions.sidebar
 import dev.neoworks.neo.spend.SpendScreen
 import dev.neoworks.neo.spend.SpendViewModel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import dev.neoworks.neo.machines.ComputersSheet
 import dev.neoworks.neo.machines.LocalComputerOf
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.adamglin.PhosphorIcons
+import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.Regular
+import com.adamglin.phosphoricons.fill.Folders
+import com.adamglin.phosphoricons.regular.Folders
+import com.adamglin.phosphoricons.fill.ChatsCircle
+import com.adamglin.phosphoricons.fill.GithubLogo
+import com.adamglin.phosphoricons.fill.Tray
+import com.adamglin.phosphoricons.regular.ChatsCircle
+import com.adamglin.phosphoricons.regular.GithubLogo
+import com.adamglin.phosphoricons.regular.Tray
+import dev.neoworks.neo.ui.LocalTabBarSpace
+import dev.neoworks.neo.ui.TAB_BAR_HEIGHT
+import dev.neoworks.neo.ui.Tab
+import dev.neoworks.neo.ui.TabBar
 import dev.neoworks.ui.NeoTheme
 
 private const val OVERVIEW = "overview"
+
+// The tab bar's tabs, by name.
+private const val TAB_CHATS = "chats"
+private const val TAB_INBOX = "inbox"
+private const val TAB_GITHUB = "github"
+private const val TAB_PROJECTS = "projects"
 
 /** A page coming in: from a little to the right going forward, from a little to the left going back. */
 private fun pageIn(forward: Boolean): EnterTransition =
@@ -99,8 +127,6 @@ fun HomeScreen(
     onGithubOpened: () -> Unit = {},
 ) {
     val nav = rememberNavController()
-    val drawer = rememberSwipeDrawerState()
-    val scope = rememberCoroutineScope()
     val sessions by app.sessionStore.sessions.collectAsStateWithLifecycle()
     val loaded by app.sessionStore.loaded.collectAsStateWithLifecycle()
     val connection by app.machines.connection.collectAsStateWithLifecycle()
@@ -117,8 +143,10 @@ fun HomeScreen(
     val lists = remember(sessions, pinned, project, minute) { sidebar(sessions, pinned, project, minute) }
     val entry by nav.currentBackStackEntryAsState()
     val current = entry?.arguments?.getString("id")
-    // The repository the drawer's GitHub row opens: the picked project's, else the open chat's.
-    val githubCwd = project ?: current?.let { id -> sessions.firstOrNull { it.id == id }?.cwd }
+    // The repository the GitHub tab opens: the picked project's, else the open chat's, else that
+    // of the chat open last.
+    val githubCwd = project
+        ?: (current ?: app.places.lastSession)?.let { id -> sessions.firstOrNull { it.id == id }?.cwd }
     // The computer a folder is on: the open chat's when it works there, else that of the newest
     // chat in it, else any.
     fun machineFor(cwd: String): String? {
@@ -127,13 +155,11 @@ fun HomeScreen(
         return (here ?: newest ?: app.machines.any)?.id
     }
 
-    fun closeDrawer() = scope.launch { drawer.close() }
-    val openDrawer: () -> Unit = { scope.launch { drawer.open() } }
     // Sent from GitHub's page: into the input of the chat it was opened over, else of a new chat
     // in the repository's folder.
     var sent by remember { mutableStateOf<Shared?>(null) }
     var showComputers by remember { mutableStateOf(false) }
-    // (The drawer's actions are made once: they ask the latest.)
+    // (The sidebar's actions are made once: they ask the latest.)
     val latestMachineFor = rememberUpdatedState<(String) -> String?> { cwd -> machineFor(cwd) }
     val sendToChat: (String, String, String) -> Unit = { machine, cwd, text ->
         val chat = runCatching { nav.getBackStackEntry("chat/{id}") }.getOrNull()
@@ -149,7 +175,6 @@ fun HomeScreen(
     val openChat: (String) -> Unit = { id ->
         app.places.lastSession = id
         nav.show("chat/${Uri.encode(id)}")
-        closeDrawer()
     }
 
     // Open into the chat open last, once.
@@ -181,28 +206,16 @@ fun HomeScreen(
     val actions = remember(nav) {
         object : DrawerActions {
             override fun openChat(id: String) = openChat(id)
-            override fun openInbox() {
-                nav.show("inbox")
-                closeDrawer()
-            }
+            override fun openInbox() = nav.show("inbox")
             override fun openOverview() {
                 nav.popBackStack(OVERVIEW, inclusive = false)
-                closeDrawer()
             }
-            override fun newChat() {
-                nav.show("new")
-                closeDrawer()
-            }
+            override fun newChat() = nav.show("new")
             override fun openGithub(cwd: String) {
                 latestMachineFor.value(cwd)?.let { nav.show(githubRoute(it, cwd)) }
-                closeDrawer()
             }
-            override fun openSpend() {
-                nav.show("spend")
-                closeDrawer()
-            }
+            override fun openSpend() = nav.show("spend")
             override fun computers() {
-                closeDrawer()
                 showComputers = true
             }
             override fun pickProject(cwd: String?) = app.places.pickProject(cwd)
@@ -215,11 +228,46 @@ fun HomeScreen(
     val computerOf: (String) -> String? = remember(machineList) {
         { id -> if (machineList.size > 1) app.machines.of(id)?.name else null }
     }
+    // The tab a page belongs to, by its route: a chat and a new chat are under Chats. Pages opened
+    // over another (an issue, an agent, a terminal) have none, and the tabs hide.
+    val tab = when (entry?.destination?.route) {
+        OVERVIEW, "chat/{id}", "new" -> TAB_CHATS
+        "projects", "project", "spend" -> TAB_PROJECTS
+        "inbox" -> TAB_INBOX
+        "github/{machine}/{cwd}" -> TAB_GITHUB
+        else -> null
+    }
+    val tabs = remember(githubCwd) {
+        listOfNotNull(
+            Tab("Chats", TAB_CHATS, PhosphorIcons.Regular.ChatsCircle, PhosphorIcons.Fill.ChatsCircle),
+            Tab("Projects", TAB_PROJECTS, PhosphorIcons.Regular.Folders, PhosphorIcons.Fill.Folders),
+            Tab("Inbox", TAB_INBOX, PhosphorIcons.Regular.Tray, PhosphorIcons.Fill.Tray),
+            githubCwd?.let { Tab("GitHub", TAB_GITHUB, PhosphorIcons.Regular.GithubLogo, PhosphorIcons.Fill.GithubLogo) },
+        )
+    }
+    val onTab: (Tab) -> Unit = { item ->
+        when (item.route) {
+            TAB_CHATS -> actions.openOverview()
+            TAB_PROJECTS -> nav.show("projects")
+            TAB_INBOX -> actions.openInbox()
+            TAB_GITHUB -> githubCwd?.let(actions::openGithub)
+        }
+    }
+    // A project's page: picked, so the GitHub tab and a new chat follow it.
+    val openProject: (String) -> Unit = { cwd ->
+        app.places.pickProject(cwd)
+        nav.navigate("project")
+    }
+
     CompositionLocalProvider(LocalComputerOf provides computerOf) {
-    SwipeDrawer(
-        state = drawer,
-        drawerContent = { Drawer(lists, connection, project, pinned, current, githubCwd, actions) },
-    ) {
+    DockedSidebar(sidebar = { Drawer(lists, connection, project, pinned, current, githubCwd, actions) }) {
+        // Docked beside a wide screen, the sidebar leads to the pages and there are no tabs. The
+        // tab pages' sheets end above the bar whichever page is showing, so none jumps as it goes.
+        val docked = LocalSidebarDocked.current
+        val showTabs = tab != null && !docked
+        val tabSpace = if (docked) 0.dp else TAB_BAR_HEIGHT + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalTabBarSpace provides tabSpace) {
         // Pages come in from the side a little as they fade in, and the one below eases back.
         NavHost(
             nav,
@@ -230,13 +278,12 @@ fun HomeScreen(
             popExitTransition = { pageOut(forward = false) },
         ) {
             composable(OVERVIEW) {
-                SessionsScreen(viewModel = viewModel(), onOpen = openChat, onPair = onPair, onMenu = openDrawer)
+                SessionsScreen(viewModel = viewModel(), onOpen = openChat, onPair = onPair, onComputers = actions::computers, onNewChat = actions::newChat)
             }
             composable("chat/{id}") { backStackEntry ->
                 val id = backStackEntry.arguments?.getString("id") ?: return@composable
                 SessionScreen(
                     viewModel = viewModel(key = id, factory = SessionViewModel.factory(app, id, withCommands = true)),
-                    onMenu = openDrawer,
                     // On top of its chat: back returns to it.
                     onOpenGithub = { cwd -> app.machines.of(id)?.let { nav.navigate(githubRoute(it.id, cwd)) } },
                     onOpenTerminal = { nav.navigate("terminal/${Uri.encode(id)}") },
@@ -306,11 +353,25 @@ fun HomeScreen(
                     onSend = { text -> sendToChat(machine.id, cwd, text) },
                 )
             }
-            composable("inbox") { InboxScreen(onMenu = openDrawer, onOpen = openChat) }
-            composable("spend") { SpendScreen(viewModel = viewModel(), onMenu = openDrawer) }
+            composable("inbox") { InboxScreen(onOpen = openChat) }
+            composable("projects") {
+                ProjectsScreen(lists.projects, onOpen = openProject, onSpend = { nav.navigate("spend") })
+            }
+            composable("project") {
+                val cwd = project ?: return@composable
+                SessionsScreen(
+                    viewModel = viewModel(),
+                    onOpen = openChat,
+                    onPair = onPair,
+                    onNewChat = actions::newChat,
+                    project = cwd,
+                    onBack = { nav.popBackStack() },
+                    onGithub = { actions.openGithub(cwd) },
+                )
+            }
+            composable("spend") { SpendScreen(viewModel = viewModel(), onBack = { nav.popBackStack() }) }
             composable("new") {
                 NewChatScreen(
-                    onMenu = openDrawer,
                     onCreated = openChat,
                     share = share ?: sent,
                     onShareTaken = {
@@ -318,6 +379,16 @@ fun HomeScreen(
                     },
                 )
             }
+        }
+        }
+        AnimatedVisibility(
+            showTabs,
+            Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            TabBar(tabs, active = tab, onSelect = onTab)
+        }
         }
     }
     }

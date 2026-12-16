@@ -1,7 +1,6 @@
 package dev.neoworks.neo.sessions
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -19,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,18 +75,63 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.withStyle
 import com.adamglin.phosphoricons.bold.X
 import com.adamglin.phosphoricons.regular.MagnifyingGlass
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.ui.unit.Dp
+import dev.neoworks.neo.ui.CARD_RADIUS
+import dev.neoworks.neo.ui.PageTitle
+import dev.neoworks.neo.ui.PageHeader
+import dev.neoworks.neo.ui.PageSheet
+import dev.neoworks.neo.ui.RoundButton
+import dev.neoworks.neo.ui.cardColor
+import com.adamglin.phosphoricons.regular.NotePencil
+import com.adamglin.phosphoricons.regular.Desktop
+import com.adamglin.phosphoricons.regular.ArrowLeft
+import com.adamglin.phosphoricons.regular.GithubLogo
+import com.adamglin.phosphoricons.Fill
+import com.adamglin.phosphoricons.fill.PushPin
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import dev.neoworks.neo.NeoApp
+import dev.neoworks.neo.ui.SectionTitle
+import dev.neoworks.neo.ui.bottomSpace
+import dev.neoworks.neo.ui.pressable
 
 /** Sessions shown in Recent before "Show all". */
 private const val RECENT = 12
 
-/** The sessions: what needs an answer, what is working, then the rest by activity. */
+/**
+ * The sessions: the pinned first, then what needs an answer, what is working, then the rest by
+ * activity. A long press pins or unpins one. With a [project], only its chats, under its name.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPair: () -> Unit, onMenu: () -> Unit) {
+fun SessionsScreen(
+    viewModel: SessionsViewModel,
+    onOpen: (String) -> Unit,
+    onPair: () -> Unit,
+    onNewChat: () -> Unit,
+    /** The paired computers; null hides the button. */
+    onComputers: (() -> Unit)? = null,
+    /** A project's folder: its chats only, with a way back and to its GitHub. */
+    project: String? = null,
+    onBack: () -> Unit = {},
+    onGithub: (() -> Unit)? = null,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // Paired by now: questions and finished turns need the permission (Android 13+).
     dev.neoworks.neo.notify.RequestNotificationPermission()
-    val groups = remember(state.sessions) { groupSessions(state.sessions) }
+    val places = (LocalContext.current.applicationContext as NeoApp).places
+    val pinnedIds by places.pinned.collectAsStateWithLifecycle()
+    val shown = remember(state.sessions, project) {
+        if (project == null) state.sessions else state.sessions.filter { it.cwd.trimEnd('/') == project.trimEnd('/') }
+    }
+    val pinnedRows = remember(shown, pinnedIds) {
+        groupSessions(shown.filter { it.id in pinnedIds }).let { it.needsAnswer + it.working + it.yourTurn + it.recent }
+    }
+    val groups = remember(shown, pinnedIds) { groupSessions(shown.filter { it.id !in pinnedIds }) }
+    val onPin: (String) -> Unit = places::togglePin
     val now by produceState(System.currentTimeMillis()) {
         while (true) {
             delay(30_000)
@@ -109,11 +151,38 @@ fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPai
     val query by viewModel.query.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
 
-    Column(Modifier.fillMaxSize().background(NeoTheme.colors.canvas).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        Header(state.connection, onPair, onMenu)
-        SearchField(query, viewModel::search)
-        if (query.isNotBlank()) {
-            SearchResultsList(query, results, onOpen, Modifier.weight(1f).fillMaxWidth())
+    // The bottom is the list's: it runs under the tab bar, leaving room for it after its last row.
+    val bottom = bottomSpace() + 24.dp
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(NeoTheme.colors.canvas)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+            .imePadding(),
+    ) {
+        PageHeader(
+            start = {
+                if (project != null) RoundButton(PhosphorIcons.Regular.ArrowLeft, "Back", onBack)
+                Text(
+                    project?.let(::projectName) ?: "Chats",
+                    Modifier.weight(1f, fill = false).padding(start = if (project != null) 4.dp else 8.dp),
+                    style = PageTitle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            end = {
+                if (onGithub != null) RoundButton(PhosphorIcons.Regular.GithubLogo, "GitHub", onGithub)
+                if (onComputers != null) RoundButton(PhosphorIcons.Regular.Desktop, "Computers", onComputers)
+                RoundButton(PhosphorIcons.Regular.NotePencil, if (project != null) "New chat here" else "New chat", onNewChat)
+            },
+        )
+        PageSheet { Column(Modifier.fillMaxSize()) {
+        Header(state.connection)
+        // Search reaches every chat: on a project's page, its list is short enough to look through.
+        if (project == null) SearchField(query, viewModel::search)
+        if (project == null && query.isNotBlank()) {
+            SearchResultsList(query, results, onOpen, bottom, Modifier.weight(1f).fillMaxWidth())
             return@Column
         }
         PullToRefreshBox(
@@ -124,18 +193,29 @@ fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPai
             },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottom)) {
                 if (state.connection !is BusState.Connected) {
                     item(key = "banner") { ConnectionCard(state.connection, onPair) }
                 }
-                if (state.sessions.isEmpty()) {
+                if (shown.isEmpty()) {
                     item(key = "empty") { EmptyState(state.connection, state.loading) }
                 }
-                section("ask", "Needs you", groups.needsAnswer, now, onOpen)
-                section("work", "Working", groups.working, now, onOpen)
-                section("turn", "Your turn", groups.yourTurn, now, onOpen)
+                section("pin", "Pinned", pinnedRows, now, onOpen, onPin, pinned = true)
+                section("ask", "Needs you", groups.needsAnswer, now, onOpen, onPin)
+                section("work", "Working", groups.working, now, onOpen, onPin)
+                section("turn", "Your turn", groups.yourTurn, now, onOpen, onPin)
                 val recent = if (showAll) groups.recent else groups.recent.take(RECENT)
-                section("recent", "Recent", recent, now, onOpen)
+                section("recent", "Recent", recent, now, onOpen, onPin)
+                if (pinnedRows.isEmpty() && shown.size > 3) {
+                    item(key = "hint") {
+                        Text(
+                            "Long-press a chat to pin it.",
+                            Modifier.fillMaxWidth().padding(top = 16.dp),
+                            style = NeoTypography.Caption.copy(textAlign = TextAlign.Center),
+                            color = NeoTheme.colors.faint,
+                        )
+                    }
+                }
                 if (!showAll && groups.recent.size > RECENT) {
                     item(key = "more") {
                         Box(Modifier.fillMaxWidth().padding(top = 12.dp), contentAlignment = Alignment.Center) {
@@ -147,6 +227,7 @@ fun SessionsScreen(viewModel: SessionsViewModel, onOpen: (String) -> Unit, onPai
                 }
             }
         }
+        } }
     }
 }
 
@@ -159,10 +240,10 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
-            .heightIn(min = 44.dp)
-            .clip(RoundedCornerShape(NeoRadius.Control))
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
             .background(colors.sunken)
-            .padding(start = 12.dp, end = 4.dp),
+            .padding(start = 16.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -187,7 +268,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
 }
 
 @Composable
-private fun SearchResultsList(query: String, results: SearchResults?, onOpen: (String) -> Unit, modifier: Modifier) {
+private fun SearchResultsList(query: String, results: SearchResults?, onOpen: (String) -> Unit, bottom: Dp, modifier: Modifier) {
     val colors = NeoTheme.colors
     val current = results?.takeIf { it.query == query }
     val groups = current?.groups
@@ -201,7 +282,7 @@ private fun SearchResultsList(query: String, results: SearchResults?, onOpen: (S
         groups.isEmpty() -> Box(modifier.padding(24.dp), contentAlignment = Alignment.TopCenter) {
             Text("Nothing found.", style = NeoTypography.BodySmall, color = colors.muted)
         }
-        else -> LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+        else -> LazyColumn(modifier, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottom)) {
             items(groups, key = { it.session }) { group -> SearchGroupView(group, onOpen) }
         }
     }
@@ -213,8 +294,8 @@ private fun SearchGroupView(group: SearchGroup, onOpen: (String) -> Unit) {
     Column(
         Modifier
             .fillMaxWidth()
+            .pressable({ onOpen(group.session) })
             .clip(RoundedCornerShape(NeoRadius.Card))
-            .clickable { onOpen(group.session) }
             .padding(vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -245,18 +326,9 @@ private fun SearchGroupView(group: SearchGroup, onOpen: (String) -> Unit) {
 }
 
 @Composable
-private fun Header(connection: BusState, onPair: () -> Unit, onMenu: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.Top,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        if (!LocalSidebarDocked.current) IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Sessions", style = NeoTypography.Heading)
-            ConnectionLine(connection)
-        }
-        IconButton(PhosphorIcons.Regular.QrCode, "Pair with a desktop", onPair)
+private fun Header(connection: BusState) {
+    Box(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 12.dp)) {
+        ConnectionLine(connection)
     }
 }
 
@@ -285,8 +357,8 @@ private fun ConnectionCard(connection: BusState, onPair: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(bottom = 16.dp)
-            .clip(RoundedCornerShape(NeoRadius.Card))
-            .background(if (failed) colors.dangerSoft else colors.surface)
+            .clip(RoundedCornerShape(CARD_RADIUS))
+            .background(if (failed) colors.dangerSoft else cardColor())
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -333,40 +405,36 @@ private fun EmptyState(connection: BusState, loading: Boolean) {
     }
 }
 
-/** A titled group of rows on one card, rows split by hairlines. */
-private fun LazyListScope.section(key: String, title: String, rows: List<SessionRow>, now: Long, onOpen: (String) -> Unit) {
+/** A titled group of chats, each a card of its own. */
+private fun LazyListScope.section(
+    key: String,
+    title: String,
+    rows: List<SessionRow>,
+    now: Long,
+    onOpen: (String) -> Unit,
+    onPin: (String) -> Unit,
+    pinned: Boolean = false,
+) {
     if (rows.isEmpty()) return
     item(key = "h:$key") {
-        Text(
-            title.uppercase(),
-            Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp),
-            style = NeoTypography.Label,
-            color = NeoTheme.colors.muted,
-        )
+        Text(title, Modifier.padding(start = 4.dp, top = 24.dp, bottom = 10.dp), style = SectionTitle)
     }
-    itemsIndexed(rows, key = { _, row -> row.info.id }) { index, row ->
-        val shape = when {
-            rows.size == 1 -> RoundedCornerShape(NeoRadius.Card)
-            index == 0 -> RoundedCornerShape(topStart = NeoRadius.Card, topEnd = NeoRadius.Card)
-            index == rows.lastIndex -> RoundedCornerShape(bottomStart = NeoRadius.Card, bottomEnd = NeoRadius.Card)
-            else -> RoundedCornerShape(0.dp)
-        }
-        Column(Modifier.fillMaxWidth().clip(shape).background(NeoTheme.colors.surface)) {
-            SessionRowView(row, now, onOpen)
-            if (index < rows.lastIndex) {
-                Box(Modifier.padding(start = 52.dp).fillMaxWidth().height(1.dp).background(NeoTheme.colors.line))
-            }
-        }
-    }
+    items(rows, key = { row -> "$key:${row.info.id}" }) { row -> SessionRowView(row, now, pinned, onOpen, onPin) }
 }
 
 @Composable
-private fun SessionRowView(row: SessionRow, now: Long, onOpen: (String) -> Unit) {
+private fun SessionRowView(row: SessionRow, now: Long, pinned: Boolean, onOpen: (String) -> Unit, onPin: (String) -> Unit) {
     val session = row.info
     val colors = NeoTheme.colors
     val unseen = session.unseen == true
     Row(
-        Modifier.fillMaxWidth().clickable { onOpen(session.id) }.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
+        Modifier
+            .padding(bottom = 8.dp)
+            .fillMaxWidth()
+            .pressable({ onOpen(session.id) }, onLongClick = { onPin(session.id) })
+            .clip(RoundedCornerShape(CARD_RADIUS))
+            .background(cardColor())
+            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.padding(top = 2.dp).size(24.dp), contentAlignment = Alignment.Center) {
@@ -377,6 +445,7 @@ private fun SessionRowView(row: SessionRow, now: Long, onOpen: (String) -> Unit)
                 ) { Icon(PhosphorIcons.Bold.Question, "Needs your answer", size = 13.dp, tint = colors.warning) }
                 row.working -> LoadingSpinner(size = 18.dp, thickness = 2f, color = colors.accent, label = "Working")
                 unseen -> Box(Modifier.size(9.dp).clip(CircleShape).background(colors.accent))
+                pinned -> Icon(PhosphorIcons.Fill.PushPin, "Pinned", size = 14.dp, tint = colors.muted)
                 else -> Box(Modifier.size(7.dp).clip(CircleShape).background(colors.line))
             }
         }

@@ -32,6 +32,7 @@ import androidx.lifecycle.viewModelScope
 import com.adamglin.PhosphorIcons
 import com.adamglin.phosphoricons.Regular
 import com.adamglin.phosphoricons.regular.ArrowsClockwise
+import com.adamglin.phosphoricons.regular.ArrowLeft
 import com.adamglin.phosphoricons.regular.List
 import dev.neoworks.neo.NeoApp
 import dev.neoworks.neo.home.LocalSidebarDocked
@@ -50,6 +51,14 @@ import dev.neoworks.ui.LoadingSpinner
 import dev.neoworks.ui.NeoTheme
 import dev.neoworks.ui.Text
 import dev.neoworks.ui.tokens.NeoTypography
+import dev.neoworks.neo.ui.CARD_RADIUS
+import dev.neoworks.neo.ui.PageTitle
+import dev.neoworks.neo.ui.PageHeader
+import dev.neoworks.neo.ui.PageSheet
+import dev.neoworks.neo.ui.RoundButton
+import dev.neoworks.neo.ui.cardColor
+import dev.neoworks.neo.ui.SectionTitle
+import dev.neoworks.neo.ui.bottomSpace
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -97,22 +106,24 @@ class SpendViewModel(app: Application) : AndroidViewModel(app) {
 }
 
 @Composable
-fun SpendScreen(viewModel: SpendViewModel, onMenu: () -> Unit) {
+fun SpendScreen(viewModel: SpendViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val colors = NeoTheme.colors
     Column(Modifier.fillMaxSize().background(colors.canvas).statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (!LocalSidebarDocked.current) IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
-            Text("Spend", Modifier.weight(1f).padding(start = 4.dp), style = NeoTypography.Title.copy(fontWeight = FontWeight.Medium))
-            if (state.loading && state.spend != null) {
-                LoadingSpinner(Modifier.padding(end = 12.dp), size = 18.dp, color = colors.muted)
-            } else {
-                IconButton(PhosphorIcons.Regular.ArrowsClockwise, "Refresh", viewModel::load)
-            }
-        }
+        PageHeader(
+            start = {
+                RoundButton(PhosphorIcons.Regular.ArrowLeft, "Back", onBack)
+                Text("Spend", Modifier.padding(start = 4.dp), style = PageTitle)
+            },
+            end = {
+                if (state.loading && state.spend != null) {
+                    LoadingSpinner(Modifier.padding(end = 12.dp), size = 18.dp, color = colors.muted)
+                } else {
+                    RoundButton(PhosphorIcons.Regular.ArrowsClockwise, "Refresh", viewModel::load)
+                }
+            },
+        )
+        PageSheet { Column(Modifier.fillMaxSize().padding(top = 16.dp)) {
         val spend = state.spend
         when {
             spend != null -> SpendBody(spend)
@@ -128,6 +139,7 @@ fun SpendScreen(viewModel: SpendViewModel, onMenu: () -> Unit) {
                 Button(onClick = viewModel::load, size = ButtonSize.Small, variant = ButtonVariant.Surface) { Text("Try again") }
             }
         }
+        } }
     }
 }
 
@@ -136,11 +148,11 @@ private fun SpendBody(spend: Spend) {
     val colors = NeoTheme.colors
     val numbers = remember(spend) { overview(spend) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 32.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = bottomSpace() + 32.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(money(numbers.total), style = NeoTypography.Title.copy(fontWeight = FontWeight.SemiBold))
+        Column(Modifier.padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(money(numbers.total), style = NeoTypography.Statement.copy(fontWeight = FontWeight.Bold))
             Text("in the last ${spend.days.size} days", style = NeoTypography.Caption, color = colors.muted)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -152,7 +164,7 @@ private fun SpendBody(spend: Spend) {
             Text("Nothing was spent in these days.", style = NeoTypography.BodySmall, color = colors.muted)
             return@Column
         }
-        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(colors.surface).padding(12.dp)) {
+        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(CARD_RADIUS)).background(cardColor()).padding(16.dp)) {
             val chart = remember(spend.days) { chartNode(spend.days) }
             BarChartView(chart, Modifier)
         }
@@ -171,11 +183,11 @@ private fun chats(count: Int): String? = when {
 private fun Figure(label: String, value: String, modifier: Modifier) {
     val colors = NeoTheme.colors
     Column(
-        modifier.clip(RoundedCornerShape(12.dp)).background(colors.surface).padding(horizontal = 12.dp, vertical = 10.dp),
+        modifier.clip(RoundedCornerShape(CARD_RADIUS)).background(cardColor()).padding(horizontal = 14.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(label, style = NeoTypography.Caption, color = colors.muted, maxLines = 1)
-        Text(value, style = NeoTypography.BodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+        Text(value, style = NeoTypography.Body.copy(fontWeight = FontWeight.Bold), maxLines = 1)
     }
 }
 
@@ -189,12 +201,7 @@ private fun Ranking(title: String, entries: List<Entry>) {
     val colors = NeoTheme.colors
     val biggest = entries.maxOf { it.cost }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-            title.uppercase(),
-            Modifier.padding(start = 4.dp, bottom = 4.dp),
-            style = NeoTypography.Label,
-            color = colors.faint,
-        )
+        Text(title, Modifier.padding(start = 4.dp, top = 8.dp, bottom = 6.dp), style = SectionTitle)
         entries.forEach { entry ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

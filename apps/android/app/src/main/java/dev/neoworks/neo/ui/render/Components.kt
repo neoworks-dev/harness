@@ -170,7 +170,7 @@ fun LinkView(url: String, text: String?, modifier: Modifier = Modifier) {
         text ?: url,
         modifier.clickable { open(url) },
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.primary,
+        color = MaterialTheme.colorScheme.tertiary,
         textDecoration = TextDecoration.Underline,
     )
 }

@@ -38,6 +38,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import dev.neoworks.neo.ui.PageHeader
+import dev.neoworks.neo.ui.PageTitle
+import dev.neoworks.neo.ui.SectionTitle
+import dev.neoworks.neo.ui.aboveTabs
+import dev.neoworks.neo.ui.sheetColor
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -79,7 +84,6 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun NewChatScreen(
-    onMenu: () -> Unit,
     onCreated: (String) -> Unit,
     /** Shared from another app: put in the input once. */
     share: Shared? = null,
@@ -147,18 +151,17 @@ fun NewChatScreen(
 
     val agentTitle = harnesses.firstOrNull { it.name == harness }?.title ?: "Default agent"
 
-    Column(Modifier.fillMaxSize().background(colors.canvas).imePadding()) {
-        Column(Modifier.fillMaxWidth().statusBarsPadding()) {
-            Row(
-                Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (!LocalSidebarDocked.current) IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
-                Text("New chat", style = NeoTypography.Body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold))
-            }
-            Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
+    Column(Modifier.fillMaxSize().background(colors.canvas).aboveTabs()) {
+        Box(Modifier.statusBarsPadding()) {
+            PageHeader(start = { Text("New chat", Modifier.padding(start = 8.dp), style = SectionTitle) })
         }
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .background(sheetColor()),
+        ) {
         Column(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
@@ -167,10 +170,7 @@ fun NewChatScreen(
             if (busy) {
                 LoadingSpinner(color = colors.muted)
             } else {
-                Text(
-                    "What should we work on?",
-                    style = NeoTypography.Title.copy(fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
-                )
+                Text("What should we work on?", style = PageTitle.copy(textAlign = TextAlign.Center))
                 // Wraps when the computer, project and agent don't fit on one line.
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Pill(PhosphorIcons.Regular.Folder, if (ready) projectName(cwd.trim()) else "Pick a project") { sheet = "project" }
@@ -194,6 +194,7 @@ fun NewChatScreen(
             incoming = share,
             onIncomingTaken = onShareTaken,
         )
+        }
     }
 
     when (sheet) {

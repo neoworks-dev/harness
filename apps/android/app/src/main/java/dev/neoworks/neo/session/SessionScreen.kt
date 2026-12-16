@@ -108,6 +108,13 @@ import dev.neoworks.ui.Button
 import dev.neoworks.ui.IconButton
 import dev.neoworks.ui.LoadingSpinner
 import dev.neoworks.ui.NeoTheme
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import dev.neoworks.neo.ui.RoundButton
+import dev.neoworks.neo.ui.sheetColor
+import dev.neoworks.neo.ui.aboveTabs
+import dev.neoworks.neo.protocol.ConfigOption
 import dev.neoworks.ui.StatusBadge
 import dev.neoworks.ui.StatusTone
 import dev.neoworks.ui.Text
@@ -121,7 +128,6 @@ import kotlinx.coroutines.launch
 @Composable
 fun SessionScreen(
     viewModel: SessionViewModel,
-    onMenu: () -> Unit,
     onOpenAgent: (SubagentRun) -> Unit = {},
     /** Opens the GitHub page of the folder the chat works in. */
     onOpenGithub: (cwd: String) -> Unit = {},
@@ -152,6 +158,16 @@ fun SessionScreen(
     val bottom = surfaces.filter { it.place == "bottom" }
     val panels = surfaces.filter { it.place != "bottom" }
 
+    // The agent's effort, for the input's picker: asked when the chat opens, its agent changes or
+    // the agent sheet closes (where it can be set too).
+    var effort by remember(state.id) { mutableStateOf<ConfigOption?>(null) }
+    LaunchedEffect(state.id, info?.harness, showSettings, state.connection is BusState.Connected) {
+        if (showSettings || state.connection !is BusState.Connected) return@LaunchedEffect
+        val harnesses = runCatching { viewModel.settings() }.getOrNull() ?: return@LaunchedEffect
+        val current = harnesses.firstOrNull { it.current } ?: harnesses.firstOrNull()
+        effort = current?.options?.firstOrNull { it.category == "thought_level" && it.values.isNotEmpty() }
+    }
+
     LaunchedEffect(state.error) {
         state.error?.let {
             snackbar.showSnackbar(it)
@@ -160,7 +176,7 @@ fun SessionScreen(
     }
 
     Box(Modifier.fillMaxSize().background(NeoTheme.colors.canvas)) {
-        Column(Modifier.fillMaxSize().imePadding()) {
+        Column(Modifier.fillMaxSize().aboveTabs()) {
             TopBar(
                 title = info?.title ?: "Session",
                 subtitle = listOfNotNull(info?.cwd?.let(::projectName), info?.harness).joinToString(" · "),
@@ -169,7 +185,6 @@ fun SessionScreen(
                 running = running,
                 offline = state.connection !is BusState.Connected,
                 panels = panels.isNotEmpty(),
-                onMenu = onMenu,
                 onPanels = { showPanels = true },
                 changed = (info?.added ?: 0) + (info?.removed ?: 0) > 0,
                 onChanges = { showChanges = true },
@@ -178,7 +193,17 @@ fun SessionScreen(
                 onSettings = { showSettings = true },
             )
             OfflineStrip(state.connection, state.reconnect, viewModel::reconnectNow)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            // The chat on its sheet, the input floating over its bottom; the list leaves the
+            // input's height under its newest row.
+            var floating by remember { mutableStateOf(0.dp) }
+            val density = LocalDensity.current
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                    .background(sheetColor()),
+            ) {
                 if (view == null) {
                     LoadingSpinner(Modifier.align(Alignment.Center), color = NeoTheme.colors.muted)
                 } else {
@@ -197,12 +222,17 @@ fun SessionScreen(
                         }
                     }
                     CompositionLocalProvider(LocalBranch provides branch) {
-                        OverlayHost { Chat(state, viewModel, imageUrl) }
+                        OverlayHost { Chat(state, viewModel, imageUrl, bottom = floating) }
                     }
                     // The browser the agent drives, live, while it does.
                     LiveOverlay(viewModel, Modifier.align(Alignment.TopEnd).padding(12.dp))
                 }
-            }
+                Column(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .onSizeChanged { floating = with(density) { it.height.toDp() } },
+                ) {
             if (bottom.isNotEmpty()) {
                 Column(
                     Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
@@ -222,6 +252,11 @@ fun SessionScreen(
                 transcribe = viewModel::transcribe,
                 approvals = info?.approvals,
                 onApprovals = { viewModel.send("/approvals $it") },
+                effort = effort,
+                onEffort = { level ->
+                    viewModel.send("/effort $level")
+                    effort = effort?.copy(current = level)
+                },
                 unqueue = viewModel::unqueue,
                 scheduled = info?.scheduled.orEmpty(),
                 onSchedule = viewModel::schedule,
@@ -230,6 +265,8 @@ fun SessionScreen(
                 onIncomingTaken = { app.drafts.taken(state.id) },
                 replyText = { spokenReply(state.view?.items.orEmpty()) },
             )
+                }
+            }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
     }
@@ -269,7 +306,6 @@ private fun TopBar(
     running: Boolean,
     offline: Boolean,
     panels: Boolean,
-    onMenu: () -> Unit,
     onPanels: () -> Unit,
     changed: Boolean,
     onChanges: () -> Unit,
@@ -282,12 +318,11 @@ private fun TopBar(
     val colors = NeoTheme.colors
     Column(Modifier.fillMaxWidth().background(colors.canvas).statusBarsPadding()) {
         Row(
-            Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (!LocalSidebarDocked.current) IconButton(PhosphorIcons.Regular.List, "Chats", onMenu)
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f).padding(start = 8.dp)) {
                 Text(
                     title,
                     style = NeoTypography.Body.copy(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
@@ -315,14 +350,13 @@ private fun TopBar(
                     LoadingSpinner(size = 14.dp, thickness = 1.8f, color = colors.success, label = "Working")
                 }
             }
-            if (changed) IconButton(PhosphorIcons.Regular.GitDiff, "Changed files", onChanges)
-            if (onTerminal != null) IconButton(PhosphorIcons.Regular.TerminalWindow, "Terminal", onTerminal)
-            IconButton(PhosphorIcons.Regular.SlidersHorizontal, "Agent and model", onSettings)
+            if (changed) RoundButton(PhosphorIcons.Regular.GitDiff, "Changed files", onChanges, size = 44.dp)
+            RoundButton(PhosphorIcons.Regular.SlidersHorizontal, "Agent and model", onSettings, size = 44.dp)
             // The rarer pages behind one button: the title keeps its room with every button shown.
-            if (panels || onGithub != null) {
+            if (panels || onGithub != null || onTerminal != null) {
                 var more by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(PhosphorIcons.Regular.DotsThreeVertical, "More", { more = true })
+                    RoundButton(PhosphorIcons.Regular.DotsThreeVertical, "More", { more = true }, size = 44.dp)
                     DropdownMenu(
                         expanded = more,
                         onDismissRequest = { more = false },
@@ -330,13 +364,13 @@ private fun TopBar(
                         shape = RoundedCornerShape(16.dp),
                         border = BorderStroke(1.dp, colors.line),
                     ) {
+                        if (onTerminal != null) MoreRow(PhosphorIcons.Regular.TerminalWindow, "Terminal") { more = false; onTerminal() }
                         if (onGithub != null) MoreRow(PhosphorIcons.Regular.GithubLogo, "GitHub") { more = false; onGithub() }
                         if (panels) MoreRow(PhosphorIcons.Regular.SquaresFour, "Panels") { more = false; onPanels() }
                     }
                 }
             }
         }
-        Box(Modifier.fillMaxWidth().heightIn(min = 1.dp, max = 1.dp).background(colors.line))
     }
 }
 
@@ -356,7 +390,13 @@ private fun MoreRow(icon: ImageVector, label: String, onClick: () -> Unit) {
 // ---- The list -------------------------------------------------------------------------------
 
 @Composable
-internal fun Chat(state: SessionState, viewModel: SessionViewModel, imageUrl: suspend (String) -> String?) {
+internal fun Chat(
+    state: SessionState,
+    viewModel: SessionViewModel,
+    imageUrl: suspend (String) -> String?,
+    /** What floats over the list's bottom (the input): the newest row and the Latest button stay above it. */
+    bottom: Dp = 0.dp,
+) {
     val view = state.view ?: return
     val listState = rememberLazyListState()
     // Newest first with reverseLayout: the newest row is at the bottom, and a growing one grows upward.
@@ -386,7 +426,7 @@ internal fun Chat(state: SessionState, viewModel: SessionViewModel, imageUrl: su
             Modifier.fillMaxSize().then(backdrop),
             state = listState,
             reverseLayout = true,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottom),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(rows, key = { it.key }, contentType = { if (it is ChatRow.Steps) "steps" else (it as ChatRow.Single).item.kind }) { row ->
@@ -404,8 +444,8 @@ internal fun Chat(state: SessionState, viewModel: SessionViewModel, imageUrl: su
             }
         }
         // Under the Latest button, which keeps its taps.
-        ChatScrollbar(listState, Modifier.align(Alignment.CenterEnd).padding(vertical = 8.dp)) { follow = false }
-        AnimatedVisibility(!follow, Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
+        ChatScrollbar(listState, Modifier.align(Alignment.CenterEnd).padding(top = 8.dp, bottom = 8.dp + bottom)) { follow = false }
+        AnimatedVisibility(!follow, Modifier.align(Alignment.BottomEnd).padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp + bottom)) {
             Box(
                 Modifier
                     .size(44.dp)
