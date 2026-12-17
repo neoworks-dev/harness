@@ -62,7 +62,10 @@ func (s *supervisor) lastGood() string  { return filepath.Join(s.root, lastGoodD
 func (s *supervisor) candidate() string { return filepath.Join(s.root, lastGoodDir, "candidate.js") }
 
 func (s *supervisor) bunBuild(ctx context.Context, out string) error {
-	cmd := osexec.CommandContext(ctx, s.runtime, "build", filepath.Join(s.root, daemonEntry), "--target=bun", "--sourcemap=linked", "--outfile", out)
+	// --outdir and --entry-naming, not --outfile: with --sourcemap=linked, bun (1.3) writes an
+	// --outfile next to the entry point instead of where it was asked to.
+	cmd := osexec.CommandContext(ctx, s.runtime, "build", filepath.Join(s.root, daemonEntry), "--target=bun", "--sourcemap=linked",
+		"--outdir", filepath.Dir(out), "--entry-naming", filepath.Base(out))
 	cmd.Dir = s.root
 	cmd.Env = s.env
 	output, err := cmd.CombinedOutput()
