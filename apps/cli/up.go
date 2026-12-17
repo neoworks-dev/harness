@@ -186,11 +186,16 @@ func ensureDaemon(ctx context.Context, socket string, e cliEnv) (pid int, starte
 		return 0, false, "", fmt.Errorf("cannot connect to daemon (socket %s): %w", socket, err)
 	}
 
+	dir := dataDir(e.Getenv)
+	// neo serve starts the daemon (again); a second one started here would race it for the socket.
+	if supervised(dir) {
+		pid, err := waitSupervised(ctx, socket)
+		return pid, err == nil, filepath.Join(dir, "daemon.log"), err
+	}
 	argv, err := daemonCommand(e.Getenv, e.Executable)
 	if err != nil {
 		return 0, false, "", err
 	}
-	dir := dataDir(e.Getenv)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return 0, false, "", err
 	}
@@ -314,6 +319,9 @@ func runDown(ctx context.Context, args []string, e cliEnv) int {
 		return 1
 	}
 	fmt.Fprintf(e.Stdout, "daemon stopped (pid %d)\n", pid)
+	if supervised(dataDir(e.Getenv)) {
+		fmt.Fprintln(e.Stdout, "neo serve starts it again; systemctl --user stop neo stops it for good")
+	}
 	return 0
 }
 

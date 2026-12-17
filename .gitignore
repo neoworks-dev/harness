@@ -12,4 +12,6 @@ apps/shell-widget/dist/
 .worktrees/
 sdk-ts/dist/
 protocol/dist/
+# neo serve's daemon builds: the one running and the last one that started.
+daemon/last-good/
 .claude/worktrees/
