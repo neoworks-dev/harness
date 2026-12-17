@@ -353,6 +353,22 @@ WantedBy=default.target
 `, shell, neo)
 }
 
+// loginShell is uid's shell in /etc/passwd ("" if not found). $SHELL may be another one: the
+// shell a tool or a terminal runs, not the one whose profile the user keeps their setup in.
+func loginShell(uid int) string {
+	data, err := os.ReadFile("/etc/passwd")
+	if err != nil {
+		return ""
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		fields := strings.Split(line, ":")
+		if len(fields) == 7 && fields[2] == strconv.Itoa(uid) {
+			return fields[6]
+		}
+	}
+	return ""
+}
+
 func runServeInstall(args []string, e cliEnv) int {
 	if len(args) > 0 {
 		fmt.Fprint(e.Stderr, "usage: neo serve install\n")
@@ -369,7 +385,10 @@ func runServeInstall(args []string, e cliEnv) int {
 		fmt.Fprintf(e.Stderr, "neo: cannot locate neo: %v\n", err)
 		return 1
 	}
-	shell := e.Getenv("SHELL")
+	shell := loginShell(e.UID)
+	if shell == "" {
+		shell = e.Getenv("SHELL")
+	}
 	if shell == "" {
 		shell = "/bin/sh"
 	}
