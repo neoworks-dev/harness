@@ -30,6 +30,13 @@ fun shortenPaths(text: String): String = PATH.replace(text) { match ->
 /** Whether an item folds into a run of steps: a tool call. A thought is text, shown like a reply. */
 fun isStep(item: ViewItem): Boolean = item.kind == "tool" && !item.component.asksUser()
 
+/**
+ * Whether an item is a permission request the user allowed: the call it allowed is a row of its
+ * own already, so the answer only repeats it. A refused one stays, it says why the call didn't run.
+ */
+fun isAllowedPermission(item: ViewItem): Boolean =
+    item.ref.startsWith("p-") && item.kind == "tool" && item.state == "done" && !item.component.asksUser()
+
 /** [items] oldest first as rows, oldest first. */
 fun chatRows(items: List<ViewItem>): List<ChatRow> {
     val rows = ArrayList<ChatRow>()
@@ -40,6 +47,7 @@ fun chatRows(items: List<ViewItem>): List<ChatRow> {
         run = ArrayList()
     }
     for (item in items) {
+        if (isAllowedPermission(item)) continue
         if (isStep(item)) {
             run += item
         } else {

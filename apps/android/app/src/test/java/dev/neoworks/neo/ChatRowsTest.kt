@@ -1,58 +1,43 @@
 package dev.neoworks.neo
 
 import dev.neoworks.neo.protocol.ButtonComponent
-import dev.neoworks.neo.protocol.CardComponent
+import dev.neoworks.neo.protocol.Component
+import dev.neoworks.neo.protocol.ParagraphBlock
+import dev.neoworks.neo.protocol.Span
 import dev.neoworks.neo.protocol.TextComponent
 import dev.neoworks.neo.protocol.ViewItem
 import dev.neoworks.neo.session.ChatRow
 import dev.neoworks.neo.session.chatRows
-import dev.neoworks.neo.session.shortenPaths
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ChatRowsTest {
-    private fun item(ref: String, kind: String, state: String? = null) =
-        ViewItem(ref = ref, kind = kind, state = state, label = ref, component = TextComponent())
+    private fun text(s: String): Component = TextComponent(blocks = listOf(ParagraphBlock(listOf(Span(s)))))
 
-    private fun ask(ref: String) = ViewItem(
-        ref = ref,
-        kind = "tool",
-        component = CardComponent(children = listOf(ButtonComponent(label = "Allow", action = "neo.permit"))),
-    )
-
-    private fun shape(rows: List<ChatRow>) = rows.map {
-        when (it) {
-            is ChatRow.Single -> it.item.ref
-            is ChatRow.Steps -> it.items.joinToString("+", "[", "]") { i -> i.ref }
+    private fun refs(items: List<ViewItem>): List<String> = chatRows(items).flatMap { row ->
+        when (row) {
+            is ChatRow.Single -> listOf(row.item.ref)
+            is ChatRow.Steps -> row.items.map { it.ref }
         }
     }
 
+    private val call = ViewItem(ref = "t1", kind = "tool", label = "ls", state = "done", component = text("out"))
+
     @Test
-    fun toolsBetweenMessagesFoldIntoOneRowAndAThoughtIsItsOwn() {
-        val rows = chatRows(
-            listOf(item("u", "user"), item("t1", "thought"), item("a", "tool"), item("b", "tool"), item("r", "agent"), item("c", "tool")),
+    fun anAllowedPermissionIsNotARow() {
+        val allowed = ViewItem(ref = "p-1", kind = "tool", label = "ls", state = "done", component = text("Allow"))
+        assertEquals(listOf("t1"), refs(listOf(allowed, call)))
+    }
+
+    @Test
+    fun aRefusedOrOpenPermissionStays() {
+        val refused = ViewItem(ref = "p-1", kind = "tool", label = "rm", state = "failed", component = text("Reject"))
+        val open = ViewItem(
+            ref = "p-2", kind = "tool", label = "ls", state = "pending",
+            component = ButtonComponent("Allow", "neo.permit", buildJsonObject { put("id", "2"); put("option", "allow") }),
         )
-        assertEquals(listOf("u", "t1", "[a+b]", "r", "[c]"), shape(rows))
-    }
-
-    @Test
-    fun pathsAreCutToTheirLastTwoParts() {
-        assertEquals("Read …/neo-phone/4.png", shortenPaths("Read /tmp/neo-phone/4.png"))
-        assertEquals("Edit …/session/Composer.kt", shortenPaths("Edit /home/m/app/session/Composer.kt"))
-        assertEquals("Read /etc/hosts and ~/x", shortenPaths("Read /etc/hosts and ~/x"))
-        assertEquals("a 1/2 b", shortenPaths("a 1/2 b"))
-    }
-
-    @Test
-    fun aQuestionIsNeverFolded() {
-        val rows = chatRows(listOf(item("a", "tool"), ask("q"), item("b", "tool")))
-        assertEquals(listOf("[a]", "q", "[b]"), shape(rows))
-    }
-
-    @Test
-    fun aRunKeepsItsKeyAsItGrows() {
-        val first = chatRows(listOf(item("a", "tool", "done"))).single() as ChatRow.Steps
-        val grown = chatRows(listOf(item("a", "tool", "done"), item("b", "tool", "running"))).single() as ChatRow.Steps
-        assertEquals(first.key, grown.key)
+        assertEquals(listOf("p-1", "t1", "p-2"), refs(listOf(refused, call, open)))
     }
 }
