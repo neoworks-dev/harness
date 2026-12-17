@@ -10,11 +10,16 @@ import { dirname } from "node:path";
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import type { AssetStore } from "./assets.ts";
 import type { ClientHandle, Hub } from "./hub.ts";
+import type { Logger } from "./log.ts";
 import type { DaemonPaths } from "./paths.ts";
 import type { RemoteListen } from "./remote.ts";
 
 interface SocketData {
   handle?: ClientHandle;
+  /** The remote client's address, for the log. */
+  peer?: string;
+  /** A frame was dropped: the socket is closing so the client starts over. */
+  dropped?: boolean;
 }
 
 export interface DaemonInfoFile {
@@ -44,6 +49,8 @@ export interface ServerOptions {
    * user's). The daemon runs without it, as when Tailscale isn't up; this says why.
    */
   onRemoteError?: (message: string) => void;
+  /** Says when another device connects and why it left. */
+  log?: Logger;
 }
 
 export interface BusServer {
@@ -122,23 +129,47 @@ function preflight(origin: string | null): Response {
 /** Frames from this size on go compressed to a remote client; smaller ones aren't worth it. */
 const COMPRESS_FROM = 1024;
 
-function websocketHandler(hub: Hub, remote = false): WebSocketHandler<SocketData> {
+/**
+ * How much a remote client may fall behind before its socket is closed. Past it Bun drops frames,
+ * and a client missing a view patch shows a wrong chat until it resubscribes; closed, it
+ * reconnects and gets fresh snapshots.
+ */
+const REMOTE_BACKLOG = 4 * 1024 * 1024;
+
+function websocketHandler(hub: Hub, remote = false, log?: Logger): WebSocketHandler<SocketData> {
   return {
     data: {} as SocketData,
     maxPayloadLength: 16 * 1024 * 1024,
     // Another device (the phone, often on mobile data) gets views about a quarter of their size.
     // Local clients don't: on one machine bytes cost less than the CPU to squeeze them.
     perMessageDeflate: remote,
+    ...(remote ? { backpressureLimit: REMOTE_BACKLOG } : {}),
     open(ws: ServerWebSocket<SocketData>) {
+      if (remote) {
+        ws.data.peer = ws.remoteAddress;
+        log?.info(`remote client connected from ${ws.data.peer}`);
+      }
       ws.data.handle = hub.connect(
-        { send: (frame) => ws.send(frame, remote && frame.length >= COMPRESS_FROM) },
+        {
+          send: (frame) => {
+            if (ws.data.dropped) return;
+            // 0: dropped, the client's backlog is full. Every later frame would land on a view
+            // that is already wrong, so end the connection instead.
+            if (ws.send(frame, remote && frame.length >= COMPRESS_FROM) === 0) {
+              ws.data.dropped = true;
+              log?.warn(`client ${ws.data.peer ?? "local"} fell behind; closing its connection`);
+              ws.close(1013, "fell behind");
+            }
+          },
+        },
         { remote },
       );
     },
     message(ws, message) {
       ws.data.handle?.receive(typeof message === "string" ? message : message.toString());
     },
-    close(ws) {
+    close(ws, code, reason) {
+      if (remote) log?.info(`remote client ${ws.data.peer} left (${code}${reason ? ` ${reason}` : ""})`);
       ws.data.handle?.closed();
     },
   };
@@ -185,6 +216,7 @@ function startRemote(
   hub: Hub,
   remote: RemoteListen,
   assets: AssetStore | undefined,
+  log: Logger | undefined,
 ): Server<SocketData> {
   return Bun.serve<SocketData>({
     hostname: remote.hostname,
@@ -203,7 +235,7 @@ function startRemote(
       }
       return new Response("not found", { status: 404 });
     },
-    websocket: websocketHandler(hub, true),
+    websocket: websocketHandler(hub, true, log),
   });
 }
 
@@ -261,7 +293,7 @@ export async function startServer(hub: Hub, options: ServerOptions): Promise<Bus
   let remote: Server<SocketData> | undefined;
   if (options.remote) {
     try {
-      remote = startRemote(hub, options.remote, options.assets);
+      remote = startRemote(hub, options.remote, options.assets, options.log);
     } catch (err) {
       const where = `${options.remote.hostname}:${options.remote.port}`;
       options.onRemoteError?.(`can't listen on ${where}: ${String(err)}`);

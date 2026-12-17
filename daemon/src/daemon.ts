@@ -721,6 +721,7 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
           }),
       ),
       assets,
+      log,
     };
     if (options.remote) {
       serverOptions.remote = options.remote;

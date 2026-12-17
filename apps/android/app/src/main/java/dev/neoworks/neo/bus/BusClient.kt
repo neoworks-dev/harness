@@ -11,6 +11,7 @@
 // subscriptions subscribes again when the state turns Connected.
 package dev.neoworks.neo.bus
 
+import android.util.Log
 import dev.neoworks.neo.pairing.Pairing
 import dev.neoworks.neo.protocol.ErrorInfo
 import dev.neoworks.neo.protocol.Incoming
@@ -182,6 +183,9 @@ class BusClient(
         while (true) {
             val attemptEnd = connectOnce(pairing)
             val outcome = attemptEnd.first
+            // Why a connection ended, for `adb logcat -s NeoBus` (a stall shows up as one).
+            val held = attemptEnd.second?.let { "after ${(System.currentTimeMillis() - it) / 1000}s" } ?: "before the welcome"
+            runCatching { Log.w("NeoBus", "${pairing.httpUrl}: ${outcome.reason} ($held)") }
             live = null
             failPending(outcome.reason)
             if (outcome.fatal) {
