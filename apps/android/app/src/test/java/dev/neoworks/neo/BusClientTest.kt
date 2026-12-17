@@ -6,9 +6,19 @@ import dev.neoworks.neo.bus.BusState
 import dev.neoworks.neo.pairing.Pairing
 import dev.neoworks.neo.protocol.Incoming
 import dev.neoworks.neo.protocol.Outgoing
+import java.net.ServerSocket
+import java.net.Socket
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.zip.Deflater
+import kotlin.concurrent.thread
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -219,5 +229,62 @@ class BusClientTest {
         bus.connect(pairing)
         bus.awaitConnected(2)
         assertEquals(2, server.requestCount)
+    }
+
+    /**
+     * Bun compresses a message of up to some 16 KB as one finished deflate stream. OkHttp 4 spun
+     * forever inflating it, so the phone read nothing more, not even a pong, and dropped the
+     * connection every 40 seconds.
+     */
+    @Test
+    fun aCompressedFrameEndingInAFinalBlockIsRead() = within {
+        val daemon = ServerSocket(0)
+        val serving = thread { runCatching { daemon.accept().use { serveCompressed(it) } } }
+        try {
+            val bus = client()
+            val topics = CopyOnWriteArrayList<String>()
+            val collecting = CoroutineScope(Dispatchers.IO).launch { bus.incoming.collect { (it as? Incoming.Other)?.let { other -> topics += other.topic } } }
+            bus.connect(Pairing.of("ws://127.0.0.1:${daemon.localPort}", "t".repeat(32))!!)
+            bus.awaitConnected()
+            while ("after" !in topics) delay(10)
+            assertTrue("compressed" in topics)
+            collecting.cancel()
+        } finally {
+            daemon.close()
+            serving.join(1_000)
+        }
+    }
+
+    /** A daemon end over a raw socket: the upgrade, a welcome, one frame compressed the way Bun does, one after it. */
+    private fun serveCompressed(socket: Socket) {
+        val input = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+        val key = generateSequence { input.readLine() }.takeWhile { it.isNotEmpty() }
+            .first { it.startsWith("Sec-WebSocket-Key:", ignoreCase = true) }.substringAfter(":").trim()
+        val accept = Base64.getEncoder().encodeToString(
+            MessageDigest.getInstance("SHA-1").digest("${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11".toByteArray()),
+        )
+        val out = socket.getOutputStream()
+        out.write(
+            ("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+                "Sec-WebSocket-Accept: $accept\r\n" +
+                "Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover; server_no_context_takeover\r\n\r\n")
+                .toByteArray(),
+        )
+        fun frame(payload: ByteArray, compressed: Boolean) {
+            out.write(if (compressed) 0xC1 else 0x81)
+            when {
+                payload.size < 126 -> out.write(payload.size)
+                else -> { out.write(126); out.write(payload.size shr 8); out.write(payload.size and 0xFF) }
+            }
+            out.write(payload)
+        }
+        frame(welcome.toByteArray(), compressed = false)
+        val text = """{"topic":"compressed","payload":{"pad":"${"neo ".repeat(500)}"}}""".toByteArray()
+        val deflater = Deflater(Deflater.DEFAULT_COMPRESSION, true).apply { setInput(text); finish() }
+        val deflated = ByteArray(text.size + 64).let { it.copyOf(deflater.deflate(it)) }
+        frame(deflated, compressed = true)
+        frame("""{"topic":"after","payload":{}}""".toByteArray(), compressed = false)
+        out.flush()
+        Thread.sleep(3_000) // open long enough for the client to read both
     }
 }
