@@ -97,14 +97,15 @@ private fun materialTypography(sans: FontFamily): Typography {
         headlineLarge = style(32, 38, FontWeight.Bold, -1.0),
         headlineMedium = style(28, 34, FontWeight.Bold, -0.8),
         headlineSmall = style(24, 30, FontWeight.Bold, -0.6),
-        titleLarge = style(22, 28, FontWeight.Bold, -0.4),
-        titleMedium = style(17, 24, FontWeight.SemiBold, -0.2),
-        titleSmall = style(15, 20, FontWeight.Medium),
-        bodyLarge = style(17, 26),
-        bodyMedium = style(15, 22),
-        bodySmall = style(13, 18),
-        labelLarge = style(14, 20, FontWeight.Medium),
-        labelMedium = style(13, 18, FontWeight.Medium),
+        titleLarge = style(23, 30, FontWeight.Bold, -0.4),
+        titleMedium = style(19, 26, FontWeight.SemiBold, -0.2),
+        titleSmall = style(17, 24, FontWeight.Medium),
+        // bodyMedium is the chat's prose: sized like Claude's app, the measure a phone reads well.
+        bodyLarge = style(19, 28),
+        bodyMedium = style(17, 26),
+        bodySmall = style(15, 21),
+        labelLarge = style(15, 21, FontWeight.Medium),
+        labelMedium = style(14, 19, FontWeight.Medium),
         labelSmall = style(12, 16, FontWeight.Medium),
     )
 }
