@@ -287,6 +287,9 @@ export class SessionManager {
     });
     // A delegated session gets its harness and settings from the delegation, not the user's last.
     if (params.parent === undefined) this.options.created?.(row.id);
+    // Every client hears of it, not only the one that asked: a session made in a terminal shows
+    // up in the other apps before its first event.
+    this.stateChanged(row.id);
     return this.toInfo(row);
   }
 
