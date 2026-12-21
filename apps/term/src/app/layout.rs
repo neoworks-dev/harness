@@ -43,12 +43,29 @@ impl App {
         if left_w >= SIDEBAR_WIDTH {
             self.resized.sessions = left_w as i16 - left_base as i16;
         }
-        let left = (self.sessions_on && !self.sessions.is_empty() && left_w >= SIDEBAR_WIDTH)
-            .then_some(Rect {
-                width: left_w,
-                ..area
-            });
-        let left_w = left.map_or(0, |r| r.width);
+        let wanted = self.sessions_on && !self.sessions.is_empty();
+        let fits = left_w >= SIDEBAR_WIDTH;
+        let left = (wanted && fits).then_some(Rect {
+            width: left_w,
+            ..area
+        });
+        // Too narrow for the list: a rail of the sessions' status icons keeps its place, and the
+        // list slides in over the chat while it has the keys.
+        let rail = (wanted && !fits && area.width >= right_w + RAIL_WIDTH + 20).then_some(Rect {
+            width: RAIL_WIDTH,
+            ..area
+        });
+        let slides = rail.is_some()
+            && (self.focus == Some(Focus::Sessions) || self.sessions_wanted);
+        let left = left.or(slides.then_some(Rect {
+            width: sidebar_width(area.width).min(area.width.saturating_sub(right_w)),
+            ..area
+        }));
+        let left_w = if fits {
+            left.map_or(0, |r| r.width)
+        } else {
+            rail.map_or(0, |r| r.width)
+        };
         let main = Rect {
             x: area.x + left_w,
             width: area.width - left_w - right_w,
@@ -215,6 +232,8 @@ impl App {
             side,
             terminal,
             left,
+            slides,
+            rail,
         }
     }
 

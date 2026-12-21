@@ -13,13 +13,7 @@ impl Sessions {
         let Look {
             current, focused, ..
         } = *look;
-        // Which sessions fold depends on the shown one and the time.
-        let minute = look.now_ms / 60_000;
-        if current != self.current || minute != self.minute {
-            self.current = current.to_string();
-            self.minute = minute;
-            self.build();
-        }
+        self.refresh(look);
         if w < 8 || h == 0 {
             return Vec::new();
         }
@@ -194,6 +188,51 @@ impl Sessions {
             }
         }
         out.into_iter().map(|l| fit_line(l, w)).collect()
+    }
+
+    /// Which sessions fold depends on the shown one and the time.
+    fn refresh(&mut self, look: &Look) {
+        let minute = look.now_ms / 60_000;
+        if look.current != self.current || minute != self.minute {
+            self.current = look.current.to_string();
+            self.minute = minute;
+            self.build();
+        }
+    }
+
+    /// The rail's lines, `h` at most: a row per session in the list's order (a folded
+    /// repository's one), the shown one's bar and its status icon. Short of rows, the idle ones
+    /// go first, so whatever waits, works or finished stays in sight.
+    pub fn rail(&mut self, h: usize, look: &Look, styles: &Styles) -> Vec<Line<'static>> {
+        self.refresh(look);
+        let mut rows: Vec<(Status, bool, bool)> = Vec::new();
+        for entry in &self.entries {
+            match entry {
+                Entry::Session { index, .. } => {
+                    let info = &self.list[*index];
+                    rows.push((self.status(info), info.id == look.current, false));
+                }
+                Entry::Cluster {
+                    folded: Some(f), ..
+                } => rows.push((f.status, false, true)),
+                _ => {}
+            }
+        }
+        if rows.len() > h {
+            rows.retain(|(status, current, _)| *status != Status::Idle || *current);
+        }
+        rows.truncate(h);
+        rows.into_iter()
+            .map(|(status, current, folded)| {
+                let icon = match status {
+                    Status::Idle if folded => Span::styled("▸", styles.muted),
+                    Status::Idle => Span::styled("·", styles.muted),
+                    _ => status.icon(look.spinner, styles),
+                };
+                let bar = Span::styled(if current { "▎" } else { " " }, styles.accent);
+                Line::from(vec![bar, icon])
+            })
+            .collect()
     }
 }
 

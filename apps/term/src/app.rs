@@ -125,6 +125,8 @@ pub const TAIL_ITEMS: i64 = 40;
 const PAGE_ITEMS: i64 = 40;
 /// The chat needs at least this much beside the sessions sidebar, else the sidebar is hidden.
 const CHAT_MIN_WIDTH: u16 = 52;
+/// The sessions rail: the current one's bar, the status icon, the border and a gap.
+const RAIL_WIDTH: u16 = 4;
 /// The narrowest the plan / files column gets.
 const SIDE_MIN_WIDTH: u16 = 24;
 /// Sessions an empty chat lists from the same repository.
@@ -1017,6 +1019,10 @@ struct Areas {
     terminal: bool,
     /// The sessions sidebar.
     left: Option<Rect>,
+    /// Whether the sidebar lies over the chat (slid in from the rail) rather than beside it.
+    slides: bool,
+    /// The sessions' status icons down the left edge, when the sidebar doesn't fit beside the chat.
+    rail: Option<Rect>,
 }
 
 #[cfg(test)]

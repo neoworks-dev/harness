@@ -9,15 +9,12 @@ impl App {
         self.terminal_area = areas
             .side
             .and_then(|side| self.widgets.side_terminal(side, areas.terminal));
-        self.sessions_shown = areas.left.is_some();
+        // The rail counts: the keys going there slide the list in.
+        self.sessions_shown = areas.left.is_some() || areas.rail.is_some();
         self.work_shown = areas.work.height > 0;
-        if std::mem::take(&mut self.sessions_wanted) {
-            if self.sessions_shown {
-                self.focus = Some(Focus::Sessions);
-                self.enter_focus();
-            } else {
-                self.notify("terminal too narrow for the sessions sidebar", false);
-            }
+        if std::mem::take(&mut self.sessions_wanted) && self.sessions_shown {
+            self.focus = Some(Focus::Sessions);
+            self.enter_focus();
         }
         match self.focus {
             Some(Focus::Panel(Panel::Terminal)) if !self.terminal_area.is_some() => {
@@ -117,7 +114,10 @@ impl App {
         self.toasts
             .draw(frame.buffer_mut(), areas.chat, self.now_ms, &self.styles);
         self.details_shown = false;
-        if let Some(left) = areas.left {
+        if let Some(rail) = areas.rail {
+            self.draw_rail(frame, rail);
+        }
+        if let Some(left) = areas.left.filter(|_| !areas.slides) {
             self.draw_sessions(frame, left);
         }
         if let Some(side) = areas.side {
@@ -217,6 +217,11 @@ impl App {
         }
         self.draw_agents(frame, areas.agents);
         self.draw_jobs(frame, areas.jobs);
+        // Slid in from the rail: over everything on its side.
+        if let Some(left) = areas.left.filter(|_| areas.slides) {
+            frame.render_widget(ratatui::widgets::Clear, left);
+            self.draw_sessions(frame, left);
+        }
         if self.overlay == Overlay::Setup {
             self.draw_setup(frame);
         }
@@ -299,6 +304,40 @@ impl App {
             &look,
             &self.styles,
         );
+        frame.render_widget(Paragraph::new(lines), list);
+        crate::style::pane_edge(frame.buffer_mut(), area.x + inner, area, &self.palette);
+    }
+
+    /// The sessions as a rail, when their sidebar doesn't fit: each one's status icon, the shown
+    /// one marked, then the border.
+    pub(super) fn draw_rail(&mut self, frame: &mut Frame, area: Rect) {
+        let inner = area.width.saturating_sub(2);
+        crate::style::fill(
+            frame.buffer_mut(),
+            Rect {
+                width: inner + 1,
+                ..area
+            },
+            self.styles.panel,
+        );
+        // Level with the sidebar's list: past its row of fill and its header.
+        let top = (1 + u16::from(self.styles.fills() && area.height > 4)).min(area.height);
+        let list = Rect {
+            y: area.y + top,
+            width: inner,
+            height: area.height - top,
+            ..area
+        };
+        let look = Look {
+            current: &self.session,
+            focused: false,
+            spinner: self.spinner(),
+            now_ms: self.now_ms,
+            marks: &self.marks,
+        };
+        let lines = self
+            .sessions
+            .rail(usize::from(list.height), &look, &self.styles);
         frame.render_widget(Paragraph::new(lines), list);
         crate::style::pane_edge(frame.buffer_mut(), area.x + inner, area, &self.palette);
     }

@@ -61,7 +61,7 @@ fn context_and_cost_are_in_the_sidebar_while_it_shows_else_under_the_input() {
     assert!(!app.status_lines(150)[1].to_string().contains("ctx"));
     // Too narrow for the sidebar: under the input again.
     screen_text(&mut app, 70, 40);
-    assert!(!app.sessions_shown);
+    assert!(!app.details_shown);
     assert!(
         app.status_lines(70)[1]
             .to_string()
@@ -70,16 +70,16 @@ fn context_and_cost_are_in_the_sidebar_while_it_shows_else_under_the_input() {
 }
 
 #[test]
-fn the_sessions_sidebar_hides_with_its_focus_when_too_narrow() {
+fn the_focused_sessions_sidebar_slides_over_the_chat_when_too_narrow() {
     let mut app = overview();
     screen_text(&mut app, 120, 24);
     assert!(app.sessions_shown);
-    // Too narrow for the chat beside it: hidden, and so is its focus.
+    // Too narrow for the chat beside it: over the chat, keeping its focus.
     app.handle_key(ctrl('g'));
     assert_eq!(app.focus, Some(Focus::Sessions));
     let narrow = screen_text(&mut app, 80, 24);
-    assert!(!narrow.contains("Sessions"), "{narrow}");
-    assert_eq!(app.focus, None);
+    assert!(narrow.contains("Sessions"), "{narrow}");
+    assert_eq!(app.focus, Some(Focus::Sessions));
     // No sessions known (yet): nothing to show.
     let mut empty = scenario();
     assert!(!screen_text(&mut empty, 120, 24).contains("Sessions"));
@@ -398,13 +398,56 @@ fn sidebar_command_hides_and_shows_it() {
     app.handle_key(ctrl('g'));
     assert!(screen_text(&mut app, 120, 24).contains("Sessions"));
     assert_eq!(app.focus, Some(Focus::Sessions));
-    // Too narrow: it says so instead of doing nothing.
-    app.focus = None;
+}
+
+#[test]
+fn too_narrow_the_sidebar_is_a_rail_that_slides_the_list_in() {
+    let mut app = overview();
+    // Beside the chat there is room only for the rail: no list.
+    assert!(!screen_text(&mut app, 70, 24).contains("Sessions"));
+    // Ctrl-G slides it in over the chat, with the keys.
+    app.handle_key(ctrl('g'));
+    assert!(screen_text(&mut app, 70, 24).contains("Sessions"));
+    assert_eq!(app.focus, Some(Focus::Sessions));
+    // Esc gives the keys back and the list goes again.
+    app.handle_key(key(KeyCode::Esc));
+    assert_eq!(app.focus, None);
+    assert!(!screen_text(&mut app, 70, 24).contains("Sessions"));
+    // Switched off, not even the rail is drawn: Ctrl-G switches it on and slides it in.
+    type_str(&mut app, "/sidebar");
+    app.handle_key(key(KeyCode::Enter));
     screen(&mut app, 70, 24);
     app.handle_key(ctrl('g'));
-    screen(&mut app, 70, 24);
-    assert_eq!(app.focus, None);
-    assert!(app.status_lines(100)[1].to_string().contains("too narrow"));
+    assert!(screen_text(&mut app, 70, 24).contains("Sessions"));
+    assert_eq!(app.focus, Some(Focus::Sessions));
+}
+
+#[test]
+fn the_rail_keeps_waiting_sessions_in_sight_when_rows_run_short() {
+    let mut app = overview();
+    let mut list: Vec<_> = (0..30)
+        .map(|i| info(&format!("s{i}"), "Idle one", NOW - i))
+        .collect();
+    let mut asking = info("s99", "Asks", NOW - 100);
+    asking.asking = Some(1);
+    list.push(asking);
+    app.handle_msg(Msg::Sessions(Ok(list)));
+    let look = Look {
+        current: "s0",
+        focused: false,
+        spinner: '◐',
+        now_ms: NOW,
+        marks: &[],
+    };
+    let styles = app.styles;
+    let rows: Vec<String> = app
+        .sessions
+        .rail(10, &look, &styles)
+        .iter()
+        .map(|l| l.to_string())
+        .collect();
+    assert!(rows.len() <= 10);
+    assert!(rows.iter().any(|r| r.contains('!')), "{rows:?}");
 }
 
 #[test]
