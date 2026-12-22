@@ -44,7 +44,8 @@ import { actionFor, mcpChoice, parseMcpStatus } from "./mcp-picker.ts";
 import type { Logger } from "./log.ts";
 import type { Login } from "./login.ts";
 import { DAEMON_MENU } from "./menu.ts";
-import { type AgentDefinition, loadoutProblem } from "./plugins/agents.ts";
+import { definitionModel, definitionProblem } from "./default-agent.ts";
+import type { AgentDefinition } from "./plugins/agents.ts";
 import type { PluginCommands } from "./plugins/command.ts";
 import type { Surfaces } from "./surfaces.ts";
 import { NotFoundError, type SessionManager } from "./sessions.ts";
@@ -478,7 +479,20 @@ export class Commands {
   /** The user's settings, as /settings lists them; a description is one short line. */
   private toggles(session: string): Toggle[] {
     const { settings } = this.parts;
+    const cwd = this.parts.sessions.info(session)?.cwd;
+    if (cwd === undefined) throw new NotFoundError(`no session ${session}`);
+    // Not the project's: the default is for sessions everywhere.
+    const anywhere = listAgents(this.parts.agents(cwd).filter((d) => d.source !== "project"));
     return [
+      {
+        id: "default-agent",
+        name: "Profile for new sessions",
+        description: "The agent definition they start as; /agent changes one session's",
+        values: [NO_AGENT, ...anywhere.map((d) => d.name)],
+        get: () => settings.defaultAgent() ?? NO_AGENT,
+        set: (value) => settings.setDefaultAgent(value === NO_AGENT ? undefined : value),
+        after: () => "Sessions already open keep theirs.",
+      },
       {
         id: "work",
         name: "What you do with neo",
@@ -877,20 +891,9 @@ export class Commands {
       const known = names.length > 0 ? `: ${names.join(", ")}` : ".";
       throw new BadRequestError(`no agent definition named ${wanted}${known}`);
     }
-    const harnesses = this.parts.harnesses();
-    if (found.harness !== undefined && !harnesses.includes(found.harness)) {
-      throw new BadRequestError(
-        `${found.name} wants harness ${found.harness}, which is not one of ${harnesses.join(", ")}`,
-      );
-    }
-    const approvals = found.approvals === undefined ? undefined : parseApprovals(found.approvals);
-    if (found.approvals !== undefined && approvals === undefined) {
-      throw new BadRequestError(
-        `${found.name} wants approvals ${found.approvals}, which is not one of ${APPROVALS.join(", ")}`,
-      );
-    }
-    const problem = loadoutProblem(found);
+    const problem = definitionProblem(found, this.parts.harnesses());
     if (problem !== undefined) throw new BadRequestError(problem);
+    const approvals = found.approvals === undefined ? undefined : parseApprovals(found.approvals);
     // The definition's settings are the bot's, not the user's: they stay in this session and
     // don't become what new sessions start on.
     let harness = this.parts.harness(session);
@@ -906,11 +909,10 @@ export class Commands {
       wanted.includes(":") && found.plugin ? `${found.plugin}:${found.name}` : found.name,
     );
     sessions.reload(session);
-    // inherit and default are Claude Code's words for "no choice of its own". No follow-up (the
-    // host of an OpenRouter model): a definition says the whole model, `@host` included.
-    const wantsModel = found.model !== undefined && !["inherit", "default"].includes(found.model);
+    // No follow-up (the host of an OpenRouter model): a definition says the whole model, `@host`
+    // included.
     const chosen: [HarnessSettingName, string | undefined][] = [
-      ["model", wantsModel ? found.model : undefined],
+      ["model", definitionModel(found)],
       ["effort", found.effort],
     ];
     for (const [setting, value] of chosen) {

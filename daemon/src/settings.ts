@@ -171,7 +171,7 @@ export class Settings {
 
   /**
    * The agent definition the session's own agent runs as (/agent): the last choice in its log,
-   * undefined for the plain agent. Per session; a new one starts plain.
+   * undefined for the plain agent. Per session; a new one starts as defaultAgent.
    */
   agent(session: string): string | undefined {
     let value: string | undefined;
@@ -191,6 +191,17 @@ export class Settings {
       option: "agent",
       value: name ?? "none",
     });
+  }
+
+  /** The agent definition new sessions start as (default-agent.ts); undefined: the plain agent. */
+  defaultAgent(): string | undefined {
+    const name = this.store.getMeta(metaKey("daemon", "default_agent"));
+    return name === undefined || name === "none" ? undefined : name;
+  }
+
+  /** `undefined` goes back to the plain agent. Sessions already there keep what they run as. */
+  setDefaultAgent(name: string | undefined): void {
+    this.store.setMeta(metaKey("daemon", "default_agent"), name ?? "none");
   }
 
   /** The harness the session's turns run on: the last /harness choice in its log, else main. */

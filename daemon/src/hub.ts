@@ -632,7 +632,7 @@ export class Hub {
     agent: string,
     runAs: (session: string, agent: string) => Promise<void>,
   ): Promise<Envelope> {
-    const created = this.sessions.create(params);
+    const created = this.sessions.create({ ...params, plain: true });
     try {
       await runAs(created.id, agent);
     } catch (err) {

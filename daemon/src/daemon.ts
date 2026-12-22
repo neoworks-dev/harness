@@ -20,6 +20,7 @@ import { ActionRunner, neoUiTools } from "./actions.ts";
 import { Surfaces, userSurfacesDir } from "./surfaces.ts";
 import { Todos, todosTool } from "./todos.ts";
 import { AssetStore } from "./assets.ts";
+import { startAsDefault } from "./default-agent.ts";
 import { FocusManager } from "./focus.ts";
 import { ViewManager } from "./view/views.ts";
 import { Gateway } from "./gateway/gateway.ts";
@@ -452,6 +453,20 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       surfaces.openAlways(sessionId);
       // A new directory may bring its own .mcp.json.
       if (projectMcpAllowed(options.mcp?.configFile)) void reloadMcp();
+      announceCommands(sessionId);
+    },
+    startAsDefault: (sessionId) => {
+      startAsDefault(
+        {
+          settings,
+          agents: agentDefinitions,
+          harnesses: () => [agent.name, ...guests.names()],
+          log,
+        },
+        sessionId,
+        store.getSession(sessionId)?.cwd ?? options.defaultCwd,
+      );
+      // It may have moved the session onto neo.
       announceCommands(sessionId);
     },
     takeMessages: (sessionId) => messenger.take(sessionId, undefined),

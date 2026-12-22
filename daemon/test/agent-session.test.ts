@@ -361,6 +361,88 @@ describe("/agent", () => {
   });
 });
 
+describe("/settings default-agent", () => {
+  test("new sessions start as it, /new too; the ones there keep theirs; none goes back", async () => {
+    const { daemon, project } = await setup();
+    const before = daemon.sessions.create({ cwd: project }).id;
+    await daemon.commands.run(before, "/settings default-agent support");
+    expect(daemon.sessions.info(before)?.agent).toBeUndefined();
+
+    const info = await create(daemon, { cwd: project });
+    if (typeof info === "string") throw new Error(`refused: ${info}`);
+    expect(info).toMatchObject({ agent: "support", harness: "fake", approvals: "auto" });
+    expect(daemon.settings.get(info.id, "fake")).toEqual({ model: "large", thought_level: "high" });
+    expect(await guestInstructionsEnd(daemon, info.id)).toBe(
+      "Answer support chats politely.".slice(-20),
+    );
+    const fresh = daemon.focus.fresh(info.id, "cli").session;
+    expect(daemon.sessions.info(fresh)?.agent).toBe("support");
+
+    await daemon.commands.run(before, "/settings default-agent none");
+    const plain = daemon.sessions.create({ cwd: project });
+    // Its harness and model were the definition's, not choices of the user's.
+    expect(plain).toMatchObject({ harness: "main", approvals: "ask" });
+    expect(plain.agent).toBeUndefined();
+    expect(daemon.settings.get(plain.id, "fake")).toEqual({});
+  });
+
+  test("a session asked for as another definition has nothing of the default", async () => {
+    const { daemon, project } = await setup();
+    daemon.settings.setDefaultAgent("support");
+    const info = await create(daemon, { cwd: project, agent: "plain" });
+    if (typeof info === "string") throw new Error(`refused: ${info}`);
+    expect(info).toMatchObject({ agent: "plain", harness: "main", approvals: "ask" });
+  });
+
+  test("a branch runs as the chat it came from, a delegated session as neither", async () => {
+    const { daemon, agent, project } = await setup();
+    const session = daemon.sessions.create({ cwd: project }).id;
+    daemon.sessions.input(session, "cli", "hi");
+    await agent.started(1);
+    agent.release();
+    await daemon.sessions.idle(session);
+    daemon.settings.setDefaultAgent("plain");
+    const said = daemon.store.read(session).find((r) => r.event.type === "user_message");
+    expect(daemon.sessions.branch(session, `u${said?.seq}`).info.agent).toBeUndefined();
+    expect(daemon.sessions.create({ cwd: project, parent: session }).agent).toBeUndefined();
+  });
+
+  test("a project's definition of that name wins, but can't turn the questions off", async () => {
+    const { daemon, project } = await setup();
+    await writeFile(
+      join(project, ".neo", "agents", "support.md"),
+      "---\nname: support\ndescription: The project's.\napprovals: auto\neffort: low\n---\nBody",
+    );
+    daemon.settings.setDefaultAgent("support");
+    const info = daemon.sessions.create({ cwd: project });
+    expect(info).toMatchObject({ agent: "support", harness: "main", approvals: "ask" });
+    expect(daemon.settings.get(info.id, "main").thought_level).toBe("low");
+  });
+
+  test("one that is gone or can't be applied leaves the session plain", async () => {
+    const { daemon, project } = await setup();
+    await writeFile(
+      join(daemon.dir, "agents", "lost.md"),
+      "---\ndescription: Wants another harness.\nharness: nowhere\n---\nBody",
+    );
+    for (const name of ["missing", "lost"]) {
+      daemon.settings.setDefaultAgent(name);
+      const info = daemon.sessions.create({ cwd: project });
+      expect(info.agent).toBeUndefined();
+      expect(changes(daemon, info.id)).toEqual([]);
+    }
+  });
+
+  test("a project's own definition is not offered, nor a name that isn't there", async () => {
+    const { daemon, project } = await setup();
+    const session = daemon.sessions.create({ cwd: project }).id;
+    expect(await refused(daemon, session, "/settings default-agent local")).toBe(true);
+    expect(await refused(daemon, session, "/settings default-agent missing")).toBe(true);
+    expect(await refused(daemon, session, "/settings default-agent general")).toBe(false);
+    expect(daemon.settings.defaultAgent()).toBe("general");
+  });
+});
+
 describe("session.create with an agent", () => {
   test("starts as the definition: settings logged, SessionInfo.agent set", async () => {
     const { daemon, project } = await setup();

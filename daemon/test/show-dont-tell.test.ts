@@ -72,6 +72,7 @@ test("/settings without a toggle shows them with their state, and picking one fl
   const choice = events(daemon, session).find((e) => e.type === "choice");
   if (choice?.type !== "choice") throw new Error("no choice was shown");
   expect(choice.options.map((o) => o.name)).toEqual([
+    "Profile for new sessions · none",
     "What you do with neo · coding",
     "Show, don't tell. · off",
     "Side-by-side diffs · off",

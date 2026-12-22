@@ -224,6 +224,8 @@ export interface SessionManagerOptions {
   disallowedTools?: (sessionId: string) => string[] | undefined;
   /** Called for each new session (it may start on a harness the user chose before). */
   created?: (sessionId: string) => void;
+  /** Called after `created`, unless the session is to run as something of its own (see create). */
+  startAsDefault?: (sessionId: string) => void;
   /** Called as each turn starts, before the session is told what changed. */
   turnStarted?: (sessionId: string) => void;
   /**
@@ -286,7 +288,11 @@ export class SessionManager {
     });
   }
 
-  create(params: { cwd?: string; title?: string; parent?: string }): SessionInfo {
+  /**
+   * A new session, as the user's default agent definition (Settings.defaultAgent). `plain`:
+   * without it, for one that is about to be told what it runs as.
+   */
+  create(params: { cwd?: string; title?: string; parent?: string; plain?: boolean }): SessionInfo {
     const row = this.store.createSession({
       id: newSessionId(),
       cwd: params.cwd ?? this.options.defaultCwd,
@@ -294,7 +300,10 @@ export class SessionManager {
       parent: params.parent,
     });
     // A delegated session gets its harness and settings from the delegation, not the user's last.
-    if (params.parent === undefined) this.options.created?.(row.id);
+    if (params.parent === undefined) {
+      this.options.created?.(row.id);
+      if (params.plain !== true) this.options.startAsDefault?.(row.id);
+    }
     // Every client hears of it, not only the one that asked: a session made in a terminal shows
     // up in the other apps before its first event.
     this.stateChanged(row.id);
@@ -314,7 +323,8 @@ export class SessionManager {
     if (seq === undefined) throw new NotFoundError(`no item ${ref} in ${sessionId}`);
     const { events, draft } = branchEvents(records, seq);
     const title = row.title ? `${row.title} (branch)` : undefined;
-    const info = this.create({ cwd: row.cwd, title });
+    // What the first one runs as is in its log.
+    const info = this.create({ cwd: row.cwd, title, plain: true });
     for (const { event, ts } of events) this.store.append(info.id, event, ts);
     // On the harness the first one runs on, whatever this one inherited.
     const harness = this.harness(sessionId);
