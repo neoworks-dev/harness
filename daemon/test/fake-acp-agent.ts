@@ -71,6 +71,7 @@ let disallowed: unknown;
 /** The ask and allow rules of the settings Claude Code's adapter was given. */
 let ask: unknown;
 let allow: unknown;
+let enabledPlugins: unknown;
 /** The gateway's tools (tools/list), as this adapter sees them. */
 let gatewayTools: unknown;
 const config: Record<string, unknown> = {};
@@ -499,7 +500,8 @@ async function prompt(params: {
     });
   } else if (task === "config") {
     update(sessionId, { sessionUpdate: "plan", entries: [] });
-    say(sessionId, JSON.stringify({ instructions, disallowed, ask, config, session: sessionId }));
+    const given = { instructions, disallowed, ask, config, session: sessionId, enabledPlugins };
+    say(sessionId, JSON.stringify(given));
     return { stopReason: "end_turn" };
   } else if (task === "prompts") {
     // What the system prompt and the tools came to: how the instructions end, the prompt in
@@ -751,7 +753,10 @@ async function handle(message: Record<string, unknown>): Promise<void> {
             tools?: unknown;
             settingSources?: unknown;
             disallowedTools?: string[];
-            settings?: { permissions?: { ask?: string[]; allow?: string[] } };
+            settings?: {
+              permissions?: { ask?: string[]; allow?: string[] };
+              enabledPlugins?: unknown;
+            };
           };
         };
       };
@@ -765,6 +770,7 @@ async function handle(message: Record<string, unknown>): Promise<void> {
       disallowed = meta.claudeCode?.options?.disallowedTools;
       ask = meta.claudeCode?.options?.settings?.permissions?.ask;
       allow = meta.claudeCode?.options?.settings?.permissions?.allow;
+      enabledPlugins = meta.claudeCode?.options?.settings?.enabledPlugins;
       sessionId = "acp-1";
       result = { sessionId, configOptions: configOptions() };
       if (process.env.FAKE_ACP_COMMANDS_FIRST !== undefined)
@@ -778,7 +784,12 @@ async function handle(message: Record<string, unknown>): Promise<void> {
       // The instructions it is resumed with (a /agent changes them mid-conversation).
       const resumed = (params._meta ?? {}) as {
         jetbrains?: { air?: { customInstructions?: string } };
+        claudeCode?: {
+          options?: { disallowedTools?: string[]; settings?: { enabledPlugins?: unknown } };
+        };
       };
+      disallowed = resumed.claudeCode?.options?.disallowedTools;
+      enabledPlugins = resumed.claudeCode?.options?.settings?.enabledPlugins;
       instructions = resumed.jetbrains?.air?.customInstructions?.slice(0, 40);
       instructionsEnd = resumed.jetbrains?.air?.customInstructions?.slice(-20);
       result = { configOptions: configOptions() };

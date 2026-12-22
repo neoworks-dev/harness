@@ -138,11 +138,13 @@ describe("agents.list", () => {
     const reply = await request(daemon, "agents.list", { cwd: project });
     if (reply.topic !== "agents.list_result") throw new Error(`got ${reply.topic}`);
     const { agents } = reply.payload;
-    // The project's first, then the user's.
+    // The project's first, then the user's, then the ones neo ships.
     expect(agents.map((a) => `${a.source}:${a.name}`)).toEqual([
       "project:local",
       "user:plain",
       "user:support",
+      "builtin:code",
+      "builtin:general",
     ]);
     const support = agents.find((a) => a.name === "support");
     expect(support).toMatchObject({
@@ -170,10 +172,16 @@ describe("agents.list", () => {
     const session = daemon.sessions.create({ cwd: project }).id;
     const bySession = await request(daemon, "agents.list", { session });
     if (bySession.topic !== "agents.list_result") throw new Error(`got ${bySession.topic}`);
-    expect(bySession.payload.agents.map((a) => a.name)).toEqual(["local", "plain", "support"]);
+    expect(bySession.payload.agents.map((a) => a.name)).toEqual([
+      "local",
+      "plain",
+      "support",
+      "code",
+      "general",
+    ]);
     const bare = await request(daemon, "agents.list", {});
     if (bare.topic !== "agents.list_result") throw new Error(`got ${bare.topic}`);
-    expect(bare.payload.agents.map((a) => a.name)).toEqual(["plain", "support"]);
+    expect(bare.payload.agents.map((a) => a.name)).toEqual(["plain", "support", "code", "general"]);
   });
 
   test("/agent is in the menu", () => {
@@ -335,7 +343,14 @@ describe("/agent", () => {
     const choice = events(daemon, session).findLast((e) => e.type === "choice");
     if (choice?.type !== "choice") throw new Error("no choice was shown");
     expect(choice.title).toBe("Agent (now: none)");
-    expect(choice.options.map((o) => o.id)).toEqual(["none", "local", "plain", "support"]);
+    expect(choice.options.map((o) => o.id)).toEqual([
+      "none",
+      "local",
+      "plain",
+      "support",
+      "code",
+      "general",
+    ]);
     expect(choice.current).toBe("none");
     await daemon.actions.run(
       { session, ref: "x", action: "neo.choose", args: { id: choice.id, option: "local" } },

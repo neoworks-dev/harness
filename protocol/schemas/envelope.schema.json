@@ -1012,7 +1012,7 @@
       "additionalProperties": false
     },
     "AgentDefinitionInfo": {
-      "description": "An agent definition a session can run as. The daemon reads harness, model, effort and approvals; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask).",
+      "description": "An agent definition a session can run as. The daemon reads harness, model, effort and approvals, and disallowedTools, plugins, work and show-dont-tell for what the session loads; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask).",
       "type": "object",
       "properties": {
         "name": {
@@ -1056,9 +1056,9 @@
       "additionalProperties": false
     },
     "AgentDefinitionSource": {
-      "description": "Where a definition was found: the project's .neo/agents, the user's agents folder, or an enabled plugin.",
+      "description": "Where a definition was found: the project's .neo/agents, the user's agents folder, an enabled plugin, or the ones neo ships (builtin).",
       "type": "string",
-      "enum": ["project", "user", "plugin"]
+      "enum": ["project", "user", "plugin", "builtin"]
     },
     "HarnessInfo": {
       "description": "An agent a session can run on: neo's own, or a guest (Claude Code, Codex, others from config.json).",

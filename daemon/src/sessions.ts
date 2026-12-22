@@ -177,8 +177,11 @@ export interface SessionManagerOptions {
   connectors?: (session: string) => ConnectorSnapshot[];
   /** Where the agent is, if `sessionId` is the current session; announced as focus_changed. */
   focus?: (sessionId: string) => FocusTarget | undefined;
-  /** The user's "Show, don't tell." setting; announced as show_dont_tell when it changed. */
-  showDontTell?: () => ShowDontTellSetting;
+  /**
+   * "Show, don't tell." for the session's own agent (the user's setting, or what its definition
+   * says); announced as show_dont_tell when it changed.
+   */
+  showDontTell?: (sessionId: string) => ShowDontTellSetting;
   /** MCP servers handed to the agent for a session (the gateway). */
   mcpServers?: (sessionId: string) => McpServer[];
   /** Resolves asset://… handles for the agent's file tools. */
@@ -212,8 +215,13 @@ export interface SessionManagerOptions {
    * before the user's words; undefined for the plain agent.
    */
   agentInstructions?: (sessionId: string) => string | undefined;
-  /** What the user does with neo (see Settings.work); undefined: not chosen, coding. */
-  work?: () => Work | undefined;
+  /**
+   * What the session is used for (its definition's `work`, else Settings.work); undefined: not
+   * chosen, coding.
+   */
+  work?: (sessionId: string) => Work | undefined;
+  /** The tools the session's definition takes from its own agent, by Claude Code's names. */
+  disallowedTools?: (sessionId: string) => string[] | undefined;
   /** Called for each new session (it may start on a harness the user chose before). */
   created?: (sessionId: string) => void;
   /** Called as each turn starts, before the session is told what changed. */
@@ -1007,7 +1015,8 @@ export class SessionManager {
     if (!current) return;
     // Appending applies each event to rt.told (see the onAppend hook).
     const focus = this.options.focus?.(sessionId);
-    for (const event of rt.told.changes(current, focus, this.options.showDontTell?.())) {
+    const show = this.options.showDontTell?.(sessionId);
+    for (const event of rt.told.changes(current, focus, show)) {
       this.store.append(sessionId, event);
     }
   }
@@ -1034,9 +1043,12 @@ export class SessionManager {
     }
     const addition = additions.filter((part) => part !== undefined).join("\n\n");
     if (addition !== "") params.promptAddition = addition;
-    // What the user does with neo decides neo's own tools; an ACP harness keeps its own.
-    const work = isDefault ? this.options.work?.() : undefined;
+    // What the user does with neo, and the session's definition, decide neo's own tools; an ACP
+    // harness gets the definition's from its adapter (see GuestManager).
+    const work = isDefault ? this.options.work?.(sessionId) : undefined;
     if (work !== undefined) params.work = work;
+    const disallowed = isDefault ? this.options.disallowedTools?.(sessionId) : undefined;
+    if (disallowed !== undefined) params.disallowedTools = disallowed;
     const { backgroundEnded } = this.options;
     if (isDefault && backgroundEnded) {
       params.backgroundEnded = (text) => backgroundEnded(sessionId, text);

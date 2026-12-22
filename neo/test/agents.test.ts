@@ -4,6 +4,7 @@ import {
   agentModel,
   agentPrompt,
   agentsPrompt,
+  sessionToolFilter,
   shellIsForLooking,
   toolFilter,
   type AgentDefinition,
@@ -57,6 +58,24 @@ test("tools: Claude Code's names allow neo's tools; none listed means all", () =
   expect(denied("read")).toBe(true);
   // Grep is bash only for looking; denying it doesn't take bash away.
   expect(denied("bash")).toBe(true);
+});
+
+test("a session loses the tools its definition disallows, and none of its connectors", async () => {
+  const model = fakeModel([reply("main")]);
+  const agent = createNeoAgent({ ...TEST_NEO, streamFn: model.streamFn });
+  const session = await agent.newSession({
+    sessionId: "m",
+    cwd: await tempDir(),
+    mcpServers: [],
+    disallowedTools: ["Bash", "Workflow", "mcp__github__delete"],
+  });
+  await session.prompt({ text: "hi", app: "cli", pendingEvents: [], onUpdate: () => {} });
+  const tools = model.tools[0] ?? [];
+  expect(tools).not.toContain("bash");
+  expect(tools).toContain("write");
+
+  const filter = sessionToolFilter(["mcp__github__delete"]);
+  expect(filter("tools_search") && filter("tools_call")).toBe(true);
 });
 
 test("an agent whose shell is for searching is told not to change anything with it", () => {

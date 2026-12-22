@@ -31,7 +31,7 @@ import type {
 export type SafeSearch = "strict" | "moderate" | "off";
 
 /** Where an agent definition comes from. */
-export type AgentSource = "project" | "user" | "plugin";
+export type AgentSource = "project" | "user" | "plugin" | "builtin";
 
 /** What a harness tells of one of its agent definitions (see Agent.agents), without its prompt. */
 export interface AgentInfo {
@@ -177,6 +177,11 @@ export interface NewSessionParams {
    * Absent: coding, every tool.
    */
   work?: Work;
+  /**
+   * Tools the session's agent definition takes away, by Claude Code's names (as in a
+   * definition's `disallowedTools`); the harness drops the ones it has a counterpart for.
+   */
+  disallowedTools?: string[];
   /**
    * Set when this session is a subagent of another (delegate): its hooks run as SubagentStop, not
    * Stop. `definition` names the agent definition (agents.ts) it runs as, if any.

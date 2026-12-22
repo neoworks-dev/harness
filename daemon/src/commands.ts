@@ -44,7 +44,7 @@ import { actionFor, mcpChoice, parseMcpStatus } from "./mcp-picker.ts";
 import type { Logger } from "./log.ts";
 import type { Login } from "./login.ts";
 import { DAEMON_MENU } from "./menu.ts";
-import type { AgentDefinition } from "./plugins/agents.ts";
+import { type AgentDefinition, loadoutProblem } from "./plugins/agents.ts";
 import type { PluginCommands } from "./plugins/command.ts";
 import type { Surfaces } from "./surfaces.ts";
 import { NotFoundError, type SessionManager } from "./sessions.ts";
@@ -823,20 +823,11 @@ export class Commands {
   private async agent(session: string, rest: string): Promise<void> {
     const name = rest.trim();
     if (name !== "") return this.runAs(session, name);
-    const { settings, sessions, asker, notice } = this.parts;
+    const { settings, sessions, asker } = this.parts;
     const cwd = sessions.info(session)?.cwd;
     if (cwd === undefined) throw new NotFoundError(`no session ${session}`);
     const definitions = listAgents(this.parts.agents(cwd));
     const now = settings.agent(session);
-    if (definitions.length === 0 && now === undefined) {
-      notice(
-        session,
-        "No agent definitions: write one as a markdown file with frontmatter in .neo/agents/ " +
-          "of the project or the user's agents folder.",
-        "muted",
-      );
-      return;
-    }
     const options: ChoiceOption[] = [
       { id: NO_AGENT, name: NO_AGENT, description: "The plain agent" },
       ...definitions.map((d) => ({ id: d.name, name: d.name, description: d.description })),
@@ -898,6 +889,8 @@ export class Commands {
         `${found.name} wants approvals ${found.approvals}, which is not one of ${APPROVALS.join(", ")}`,
       );
     }
+    const problem = loadoutProblem(found);
+    if (problem !== undefined) throw new BadRequestError(problem);
     // The definition's settings are the bot's, not the user's: they stay in this session and
     // don't become what new sessions start on.
     let harness = this.parts.harness(session);

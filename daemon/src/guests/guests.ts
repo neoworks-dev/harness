@@ -89,6 +89,10 @@ export interface GuestPrompts {
    * the session's own agent only: one it is delegated to is another agent, with its own task.
    */
   agent?: string;
+  /** The tools that definition takes away, for the session's own agent only (Claude Code). */
+  disallowedTools?: string[];
+  /** The plugins it switches on or off, the same way (Claude Code's `enabledPlugins`). */
+  plugins?: Record<string, boolean>;
   /** The user's own words, after the rest of the system prompt. */
   addition?: string;
   /** neo's hashline read, edit and write in place of the harness's own (Claude Code). */
@@ -104,20 +108,31 @@ const NEO_FILE_TOOLS = ["mcp__neo__read", "mcp__neo__edit", "mcp__neo__write"];
 /**
  * Claude Code's options: its own subagents ask before they start (when the user lets it have
  * them) or are off; with neo's file tools, its own are off and neo's don't ask through Claude
- * Code (they ask themselves, with the diff, like neo's do).
+ * Code (they ask themselves, with the diff, like neo's do). `definition` is what the session's
+ * agent definition takes away and which plugins it switches, over the user's own settings.
  */
-function claudeOptions(native: boolean, fileTools: boolean): Record<string, unknown> {
+function claudeOptions(
+  native: boolean,
+  fileTools: boolean,
+  definition: GuestPrompts | undefined,
+): Record<string, unknown> {
   const disallowed: string[] = [];
   const permissions: Record<string, string[]> = {};
+  const settings: Record<string, unknown> = {};
   if (native) permissions.ask = CLAUDE_AGENT_TOOLS;
   else disallowed.push(...CLAUDE_AGENT_TOOLS);
   if (fileTools) {
     disallowed.push(...CLAUDE_FILE_TOOLS);
     permissions.allow = NEO_FILE_TOOLS;
   }
+  for (const tool of definition?.disallowedTools ?? []) {
+    if (!disallowed.includes(tool)) disallowed.push(tool);
+  }
   const options: Record<string, unknown> = {};
   if (disallowed.length > 0) options.disallowedTools = disallowed;
-  if (Object.keys(permissions).length > 0) options.settings = { permissions };
+  if (Object.keys(permissions).length > 0) settings.permissions = permissions;
+  if (definition?.plugins !== undefined) settings.enabledPlugins = definition.plugins;
+  if (Object.keys(settings).length > 0) options.settings = settings;
   return options;
 }
 
@@ -142,8 +157,11 @@ export interface GuestManagerOptions {
   mcpServers: (session: string, role: GatewayRole) => McpServer[];
   connectors: (session: string) => ConnectorSnapshot[];
   focus: (session: string) => FocusTarget | undefined;
-  /** The user's "Show, don't tell." setting, told to each adapter when it changed. */
-  showDontTell?: () => ShowDontTellSetting;
+  /**
+   * The user's "Show, don't tell." setting, told to each adapter when it changed. `session`:
+   * asked for that session's own agent, whose definition may say otherwise.
+   */
+  showDontTell?: (session?: string) => ShowDontTellSetting;
   /** What the user chose for this harness in this session (model, effort, mode). */
   settings: (session: string, harness: string) => HarnessSettings;
   /** Asks the user (permission requests). */
@@ -715,6 +733,11 @@ export class GuestManager {
   private readonly subagents?: NeoSubagents;
   /** The commands each session's guest last listed, as JSON, so an unchanged list isn't logged again. */
   private readonly commandLists = new Map<string, string>();
+  /**
+   * What each own agent's conversation was last told of "Show, don't tell.", by its ACP session:
+   * a resumed one (/agent) still remembers it, and its definition may now say otherwise.
+   */
+  private readonly toldToShow = new Map<string, boolean>();
   /** Sessions that were deleted: an adapter still starting for one is stopped once it is up. */
   private readonly forgotten = new Set<string>();
 
@@ -1451,7 +1474,7 @@ export class GuestManager {
         // Claude Code's own subagents, when the user lets the agent use them, ask before they
         // start like any tool (onRequest decides); else they are off and delegate hands work
         // on. (Codex: CODEX_CONFIG, see spawn.)
-        claudeCode: { options: claudeOptions(native, fileTools) },
+        claudeCode: { options: claudeOptions(native, fileTools, main ? prompts : undefined) },
       };
       const params: Record<string, unknown> = { cwd, mcpServers, _meta: meta };
       if (resume !== undefined) params.sessionId = resume;
@@ -1478,6 +1501,8 @@ export class GuestManager {
         backgroundCalls: new Map(),
       };
       if (route) guest.route = route;
+      const shown = this.toldToShow.get(acpSession);
+      if (shown !== undefined) guest.told.apply({ type: "show_dont_tell", on: shown });
       if (this.forgotten.has(session)) {
         throw new NotFoundError(`no session ${session}`);
       }
@@ -1617,10 +1642,15 @@ export class GuestManager {
         ...guest.told.changes(
           this.options.connectors(guest.session),
           this.options.focus(guest.session),
-          this.options.showDontTell?.(),
+          this.options.showDontTell?.(guest.main ? guest.session : undefined),
         ),
       );
-      for (const event of events) guest.told.apply(event);
+      for (const event of events) {
+        guest.told.apply(event);
+        if (guest.main && event.type === "show_dont_tell") {
+          this.toldToShow.set(guest.acpSession, event.on);
+        }
+      }
       events.push(...said);
     }
     const onAbort = (): void => {

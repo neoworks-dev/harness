@@ -1883,7 +1883,7 @@ pub struct AgentsListPayload {
     pub agents: Vec<AgentDefinitionInfo>,
 }
 
-/// An agent definition a session can run as. The daemon reads harness, model, effort and approvals; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask).
+/// An agent definition a session can run as. The daemon reads harness, model, effort and approvals, and disallowedTools, plugins, work and show-dont-tell for what the session loads; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentDefinitionInfo {
     /// What /agent takes.
@@ -1914,7 +1914,7 @@ pub struct AgentDefinitionInfo {
     pub frontmatter: BTreeMap<String, serde_json::Value>,
 }
 
-/// Where a definition was found: the project's .neo/agents, the user's agents folder, or an enabled plugin.
+/// Where a definition was found: the project's .neo/agents, the user's agents folder, an enabled plugin, or the ones neo ships (builtin).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AgentDefinitionSource {
     #[serde(rename = "project")]
@@ -1923,6 +1923,8 @@ pub enum AgentDefinitionSource {
     User,
     #[serde(rename = "plugin")]
     Plugin,
+    #[serde(rename = "builtin")]
+    Builtin,
 }
 
 /// An agent a session can run on: neo's own, or a guest (Claude Code, Codex, others from config.json).

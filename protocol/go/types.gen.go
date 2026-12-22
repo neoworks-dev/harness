@@ -1205,7 +1205,7 @@ type AgentsListPayload struct {
 	Agents []AgentDefinitionInfo `json:"agents"`
 }
 
-// AgentDefinitionInfo: An agent definition a session can run as. The daemon reads harness, model, effort and approvals; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask).
+// AgentDefinitionInfo: An agent definition a session can run as. The daemon reads harness, model, effort and approvals, and disallowedTools, plugins, work and show-dont-tell for what the session loads; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask).
 type AgentDefinitionInfo struct {
 	// What /agent takes.
 	Name string `json:"name"`
@@ -1226,13 +1226,14 @@ type AgentDefinitionInfo struct {
 	Frontmatter map[string]json.RawMessage `json:"frontmatter"`
 }
 
-// AgentDefinitionSource: Where a definition was found: the project's .neo/agents, the user's agents folder, or an enabled plugin.
+// AgentDefinitionSource: Where a definition was found: the project's .neo/agents, the user's agents folder, an enabled plugin, or the ones neo ships (builtin).
 type AgentDefinitionSource string
 
 const (
 	AgentDefinitionSourceProject AgentDefinitionSource = "project"
 	AgentDefinitionSourceUser    AgentDefinitionSource = "user"
 	AgentDefinitionSourcePlugin  AgentDefinitionSource = "plugin"
+	AgentDefinitionSourceBuiltin AgentDefinitionSource = "builtin"
 )
 
 // HarnessInfo: An agent a session can run on: neo's own, or a guest (Claude Code, Codex, others from config.json).

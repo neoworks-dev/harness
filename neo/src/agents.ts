@@ -62,10 +62,22 @@ function neoToolsToRemove(entry: string): string[] {
 }
 
 /** Whether a neo tool is one the agent may use; all of them without a `tools` list. */
-export function toolFilter(agent: AgentDefinition): (neoTool: string) => boolean {
+export function toolFilter(
+  agent: Pick<AgentDefinition, "tools" | "disallowedTools">,
+): (neoTool: string) => boolean {
   const allowed = agent.tools ? new Set(agent.tools.flatMap(neoToolsFor)) : undefined;
   const denied = new Set((agent.disallowedTools ?? []).flatMap(neoToolsToRemove));
   return (tool) => (allowed === undefined || allowed.has(tool)) && !denied.has(tool);
+}
+
+/**
+ * The same for a session's own agent, which only loses tools. An `mcp__server__tool` entry takes
+ * nothing here: neo reaches every connector through tools_search and tools_call, so it would
+ * cut off all of them.
+ */
+export function sessionToolFilter(disallowed: string[]): (neoTool: string) => boolean {
+  const named = disallowed.filter((entry) => !entry.trim().toLowerCase().startsWith("mcp__"));
+  return toolFilter({ disallowedTools: named });
 }
 
 /** An agent whose shell is there to search (Grep, Glob, LS) and not to change anything. */

@@ -10,20 +10,23 @@
 //   You review diffs…
 //
 // They come from `<cwd>/.neo/agents/*.md` (the project's), `~/.config/neo/agents/*.md` (the
-// user's) and `agents/*.md` of each enabled plugin (registry.ts). When a name is defined twice the
-// project's wins over the user's, which wins over a plugin's (findAgent, in protocol). A plugin's
-// agent is also known as `plugin:name`, which is how plugins refer to each other's.
+// user's), `agents/*.md` of each enabled plugin (registry.ts) and, for a session to run as only,
+// the ones neo ships (daemon/agents). When a name is defined twice the project's wins over the
+// user's, which wins over a plugin's, which wins over a shipped one (findAgent, in protocol). A
+// plugin's agent is also known as `plugin:name`, which is how plugins refer to each other's.
 //
 // neo runs them as subagents (neo/src/agents.ts says how), and a session can run as one itself
 // (/agent, session.create {agent}; commands.ts): then `harness`, `model`, `effort` and `approvals`
-// are applied as if the user had typed them and the body goes into the system prompt. Not read:
-// color, maxTurns, skills, hooks and whatever else a Claude Code agent can carry. Every key is
-// kept in `frontmatter` all the same, for apps (agents.list): Kit's `sites`, `allow` and
-// `always-ask` are theirs, not the daemon's.
+// are applied as if the user had typed them, the body goes into the system prompt, and
+// `disallowedTools`, `plugins`, `work` and `show-dont-tell` decide what the session loads (see
+// SessionLoadout). Not read: color, maxTurns, skills, hooks and whatever else a Claude Code agent
+// can carry. Every key is kept in `frontmatter` all the same, for apps (agents.list): Kit's
+// `sites`, `allow` and `always-ask` are theirs, not the daemon's.
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import type { AgentSource } from "@neoworks-dev/neo-protocol/agent";
-import type { AgentDefinitionInfo } from "@neoworks-dev/neo-protocol/types";
+import type { AgentDefinitionInfo, Work } from "@neoworks-dev/neo-protocol/types";
+import { parseWork, WORKS } from "../settings.ts";
 import { enabledPlugins } from "./registry.ts";
 import { isRecord } from "../util.ts";
 
@@ -47,6 +50,12 @@ export interface AgentDefinition {
   effort?: string;
   /** As /approvals takes it. */
   approvals?: string;
+  /** For a session: Claude Code plugins, `name@marketplace` to switch on, `-` in front for off. */
+  plugins?: string[];
+  /** For a session: `coding` or `computer`, over the user's setting. */
+  work?: string;
+  /** For a session: `show-dont-tell`, `on` or `off`, over the user's setting. */
+  showDontTell?: string;
   /** Every key of the frontmatter, as written (the description whole, not cut). */
   frontmatter: Record<string, FrontmatterValue>;
   source: AgentSource;
@@ -192,10 +201,14 @@ export function parseAgent(
   if (tools) agent.tools = tools;
   const disallowed = toolList(fields.get("disallowedTools"));
   if (disallowed) agent.disallowedTools = disallowed;
-  for (const key of ["model", "harness", "effort", "approvals"] as const) {
+  const plugins = toolList(fields.get("plugins"));
+  if (plugins) agent.plugins = plugins;
+  for (const key of ["model", "harness", "effort", "approvals", "work"] as const) {
     const value = fields.get(key)?.text;
     if (value) agent[key] = value;
   }
+  const show = fields.get("show-dont-tell")?.text;
+  if (show) agent.showDontTell = show;
   return agent;
 }
 
@@ -227,9 +240,61 @@ export function agentDefinitionInfo(agent: AgentDefinition): AgentDefinitionInfo
 }
 
 /**
+ * What a session that runs as the definition loads, for its own agent only (not one it delegates
+ * to). `tools` is not among it: an allowlist is a subagent's, on a session it would cut off neo's
+ * MCP tools without a word.
+ */
+export interface SessionLoadout {
+  /** Claude Code tool names as written, taken from the harness's tools. */
+  disallowedTools?: string[];
+  /** Claude Code's `enabledPlugins`: `name@marketplace` to on or off. */
+  plugins?: Record<string, boolean>;
+  work?: Work;
+  showDontTell?: boolean;
+}
+
+const PLUGIN_ENTRY = /^-?[^\s@-][^\s@]*@[^\s@]+$/;
+
+/** Why a session can't run as the definition with what it says it loads; undefined: it can. */
+export function loadoutProblem(agent: AgentDefinition): string | undefined {
+  const plugin = agent.plugins?.find((entry) => !PLUGIN_ENTRY.test(entry));
+  if (plugin !== undefined) {
+    return `${agent.name} lists plugin ${plugin}, which is not name@marketplace or -name@marketplace`;
+  }
+  if (agent.work !== undefined && parseWork(agent.work) === undefined) {
+    return `${agent.name} wants work ${agent.work}, which is not one of ${WORKS.join(", ")}`;
+  }
+  if (agent.showDontTell !== undefined && !["on", "off"].includes(agent.showDontTell)) {
+    return `${agent.name} wants show-dont-tell ${agent.showDontTell}, which is not one of on, off`;
+  }
+  return undefined;
+}
+
+/**
+ * The definition's loadout. What loadoutProblem would refuse is left out: the file may have been
+ * edited since the session took it.
+ */
+export function sessionLoadout(agent: AgentDefinition): SessionLoadout {
+  const loadout: SessionLoadout = {};
+  if (agent.disallowedTools?.length) loadout.disallowedTools = agent.disallowedTools;
+  const plugins = (agent.plugins ?? []).filter((entry) => PLUGIN_ENTRY.test(entry));
+  if (plugins.length > 0) {
+    loadout.plugins = Object.fromEntries(
+      plugins.map((entry) =>
+        entry.startsWith("-") ? [entry.slice(1), false] : [entry, true as boolean],
+      ),
+    );
+  }
+  const work = agent.work === undefined ? undefined : parseWork(agent.work);
+  if (work !== undefined) loadout.work = work;
+  if (agent.showDontTell === "on") loadout.showDontTell = true;
+  if (agent.showDontTell === "off") loadout.showDontTell = false;
+  return loadout;
+}
+
+/**
  * What a session that runs as the definition adds to its system prompt (its own agent's, and a
- * guest's as its main harness). `tools` and `disallowedTools` are a subagent's: the session keeps
- * the tools its harness has.
+ * guest's as its main harness).
  */
 export function sessionInstructions(agent: AgentDefinition): string {
   return `You are running as the "${agent.name}" agent. Your instructions:\n\n${agent.prompt}`;
@@ -282,11 +347,14 @@ export interface AgentDirs {
   user?: string;
   /** Where plugins are installed (HarnessConfig.plugins). */
   plugins?: string;
+  /** The definitions neo ships (daemon/agents), for a session to run as. */
+  builtin?: string;
 }
 
 /**
  * Every definition a session in `cwd` knows, the project's first, then the user's, then the
- * plugins' (by plugin id). `findAgent` takes the first that fits, so earlier ones win.
+ * plugins' (by plugin id), then the shipped ones. `findAgent` takes the first that fits, so
+ * earlier ones win.
  */
 export function loadAgents(cwd: string, dirs: AgentDirs): AgentDefinition[] {
   const all = readAgents(join(cwd, ".neo", "agents"), "project");
@@ -304,5 +372,6 @@ export function loadAgents(cwd: string, dirs: AgentDirs): AgentDefinition[] {
       }
     }
   }
+  if (dirs.builtin) all.push(...readAgents(dirs.builtin, "builtin"));
   return all;
 }

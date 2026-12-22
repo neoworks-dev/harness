@@ -34,6 +34,7 @@ import {
   agentInfo,
   agentPrompt,
   agentsPrompt,
+  sessionToolFilter,
   toolFilter,
 } from "./agents.ts";
 import { formatPrompt } from "@neoworks-dev/neo-protocol/context-events";
@@ -411,6 +412,7 @@ export function createNeoAgent(options: NeoAgentOptions): HarnessAgent {
           background,
         )
           .filter((tool) => !definition || toolFilter(definition)(tool.name))
+          .filter((tool) => sessionToolFilter(params.disallowedTools ?? [])(tool.name))
           .filter((tool) => params.work !== "computer" || !CODING_ONLY.has(tool.name)),
         messages,
         thinkingLevel: initial.thinkingLevel,

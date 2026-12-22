@@ -44,7 +44,9 @@ import {
   type AgentDirs,
   agentDefinitionInfo,
   loadAgents,
+  type SessionLoadout,
   sessionInstructions,
+  sessionLoadout,
 } from "./plugins/agents.ts";
 import { Asker } from "./asker.ts";
 import { ToolFolders, userToolsDir } from "./tool-folders.ts";
@@ -272,25 +274,40 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
   };
   /** The agent definitions a session in `cwd` can run as (/agent): the winner of a name first. */
   const agentDefinitions = (cwd: string): AgentDefinition[] => {
-    const dirs: AgentDirs = {};
+    // Beside src/ and beside last-good/, the bundle `neo serve` runs (apps/cli/serve.go).
+    const dirs: AgentDirs = { builtin: join(import.meta.dir, "..", "agents") };
     if (options.agentsDir !== undefined) dirs.user = options.agentsDir;
     if (options.plugins !== undefined) dirs.plugins = options.plugins;
     return loadAgents(cwd, dirs);
   };
-  /** What the definition the session runs as adds to its system prompt, read as an agent starts. */
-  const agentInstructions = (session: string): string | undefined => {
+  /** The definition the session runs as, read as an agent starts. */
+  const definitionOf = (session: string): AgentDefinition | undefined => {
     const name = settings.agent(session);
     const cwd = store.getSession(session)?.cwd;
     if (name === undefined || cwd === undefined) return undefined;
-    const found = findAgent(agentDefinitions(cwd), name);
+    return findAgent(agentDefinitions(cwd), name);
+  };
+  /** What it adds to the system prompt. */
+  const agentInstructions = (session: string): string | undefined => {
+    const found = definitionOf(session);
     return found === undefined ? undefined : sessionInstructions(found);
   };
+  /** What it says the session's own agent loads; nothing without one. */
+  const loadout = (session: string): SessionLoadout => {
+    const found = definitionOf(session);
+    if (found === undefined) return {};
+    return sessionLoadout(found);
+  };
   // "Show, don't tell." (/settings): each agent is told with its next prompt, and given the UI
-  // library as ui_library would return it then.
-  const showDontTell = (): ShowDontTellSetting => ({
-    on: settings.showDontTell(),
-    library: () => uiLibraryText(connectors.componentsOf(), connectors.openApps()),
-  });
+  // library as ui_library would return it then. `session`: asked for that session's own agent,
+  // whose definition may say otherwise.
+  const showDontTell = (session?: string): ShowDontTellSetting => {
+    const own = session === undefined ? undefined : loadout(session).showDontTell;
+    return {
+      on: own ?? settings.showDontTell(),
+      library: () => uiLibraryText(connectors.componentsOf(), connectors.openApps()),
+    };
+  };
   const authPath = options.accounts?.authPath ?? join(paths.dataDir, "auth.json");
   const piAuthPath = options.accounts?.piAuthPath ?? join(paths.dataDir, "pi-auth.json");
   const guests = new GuestManager({
@@ -319,6 +336,11 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
       const prompts: GuestPrompts = {};
       const instructions = session === undefined ? undefined : agentInstructions(session);
       if (instructions !== undefined) prompts.agent = instructions;
+      if (session !== undefined) {
+        const { disallowedTools, plugins } = loadout(session);
+        if (disallowedTools !== undefined) prompts.disallowedTools = disallowedTools;
+        if (plugins !== undefined) prompts.plugins = plugins;
+      }
       const addition = settings.promptAddition();
       if (addition !== undefined) prompts.addition = addition;
       if (settings.guestTools(harness) === "neo") prompts.fileTools = true;
@@ -423,7 +445,8 @@ export async function createDaemon(options: DaemonOptions): Promise<Daemon> {
     safeSearch: () => settings.safeSearch(),
     promptAddition: () => settings.promptAddition(),
     agentInstructions,
-    work: () => settings.work(),
+    work: (sessionId) => loadout(sessionId).work ?? settings.work(),
+    disallowedTools: (sessionId) => loadout(sessionId).disallowedTools,
     created: (sessionId) => {
       settings.inheritHarness(sessionId, (name) => name === agent.name || guests.has(name));
       surfaces.openAlways(sessionId);

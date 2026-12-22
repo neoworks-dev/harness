@@ -389,7 +389,7 @@ export interface AgentsListPayload {
   agents: AgentDefinitionInfo[];
 }
 
-/** An agent definition a session can run as. The daemon reads harness, model, effort and approvals; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask). */
+/** An agent definition a session can run as. The daemon reads harness, model, effort and approvals, and disallowedTools, plugins, work and show-dont-tell for what the session loads; every other key of the frontmatter is only passed on, for apps (Kit's sites, allow, always-ask). */
 export interface AgentDefinitionInfo {
   /** What /agent takes. */
   name: string;
@@ -410,8 +410,8 @@ export interface AgentDefinitionInfo {
   frontmatter: Record<string, unknown>;
 }
 
-/** Where a definition was found: the project's .neo/agents, the user's agents folder, or an enabled plugin. */
-export type AgentDefinitionSource = "project" | "user" | "plugin";
+/** Where a definition was found: the project's .neo/agents, the user's agents folder, an enabled plugin, or the ones neo ships (builtin). */
+export type AgentDefinitionSource = "project" | "user" | "plugin" | "builtin";
 
 /** An agent a session can run on: neo's own, or a guest (Claude Code, Codex, others from config.json). */
 export interface HarnessInfo {
