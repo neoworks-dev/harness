@@ -206,6 +206,7 @@ impl App {
             settings: &self.settings,
             names: &self.model_names,
             harness: &self.harness,
+            profile: self.profile.as_deref(),
             agent_in,
             // The sessions sidebar's foot has them when it shows.
             usage: self.widgets.usage_line().filter(|_| !self.details_shown),
@@ -293,6 +294,7 @@ impl App {
                 "j/k pick · y copy as markdown · enter: in vim keys (v/V, y) · q",
             ),
             key("ctrl-s", "put the draft aside / bring it back"),
+            key("alt-p", "pick the session's profile (/agent)"),
             key(
                 "ctrl-g",
                 "sessions sidebar: focus (up/down, enter, n new chat, esc)",

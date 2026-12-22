@@ -267,6 +267,9 @@ impl App {
                 self.harness = value.to_string();
                 self.names_stale = true;
             }
+            ("daemon", "agent") => {
+                self.profile = (value != "none").then(|| value.to_string());
+            }
             ("daemon", _) | (_, "approvals" | "harness") => {}
             _ => {
                 if option == "model" {
@@ -287,6 +290,7 @@ impl App {
             self.widgets.move_to(PathBuf::from(&info.cwd));
             self.github.reset(PathBuf::from(&info.cwd));
         }
+        self.profile = info.agent.clone();
         self.waiting = info.waiting.clone().unwrap_or_default();
         self.waiting_on = info.waiting_on.clone().unwrap_or_default();
         if self.running
@@ -401,6 +405,7 @@ impl App {
         self.model_names.clear();
         self.names_stale = true;
         self.harness = DEFAULT_HARNESS.to_string();
+        self.profile = self.sessions.get(id).and_then(|info| info.agent.clone());
         self.offered.clear();
         self.approvals = Approvals::Ask;
         self.editor.clear();

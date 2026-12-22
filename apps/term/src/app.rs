@@ -555,6 +555,8 @@ pub struct App {
     names_stale: bool,
     /// The session's agent, from `/harness`.
     harness: String,
+    /// The agent definition the session runs as, from `/agent`; None: the plain agent.
+    profile: Option<String>,
     /// The slash commands each harness listed in this session (`commands_available`).
     offered: HashMap<String, Vec<SlashCommand>>,
     approvals: Approvals,
@@ -685,6 +687,7 @@ impl App {
             model_names: ModelNames::new(),
             names_stale: true,
             harness: DEFAULT_HARNESS.to_string(),
+            profile: None,
             offered: HashMap::new(),
             approvals: Approvals::Ask,
             connected: true,
@@ -729,6 +732,10 @@ impl App {
 
     pub fn harness(&self) -> &str {
         &self.harness
+    }
+
+    pub fn profile(&self) -> Option<&str> {
+        self.profile.as_deref()
     }
 
     pub fn sessions(&self) -> &Sessions {

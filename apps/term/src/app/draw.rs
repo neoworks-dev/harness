@@ -435,6 +435,13 @@ impl App {
             ]
         };
         let sep = || Span::styled("  ·  ", muted);
+        let mut profile = vec![
+            Span::styled("profile ", muted),
+            Span::raw(self.profile.clone().unwrap_or_else(|| "none".to_string())),
+            sep(),
+        ];
+        profile.extend(key("alt-p", "change"));
+        lines.push(fit_line(Line::from(profile), w));
         let mut keys = key("enter", "send");
         for (k, what) in [("/", "commands"), ("ctrl-g", "sessions"), ("/help", "keys")] {
             keys.push(sep());

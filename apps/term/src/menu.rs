@@ -67,6 +67,11 @@ pub const COMMANDS: &[Command] = &[
         "switch this session's agent: neo (based on pi), claude, codex",
     ),
     daemon(
+        "agent",
+        "[name|none]",
+        "the session's profile (an agent definition): what it is for and what it loads",
+    ),
+    daemon(
         "approvals",
         "[ask|review|edits|auto]",
         "ask, review each edit, accept edits, or auto (no value: next)",

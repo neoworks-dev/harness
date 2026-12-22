@@ -353,6 +353,18 @@ impl App {
         });
     }
 
+    /// Alt-P: `/agent`, whose choice of profiles takes the editor's place.
+    pub(super) fn pick_profile(&mut self, fx: &mut Vec<Effect>) {
+        // At once: a card right after typing would wait behind the editor.
+        self.prompt.typed_ms = 0;
+        fx.push(Effect::Input {
+            session: self.session.clone(),
+            text: "/agent".to_string(),
+            images: Vec::new(),
+            steer: false,
+        });
+    }
+
     pub(super) fn ctrl_c(&mut self, fx: &mut Vec<Effect>) {
         if (!self.editor.is_empty() || !self.attachments.is_empty()) && !self.prompt.engaged {
             self.editor.clear();

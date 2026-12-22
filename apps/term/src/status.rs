@@ -107,6 +107,8 @@ pub struct Status<'a> {
     pub names: &'a ModelNames,
     /// The session's agent (`neo`, `claude`, `codex`).
     pub harness: &'a str,
+    /// The agent definition the session runs as (`/agent`), if any.
+    pub profile: Option<&'a str>,
     /// The app the agent is in, when that isn't this one.
     pub agent_in: Option<&'a str>,
     pub usage: Option<Line<'static>>,
@@ -144,6 +146,11 @@ impl Status<'_> {
         }
         spans.push(sep());
         spans.push(Span::raw(harness_label(self.harness)));
+        if let Some(profile) = self.profile {
+            spans.push(sep());
+            spans.push(Span::styled("profile ", s.muted));
+            spans.push(Span::raw(profile.to_string()));
+        }
         for h in self.settings.iter().filter(|h| h.harness == self.harness) {
             for (option, value) in &h.values {
                 spans.push(sep());
@@ -267,6 +274,7 @@ mod tests {
             settings,
             names: Box::leak(Box::default()),
             harness: "neo",
+            profile: None,
             agent_in: None,
             usage: None,
             working_secs: None,

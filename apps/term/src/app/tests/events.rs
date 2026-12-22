@@ -113,6 +113,27 @@ fn the_harness_comes_from_its_setting_and_defaults_to_pi() {
 }
 
 #[test]
+fn alt_p_asks_the_daemon_for_the_profile_pick() {
+    let mut app = app();
+    let fx = app.handle_key(with(KeyCode::Char('p'), KeyModifiers::ALT));
+    assert!(matches!(&fx[..], [Effect::Input { text, .. }] if text == "/agent"));
+    assert!(app.editor_text().is_empty());
+}
+
+#[test]
+fn the_profile_follows_its_setting_and_the_session() {
+    let mut app = app();
+    assert_eq!(app.profile(), None);
+    app.handle_event(setting("daemon", SettingName::Agent, "code"));
+    assert_eq!(app.profile(), Some("code"));
+    app.handle_event(setting("daemon", SettingName::Agent, "none"));
+    assert_eq!(app.profile(), None);
+    app.handle_event(setting("daemon", SettingName::Agent, "general"));
+    app.begin_session("s2", "/w");
+    assert_eq!(app.profile(), None, "a new session starts plain");
+}
+
+#[test]
 fn shift_tab_cycles_approvals_ask_review_edits_auto() {
     let mut app = app();
     assert_eq!(app.approvals(), Approvals::Ask);

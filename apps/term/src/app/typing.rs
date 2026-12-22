@@ -121,6 +121,10 @@ impl App {
                 'b' => self.editor.word_left(),
                 'f' => self.editor.word_right(),
                 'd' => self.editor.delete_word_forward(),
+                'p' => {
+                    self.pick_profile(fx);
+                    edited = false;
+                }
                 _ => edited = false,
             },
             KeyCode::Char(' ') if !shift => edited = self.space(key.kind, fx),
