@@ -95,35 +95,16 @@ describe("SessionStore", () => {
     expect(store.read("a", 4)).toEqual([]);
   });
 
-  test("readLight skips the given types and drops what calls of the given kinds returned", () => {
+  test("read leaves out the types to skip", () => {
     const store = new SessionStore(":memory:");
     store.createSession({ id: "a", cwd: "/" });
-    const call = (id: string, kind: "read" | "execute"): SessionEventRecord =>
-      store.append("a", { type: "tool_call", toolCallId: id, title: id, kind, status: "pending" });
-    const result = (id: string): SessionEventRecord =>
-      store.append("a", {
-        type: "tool_call_update",
-        toolCallId: id,
-        status: "completed",
-        content: [{ type: "text", text: "lots" }],
-        rawOutput: "lots",
-      });
     store.append("a", chunk("hi"));
-    call("r", "read");
-    call("x", "execute");
-    result("r");
-    result("x");
-
-    const light = store.readLight("a", 1, ["agent_message_chunk"], ["read"]);
-    expect(light.map((r) => r.seq)).toEqual([2, 3, 4, 5]);
-    expect(light[2]?.event).toEqual({
-      type: "tool_call_update",
-      toolCallId: "r",
-      status: "completed",
-    });
-    expect(light[3]?.event).toEqual(store.read("a", 5)[0]?.event);
-    // With nothing to leave out it reads what read does.
-    expect(store.readLight("a", 1, [], [])).toEqual(store.read("a"));
+    store.append("a", { type: "usage", cost: 1 });
+    store.append("a", { type: "user_message", app: "cli", text: "hi" });
+    store.append("a", chunk("bye"));
+    const seqs = (skip: string[]): number[] => store.read("a", 1, skip).map((r) => r.seq);
+    expect(seqs(["agent_message_chunk"])).toEqual([2, 3]);
+    expect(seqs(["agent_message_chunk", "usage"])).toEqual([3]);
   });
 
   test("readDigest keeps the last commands whole, each changed file once and the newest usage", () => {

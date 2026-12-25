@@ -80,7 +80,7 @@ fn wanted<'a>(
 fn subscribe(client: &Client, s: &SessionInfo) -> Result<(), Error> {
     if s.asking.unwrap_or(0) > 0 {
         // A question already open is the one thing from before that is wanted.
-        client.subscribe_light(&s.id, 1, SKIPPED, &[])?;
+        client.subscribe_light(&s.id, 1, SKIPPED)?;
     } else {
         client.subscribe(&s.id, s.last_seq + 1)?;
     }

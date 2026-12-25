@@ -245,43 +245,19 @@ export class SessionStore {
     return record;
   }
 
-  /** Events with seq ≥ fromSeq, in order. */
-  read(session: string, fromSeq = 1): SessionEventRecord[] {
-    return this.db
-      .query<EventDbRow, [string, number]>(
-        "SELECT session, seq, ts, data FROM events WHERE session = ? AND seq >= ? ORDER BY seq",
-      )
-      .all(session, fromSeq)
-      .map(toRecord);
-  }
-
   /**
-   * A lighter replay (session.subscribe's skipTypes and withoutResults): events of `skip` left
-   * out, and the updates of tool calls of the kinds in `bare` without their content and
-   * rawOutput. SQLite drops them before they are read, so they cost nothing to leave out.
+   * Events with seq ≥ fromSeq, in order, without those of the types in `skip`. SQLite drops
+   * these before they are read, so they cost nothing to leave out.
    */
-  readLight(
-    session: string,
-    fromSeq: number,
-    skip: readonly string[],
-    bare: readonly string[],
-  ): SessionEventRecord[] {
-    // Numbered: ?1 the session, ?2 fromSeq, then the skipped types, then the kinds. SQLite takes
-    // an empty `IN ()`, so neither list needs a case of its own.
-    const skipped = skip.map((_, i) => `?${i + 3}`).join(", ");
-    const kinds = bare.map((_, i) => `?${i + 3 + skip.length}`).join(", ");
+  read(session: string, fromSeq = 1, skip: readonly string[] = []): SessionEventRecord[] {
+    // SQLite takes an empty `IN ()`, so no skipped types need no case of their own.
+    const skipped = skip.map(() => "?").join(", ");
     return this.db
       .query<EventDbRow, (string | number)[]>(
-        `SELECT session, seq, ts,
-           CASE WHEN type = 'tool_call_update'
-                 AND json_extract(data, '$.toolCallId') IN (
-                   SELECT json_extract(data, '$.toolCallId') FROM events
-                   WHERE session = ?1 AND type = 'tool_call' AND json_extract(data, '$.kind') IN (${kinds}))
-             THEN json_remove(data, '$.content', '$.rawOutput')
-             ELSE data END AS data
-         FROM events WHERE session = ?1 AND seq >= ?2 AND type NOT IN (${skipped}) ORDER BY seq`,
+        `SELECT session, seq, ts, data FROM events
+         WHERE session = ? AND seq >= ? AND type NOT IN (${skipped}) ORDER BY seq`,
       )
-      .all(session, fromSeq, ...skip, ...bare)
+      .all(session, fromSeq, ...skip)
       .map(toRecord);
   }
 

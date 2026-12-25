@@ -435,7 +435,6 @@ impl Io {
                     session: session.clone(),
                     from_seq: Some(last + 1),
                     skip_types: None,
-                    without_results: None,
                     digest: None,
                 },
             });

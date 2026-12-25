@@ -1713,14 +1713,7 @@ pub struct SubscribeParams {
     /// Event types left out of the replay (agent_message_chunk, say, for a client whose view has the messages). Live events all come.
     #[serde(rename = "skipTypes", default, skip_serializing_if = "Option::is_none")]
     pub skip_types: Option<Vec<String>>,
-    /// Tool kinds whose replayed tool_call_update events come without content and rawOutput: what a read read, for a client that only needs to know it ran. Live events come whole.
-    #[serde(
-        rename = "withoutResults",
-        default,
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub without_results: Option<Vec<ToolKind>>,
-    /// Replay a digest of the log instead of what skipTypes and withoutResults leave. Live events come whole.
+    /// Replay a digest of the log instead of what skipTypes leaves. Live events come whole.
     #[serde(rename = "digest", default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<ReplayDigest>,
 }

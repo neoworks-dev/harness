@@ -725,14 +725,9 @@
           "items": { "type": "string" },
           "description": "Event types left out of the replay (agent_message_chunk, say, for a client whose view has the messages). Live events all come."
         },
-        "withoutResults": {
-          "type": "array",
-          "items": { "$ref": "session.schema.json#/$defs/ToolKind" },
-          "description": "Tool kinds whose replayed tool_call_update events come without content and rawOutput: what a read read, for a client that only needs to know it ran. Live events come whole."
-        },
         "digest": {
           "$ref": "#/$defs/ReplayDigest",
-          "description": "Replay a digest of the log instead of what skipTypes and withoutResults leave. Live events come whole."
+          "description": "Replay a digest of the log instead of what skipTypes leaves. Live events come whole."
         }
       },
       "required": ["session"],
