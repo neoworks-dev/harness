@@ -114,6 +114,7 @@ impl App {
         self.toasts
             .draw(frame.buffer_mut(), areas.chat, self.now_ms, &self.styles);
         self.details_shown = false;
+        self.sessions_at = None;
         if let Some(rail) = areas.rail {
             self.draw_rail(frame, rail);
         }
@@ -298,6 +299,7 @@ impl App {
             now_ms: self.now_ms,
             marks: &self.marks,
         };
+        self.sessions_at = Some(list);
         let lines = self.sessions.render(
             usize::from(list.width),
             usize::from(list.height),

@@ -508,6 +508,8 @@ pub struct App {
     apps_open: bool,
     /// Where the sidebar's row that shows or hides the rest of the apps is, if it is drawn.
     apps_toggle_at: Option<Rect>,
+    /// Where the sidebar's list of sessions is, if it is drawn.
+    sessions_at: Option<Rect>,
     /// The sidebar's keys are on the apps, on this row (counted from the first app).
     apps_sel: Option<usize>,
     /// Where the apps were drawn last.
@@ -660,6 +662,7 @@ impl App {
             review_shown: false,
             apps_open: false,
             apps_toggle_at: None,
+            sessions_at: None,
             apps_sel: None,
             app_rows: Default::default(),
             toasts: Toasts::default(),

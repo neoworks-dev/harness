@@ -110,12 +110,7 @@ fn sessions_idle_for_over_a_day_fold_into_an_older_row_that_enter_opens() {
         text(&s.render(29, 40, l, &styles()))
             .iter()
             .map(|l| l.trim().trim_start_matches('▎').trim().to_string())
-            .filter(|l| {
-                !l.is_empty()
-                    && !l.starts_with("Sessions")
-                    && !l.starts_with('+')
-                    && !l.ends_with('─')
-            })
+            .filter(|l| !l.is_empty() && !l.starts_with("Sessions") && !l.ends_with("─ +"))
             // Without the age.
             .map(|l| {
                 l.trim_end_matches(|c: char| c.is_ascii_digit() || c == 'd')
@@ -163,7 +158,7 @@ fn a_turn_nobody_looked_at_says_it_is_your_turn() {
     let lines = s.render(29, 9, &look("b", false), &styles());
     assert!(lines[0].to_string().contains("●1"), "{:?}", text(&lines));
     assert!(
-        lines[4].to_string().contains("your turn"),
+        lines[3].to_string().contains("your turn"),
         "{:?}",
         text(&lines)
     );
@@ -186,12 +181,12 @@ fn a_session_waiting_for_an_answer_says_so_over_its_other_states() {
     s.set_all(vec![a, b, c]);
     let lines = s.render(29, 20, &look("x", false), &styles());
     assert!(
-        lines[3].to_string().contains("! Deploy"),
+        lines[2].to_string().contains("! Deploy"),
         "{:?}",
         text(&lines)
     );
     assert!(
-        lines[4].to_string().contains("needs you"),
+        lines[3].to_string().contains("needs you"),
         "{:?}",
         text(&lines)
     );
@@ -199,7 +194,7 @@ fn a_session_waiting_for_an_answer_says_so_over_its_other_states() {
     s.folded.insert("/w".into());
     s.build();
     let lines = s.render(29, 20, &look("x", false), &styles());
-    assert!(lines[2].to_string().contains('!'), "{:?}", text(&lines));
+    assert!(lines[1].to_string().contains('!'), "{:?}", text(&lines));
 }
 
 #[test]
@@ -221,17 +216,14 @@ fn keys_move_open_and_leave() {
         SessionsAction::Open(i) => assert_eq!(i.id, "c", "stops at the end"),
         other => panic!("{other:?}"),
     }
-    // `+ New chat` comes first.
+    // The directory's header comes first, then its first session.
     s.key(press(KeyCode::Char('g')));
     s.key(press(KeyCode::Char('k')));
     assert_eq!(
-        s.key(press(KeyCode::Enter)),
-        SessionsAction::New,
+        s.selected,
+        Some(Pick::Cluster("/w".into())),
         "stops at the start"
     );
-    // Then the directory's header, then its first session.
-    s.key(press(KeyCode::Char('j')));
-    assert_eq!(s.selected, Some(Pick::Cluster("/w".into())));
     s.key(press(KeyCode::Char('j')));
     match s.key(press(KeyCode::Enter)) {
         SessionsAction::Open(i) => assert_eq!(i.id, "a"),
@@ -242,9 +234,24 @@ fn keys_move_open_and_leave() {
         SessionsAction::Open(i) => assert_eq!(i.id, "c"),
         other => panic!("{other:?}"),
     }
-    assert_eq!(s.key(press(KeyCode::Char('n'))), SessionsAction::New);
     assert_eq!(s.key(press(KeyCode::Esc)), SessionsAction::Leave);
     assert_eq!(s.key(press(KeyCode::Char('x'))), SessionsAction::Redraw);
+}
+
+#[test]
+fn a_new_chat_starts_in_the_project_the_keys_are_on() {
+    let mut s = grouped();
+    let new = |dir: &str| SessionsAction::New(dir.into());
+    s.focus("f");
+    s.key(press(KeyCode::Up));
+    assert_eq!(s.key(press(KeyCode::Enter)), new("/w/notes"));
+    assert_eq!(s.key(press(KeyCode::Char('n'))), new("/w/notes"));
+    // n on a session in a worktree: in that worktree.
+    s.focus("e");
+    assert_eq!(
+        s.key(press(KeyCode::Char('n'))),
+        new("/w/site/.worktrees/dark/src")
+    );
 }
 
 #[test]
@@ -258,9 +265,9 @@ fn the_list_scrolls_to_the_selected_or_shown_session() {
             })
             .collect(),
     );
-    // Room for 3 sessions: header, `+ New chat`, the group's name and 9 rows.
+    // Room for 3 sessions: header, the group's name and 9 rows.
     let shown = |s: &mut Sessions, current: &str, focused: bool| {
-        text(&s.render(29, 12, &look(current, focused), &styles()))
+        text(&s.render(29, 11, &look(current, focused), &styles()))
             .iter()
             .filter(|l| l.contains("title"))
             .map(|l| {
@@ -357,7 +364,6 @@ fn keys_skip_headers_and_jump_between_groups() {
     let selected = |s: &Sessions| match s.selected.clone().unwrap() {
         Pick::Session(id) => id,
         Pick::Older(group) | Pick::Cluster(group) => group,
-        Pick::New => "new".into(),
     };
     let mut walk = vec![selected(&s)];
     for _ in 0..6 {
@@ -396,7 +402,7 @@ fn keys_skip_headers_and_jump_between_groups() {
 }
 
 #[test]
-fn enter_on_a_repositorys_header_folds_it_and_its_worktrees() {
+fn space_on_a_repositorys_header_folds_it_and_its_worktrees() {
     let mut s = grouped();
     let lines = |s: &mut Sessions, focused: bool| {
         text(&s.render(29, 40, &look("a", focused), &styles()))
@@ -407,7 +413,7 @@ fn enter_on_a_repositorys_header_folds_it_and_its_worktrees() {
     s.focus("b");
     s.key(press(KeyCode::Up));
     assert_eq!(s.selected, Some(Pick::Cluster("/w/site".into())));
-    assert_eq!(s.key(press(KeyCode::Enter)), SessionsAction::Redraw);
+    assert_eq!(s.key(press(KeyCode::Char(' '))), SessionsAction::Redraw);
     // Its five sessions are out of the list, the other repository stays.
     let folded = lines(&mut s, false).join("\n");
     assert!(
@@ -423,7 +429,7 @@ fn enter_on_a_repositorys_header_folds_it_and_its_worktrees() {
     // Focused again, the keys start on the header standing for the shown session.
     s.focus("a");
     assert_eq!(s.selected, Some(Pick::Cluster("/w/site".into())));
-    s.key(press(KeyCode::Enter));
+    s.key(press(KeyCode::Char(' ')));
     let unfolded = lines(&mut s, false).join("\n");
     assert!(
         unfolded.contains("Docs") && unfolded.contains("Dark mode"),
@@ -456,14 +462,14 @@ fn a_delegated_session_leaves_once_its_work_is_done_unless_it_is_shown() {
 fn the_list_scrolls_to_show_the_selected_sessions_group_header() {
     let mut s = grouped();
     s.focus("e");
-    // 5 lines: a group header and one session at a time fit under `+ New chat`.
-    let got = text(&s.render(29, 5, &look("a", true), &styles()));
-    assert!(got[2].contains("worktree dark"), "{got:?}");
-    assert!(got[3].contains("Dark mode"), "{got:?}");
+    // 4 lines: a group header and one session at a time fit.
+    let got = text(&s.render(29, 4, &look("a", true), &styles()));
+    assert!(got[1].contains("worktree dark"), "{got:?}");
+    assert!(got[2].contains("Dark mode"), "{got:?}");
     s.focus("f");
-    let got = text(&s.render(29, 5, &look("a", true), &styles()));
-    assert!(got[2].contains("notes"), "{got:?}");
-    assert!(got[3].contains("Scratch"), "{got:?}");
+    let got = text(&s.render(29, 4, &look("a", true), &styles()));
+    assert!(got[1].contains("notes"), "{got:?}");
+    assert!(got[2].contains("Scratch"), "{got:?}");
 }
 
 #[test]

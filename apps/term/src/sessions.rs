@@ -11,8 +11,9 @@
 //! (amber), a spinner it is working (blue), `●` it finished a turn nobody has looked at yet, the
 //! daemon's `unseen` (green, `your turn` on its second line); the header counts each. Sessions idle for over a day fold into a `▸ N older` row at the end of their group,
 //! which Enter opens and closes; the shown session and one with a status never fold. Enter on a
-//! repository's header folds the whole of it, worktrees too, into that one line (`▸ name · N`,
-//! with the most pressing status in it); Enter again unfolds it.
+//! repository's header, or a click on the `+` at its right edge, starts a new chat there. Space
+//! folds the whole of it, worktrees too, into that one line (`▸ name · N`, with the most pressing
+//! status in it); Space again unfolds it.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -54,8 +55,8 @@ pub enum SessionsAction {
     Leave,
     /// Show this session (Enter).
     Open(Box<SessionInfo>),
-    /// Start a new chat (Enter on `+ New chat`, or n).
-    New,
+    /// Start a new chat in this directory (Enter on a repository's header, or n).
+    New(String),
 }
 
 /// Where a session works: the repository (or, outside one, the directory itself) and the
@@ -211,11 +212,10 @@ impl Entry {
     }
 }
 
-/// A row the keys can be on: `+ New chat`, a repository's header (its path), a session (its id)
-/// or a group's older row (the group's key).
+/// A row the keys can be on: a repository's header (its path), a session (its id) or a group's
+/// older row (the group's key).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Pick {
-    New,
     Cluster(String),
     Session(String),
     Older(String),
@@ -246,6 +246,8 @@ pub struct Sessions {
     minute: i64,
     /// First entry drawn.
     top: usize,
+    /// The repositories' headers as drawn last: each one's line and path.
+    headers: Vec<(usize, String)>,
 }
 
 /// How the list is drawn this frame.
@@ -436,8 +438,7 @@ impl Sessions {
         };
         let mut entries = Vec::new();
         let mut starts = Vec::new();
-        // `+ New chat`, pinned under the header, comes first.
-        let mut visual = vec![Pick::New];
+        let mut visual = Vec::new();
         let put = |key: String,
                    group: &Group,
                    entries: &mut Vec<Entry>,
@@ -665,7 +666,7 @@ impl Sessions {
     /// To the first session of the previous or next group (`[` and `]`).
     fn jump_group(&mut self, delta: isize) {
         let at = self.visual_pos(self.selected.as_ref()).unwrap_or(0);
-        // On `+ New chat`, before the first group.
+        // None on the first repository's header, before its first group.
         let current = self
             .group_starts
             .iter()
@@ -675,6 +676,27 @@ impl Sessions {
         if let Some(&start) = self.group_starts.get(target as usize) {
             self.move_to(start);
         }
+    }
+
+    /// Where a new chat started from the selected row works: that session's directory, else the
+    /// row's repository.
+    fn selected_dir(&self) -> Option<String> {
+        match self.selected.as_ref()? {
+            Pick::Cluster(repo) => Some(repo.clone()),
+            Pick::Session(id) => self.get(id).map(|info| info.cwd.clone()),
+            // A worktree's key is its repository and its name.
+            Pick::Older(group) => group.split('\0').next().map(str::to_string),
+        }
+    }
+
+    /// The repository whose header's `+` was drawn at this cell of the list, `w` cells wide.
+    pub fn new_at(&self, col: usize, line: usize, w: usize) -> Option<&str> {
+        // The blank before the `+` counts: one cell is hard to hit.
+        let on_plus = col < w && col + 2 >= w;
+        self.headers
+            .iter()
+            .find(|(at, _)| on_plus && *at == line)
+            .map(|(_, repo)| repo.as_str())
     }
 
     pub fn key(&mut self, key: KeyEvent) -> SessionsAction {
@@ -698,9 +720,20 @@ impl Sessions {
             KeyCode::PageDown => self.move_by(PAGE as isize),
             KeyCode::Home | KeyCode::Char('g') => self.move_to(0),
             KeyCode::End | KeyCode::Char('G') => self.move_to(self.visual.len().saturating_sub(1)),
-            KeyCode::Char('n') => return SessionsAction::New,
+            KeyCode::Char('n') => {
+                if let Some(dir) = self.selected_dir() {
+                    return SessionsAction::New(dir);
+                }
+            }
+            KeyCode::Char(' ') => {
+                if let Some(Pick::Cluster(repo)) = self.selected.clone() {
+                    if !self.folded.remove(&repo) {
+                        self.folded.insert(repo);
+                    }
+                    self.build();
+                }
+            }
             KeyCode::Enter => match self.selected.clone() {
-                Some(Pick::New) => return SessionsAction::New,
                 Some(Pick::Session(id)) => {
                     if let Some(info) = self.get(&id) {
                         return SessionsAction::Open(Box::new(info.clone()));
@@ -713,12 +746,7 @@ impl Sessions {
                     }
                     self.build();
                 }
-                Some(Pick::Cluster(repo)) => {
-                    if !self.folded.remove(&repo) {
-                        self.folded.insert(repo);
-                    }
-                    self.build();
-                }
+                Some(Pick::Cluster(repo)) => return SessionsAction::New(repo),
                 None => return SessionsAction::Leave,
             },
             KeyCode::Esc | KeyCode::Char('q') | KeyCode::Left | KeyCode::Char('h') => {

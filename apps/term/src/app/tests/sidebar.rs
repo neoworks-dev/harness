@@ -245,22 +245,33 @@ fn ctrl_g_focuses_the_sidebar_and_enter_switches() {
 }
 
 #[test]
-fn new_chat_in_the_sidebar_creates_a_session_here() {
+fn a_projects_header_and_its_plus_create_a_session_there() {
     let mut app = overview();
-    screen(&mut app, 120, 24);
+    let mut other = info("s4", "Notes", NOW - 7_200_000);
+    other.cwd = "/home/me/notes".into();
+    app.handle_event(Event::SessionChanged(other));
     let create = [Effect::CreateSession {
-        cwd: app.cwd().to_string(),
+        cwd: "/home/me/notes".into(),
     }];
-    // The row above the sessions, then Enter.
+    let text = screen_text(&mut app, 120, 30);
+    // The last project's header is over its one session.
     app.handle_key(ctrl('g'));
-    app.handle_key(key(KeyCode::Char('g')));
-    let text = screen_text(&mut app, 120, 24);
-    assert!(text.contains("+ New chat"), "{text}");
+    app.handle_key(key(KeyCode::Char('G')));
+    app.handle_key(key(KeyCode::Up));
     assert_eq!(app.handle_key(key(KeyCode::Enter)), create);
     assert_eq!(app.focus, None, "the editor has the keys again");
-    // n from anywhere in the list.
-    app.handle_key(ctrl('g'));
-    assert_eq!(app.handle_key(key(KeyCode::Char('n'))), create);
+    // A click on its `+`; beside it nothing happens.
+    let row = text.lines().position(|l| l.contains(" notes ")).unwrap();
+    let line = text.lines().nth(row).unwrap();
+    let col = line.chars().position(|c| c == '+').unwrap();
+    let click = |col: usize| MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column: col as u16,
+        row: row as u16,
+        modifiers: KeyModifiers::NONE,
+    };
+    assert_eq!(app.handle_mouse(click(col)), create);
+    assert!(app.handle_mouse(click(2)).is_empty());
 }
 
 #[test]

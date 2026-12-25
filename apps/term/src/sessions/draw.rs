@@ -14,6 +14,7 @@ impl Sessions {
             current, focused, ..
         } = *look;
         self.refresh(look);
+        self.headers.clear();
         if w < 8 || h == 0 {
             return Vec::new();
         }
@@ -36,21 +37,6 @@ impl Sessions {
             header.spans.extend(tally);
         }
         let mut out = vec![header];
-        // `+ New chat` under the header, where scrolling doesn't take it.
-        if h >= 4 {
-            let mut new = Line::from(vec![
-                Span::raw("   "),
-                Span::styled("+ New chat", styles.accent),
-            ]);
-            if focused && self.selected == Some(Pick::New) {
-                let pad = w.saturating_sub(new.width());
-                new.spans.push(Span::raw(" ".repeat(pad)));
-                for span in &mut new.spans {
-                    span.style = span.style.add_modifier(Modifier::REVERSED);
-                }
-            }
-            out.push(new);
-        }
         let rows = (h - out.len()).max(2);
         for entry in &mut self.entries {
             if let Entry::Session {
@@ -84,8 +70,6 @@ impl Sessions {
         });
         if let Some(a) = anchor {
             self.scroll_to(a, rows);
-        } else if anchor_pick == Some(&Pick::New) {
-            self.top = 0;
         }
         let mut used = 0;
         for entry in self.entries.iter().skip(self.top) {
@@ -95,8 +79,10 @@ impl Sessions {
             used += entry.height();
             match entry {
                 Entry::Cluster { repo, name, folded } => {
-                    // The repository's name, then a rule to the edge: it parts the projects.
-                    // Folded, a `▸` before it and what it holds after it.
+                    // The repository's name, then a rule that parts the projects and, at the
+                    // edge, the `+` for a new chat there. Folded, a `▸` before the name and what
+                    // it holds after it.
+                    self.headers.push((out.len(), repo.clone()));
                     let mut tail = Vec::new();
                     if let Some(f) = folded {
                         tail.push(Span::styled(format!(" · {}", f.count), styles.muted));
@@ -107,9 +93,9 @@ impl Sessions {
                     }
                     let lead = if folded.is_some() { " ▸ " } else { " " };
                     let tail_w: usize = tail.iter().map(|s| width(&s.content)).sum();
-                    let name = truncate(name, w.saturating_sub(width(lead) + tail_w + 2));
+                    let name = truncate(name, w.saturating_sub(width(lead) + tail_w + 4));
                     let rule =
-                        "─".repeat(w.saturating_sub(width(lead) + width(&name) + tail_w + 1));
+                        "─".repeat(w.saturating_sub(width(lead) + width(&name) + tail_w + 3));
                     let mut line = Line::from(Span::styled(
                         format!("{lead}{name}"),
                         Style::new().add_modifier(Modifier::BOLD),
@@ -117,6 +103,7 @@ impl Sessions {
                     line.spans.extend(tail);
                     line.spans.push(Span::raw(" "));
                     line.spans.push(Span::styled(rule, styles.border));
+                    line.spans.push(Span::styled(" +", styles.accent));
                     if focused && self.selected.as_ref() == Some(&Pick::Cluster(repo.clone())) {
                         for span in &mut line.spans {
                             span.style = span.style.add_modifier(Modifier::REVERSED);

@@ -196,7 +196,8 @@ impl App {
 
     /// The mouse wheel scrolls the chat (or the open diff, or the terminal panel under the
     /// pointer); dragging over the chat selects text and copies it when let go; a click on the
-    /// sidebar's `▸ N more` shows the rest of the apps. Other mouse events are ignored.
+    /// sidebar's `▸ N more` shows the rest of the apps, one on a repository's `+` starts a chat
+    /// there. Other mouse events are ignored.
     pub fn handle_mouse(&mut self, mouse: MouseEvent) -> Vec<Effect> {
         let mut fx = Vec::new();
         if let MouseEventKind::Down(MouseButton::Left) = mouse.kind
@@ -205,6 +206,14 @@ impl App {
             })
         {
             self.toggle_apps();
+            return fx;
+        }
+        if let MouseEventKind::Down(MouseButton::Left) = mouse.kind
+            && let Some(cwd) = self.new_chat_at(Position::new(mouse.column, mouse.row))
+        {
+            self.dirty = true;
+            self.focus = None;
+            fx.push(Effect::CreateSession { cwd });
             return fx;
         }
         let down = match mouse.kind {
@@ -249,6 +258,19 @@ impl App {
             self.chat.scroll_up(WHEEL_LINES);
         }
         fx
+    }
+
+    /// The repository whose `+` in the sessions sidebar is at this cell of the screen.
+    fn new_chat_at(&self, at: Position) -> Option<String> {
+        let list = self.sessions_at.filter(|a| a.contains(at))?;
+        // The setup walkthrough covers the sidebar.
+        if self.overlay == Overlay::Setup {
+            return None;
+        }
+        let (col, line) = (at.x - list.x, at.y - list.y);
+        self.sessions
+            .new_at(col.into(), line.into(), list.width.into())
+            .map(str::to_string)
     }
 
     /// Dragging over the terminal panel selects its text and copies it when let go, as over
@@ -469,11 +491,9 @@ impl App {
                         self.focus = None;
                         self.open_session(*info, fx);
                     }
-                    SessionsAction::New => {
+                    SessionsAction::New(cwd) => {
                         self.focus = None;
-                        fx.push(Effect::CreateSession {
-                            cwd: self.cwd.clone(),
-                        });
+                        fx.push(Effect::CreateSession { cwd });
                     }
                 },
                 Focus::Agents => self.agents_key(key, fx),

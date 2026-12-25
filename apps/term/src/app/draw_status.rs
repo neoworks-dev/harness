@@ -297,7 +297,7 @@ impl App {
             key("alt-p", "pick the session's profile (/agent)"),
             key(
                 "ctrl-g",
-                "sessions sidebar: focus (up/down, enter, n new chat, esc)",
+                "sessions sidebar (on a project: enter new chat, space folds it)",
             ),
             key(
                 "ctrl-e, alt-m, ctrl-1…9",
