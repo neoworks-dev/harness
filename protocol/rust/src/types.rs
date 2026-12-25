@@ -1720,6 +1720,17 @@ pub struct SubscribeParams {
         skip_serializing_if = "Option::is_none"
     )]
     pub without_results: Option<Vec<ToolKind>>,
+    /// Replay a digest of the log instead of what skipTypes and withoutResults leave. Live events come whole.
+    #[serde(rename = "digest", default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<ReplayDigest>,
+}
+
+/// A replay for panels beside a conversation the client has from the view: no message and thought chunks and no tool_result; tool calls without rawInput; no tool_call_update but one per file an agent changed, its diff without the texts (an empty oldText: the file was there before); the newest usage of each agent and the newest commands_available of each harness. The rest comes as it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReplayDigest {
+    /// The last this many execute calls come whole, with all their updates.
+    #[serde(rename = "commands")]
+    pub commands: i64,
 }
 
 /// Tagged `topic: "session.unsubscribe"` inside [`Envelope`].

@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentMessageChunk, SessionEventRecord } from "@neoworks-dev/neo-protocol/types";
+import type {
+  AgentMessageChunk,
+  SessionEvent,
+  SessionEventRecord,
+  ToolCall,
+  ToolCallUpdate,
+} from "@neoworks-dev/neo-protocol/types";
 import { SessionStore } from "../src/store.ts";
 
 const chunk = (text: string): AgentMessageChunk => ({
@@ -118,6 +124,67 @@ describe("SessionStore", () => {
     expect(light[3]?.event).toEqual(store.read("a", 5)[0]?.event);
     // With nothing to leave out it reads what read does.
     expect(store.readLight("a", 1, [], [])).toEqual(store.read("a"));
+  });
+
+  test("readDigest keeps the last commands whole, each changed file once and the newest usage", () => {
+    const store = new SessionStore(":memory:");
+    store.createSession({ id: "a", cwd: "/" });
+    const call = (id: string, kind: "read" | "edit" | "execute", agent?: string): void => {
+      const event: ToolCall = {
+        type: "tool_call",
+        toolCallId: id,
+        title: id,
+        kind,
+        status: "pending",
+        rawInput: { of: id },
+      };
+      if (agent !== undefined) event.agent = agent;
+      store.append("a", event);
+    };
+    const result = (id: string, content: ToolCallUpdate["content"]): void => {
+      store.append("a", {
+        type: "tool_call_update",
+        toolCallId: id,
+        status: "completed",
+        content,
+        rawOutput: "lots",
+      });
+    };
+    const text = [{ type: "text" as const, text: "lots" }];
+    const created = [{ type: "diff" as const, path: "new.ts", newText: "new" }];
+    const edited = [{ type: "diff" as const, path: "new.ts", oldText: "new", newText: "newer" }];
+    store.append("a", { type: "user_message", app: "cli", text: "hi" }); // 1
+    store.append("a", { type: "usage", cost: 1 }); // 2
+    call("x1", "execute"); // 3
+    result("x1", text); // 4
+    call("e1", "edit"); // 5
+    result("e1", created); // 6
+    result("e1", edited); // 7: listed already
+    call("e2", "edit", "claude"); // 8
+    result("e2", edited); // 9: by another agent
+    store.append("a", { type: "usage", agent: "claude", cost: 5 }); // 10
+    call("x2", "execute"); // 11
+    call("r", "read"); // 12
+    result("r", text); // 13
+    result("x2", text); // 14
+    store.append("a", { type: "usage", cost: 2 }); // 15
+    store.append("a", chunk("bye")); // 16
+
+    const got = store.readDigest("a", 1, 1);
+    expect(got.map((r) => r.seq)).toEqual([1, 3, 5, 6, 8, 9, 10, 11, 12, 14, 15]);
+    const event = (seq: number): SessionEvent | undefined => got.find((r) => r.seq === seq)?.event;
+    expect(event(3)).not.toHaveProperty("rawInput");
+    expect(event(6)).toEqual({
+      type: "tool_call_update",
+      toolCallId: "e1",
+      content: [{ type: "diff", path: "new.ts", newText: "" }],
+    });
+    expect(event(9)).toMatchObject({ content: [{ path: "new.ts", oldText: "", newText: "" }] });
+    // The last command, as it is in the log.
+    for (const seq of [11, 14]) expect(event(seq)).toEqual(store.read("a", seq)[0]?.event);
+    // No command kept, and more asked for than there are.
+    expect(store.readDigest("a", 1, 0).some((r) => r.seq === 14)).toBe(false);
+    expect(store.readDigest("a", 1, 9).some((r) => r.seq === 4)).toBe(true);
   });
 
   test("append to an unknown session throws and writes nothing", () => {

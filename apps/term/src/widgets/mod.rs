@@ -93,7 +93,7 @@ use files::{FileKey, FilesState};
 use git::Runner;
 use plan::PlanState;
 use terminal::TerminalState;
-pub use terminal::{JOB_LINGER_MS, JobRow};
+pub use terminal::{COMMANDS_KEPT, JOB_LINGER_MS, JobRow};
 use todos::{TodoKey, TodosState};
 use usage::UsageState;
 pub(crate) use usage::format_cost;

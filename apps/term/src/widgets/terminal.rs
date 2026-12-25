@@ -24,8 +24,9 @@ use super::ansi::{Segs, Sgr, parse_line, plain, window};
 use super::text::clean_line;
 use crate::util::fit_line;
 
-/// Commands kept, and lines of output kept per command (the end of it).
-const RUNS: usize = 50;
+/// Commands kept: the replay brings the output of this many.
+pub const COMMANDS_KEPT: usize = 50;
+/// Lines of output kept per command (the end of it).
 const OUTPUT_LINES: usize = 400;
 /// Cells a Left or Right moves the output sideways.
 const HSCROLL: usize = 8;
@@ -176,7 +177,7 @@ impl TerminalState {
             started_ms: 0,
             ended_ms: None,
         });
-        if self.runs.len() > RUNS {
+        if self.runs.len() > COMMANDS_KEPT {
             self.runs.remove(0);
         }
     }

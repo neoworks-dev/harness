@@ -275,6 +275,14 @@ export interface SubscribeParams {
   skipTypes?: string[];
   /** Tool kinds whose replayed tool_call_update events come without content and rawOutput: what a read read, for a client that only needs to know it ran. Live events come whole. */
   withoutResults?: ToolKind[];
+  /** Replay a digest of the log instead of what skipTypes and withoutResults leave. Live events come whole. */
+  digest?: ReplayDigest;
+}
+
+/** A replay for panels beside a conversation the client has from the view: no message and thought chunks and no tool_result; tool calls without rawInput; no tool_call_update but one per file an agent changed, its diff without the texts (an empty oldText: the file was there before); the newest usage of each agent and the newest commands_available of each harness. The rest comes as it is. */
+export interface ReplayDigest {
+  /** The last this many execute calls come whole, with all their updates. */
+  commands: number;
 }
 
 export interface SessionUnsubscribe {

@@ -436,6 +436,7 @@ impl Io {
                     from_seq: Some(last + 1),
                     skip_types: None,
                     without_results: None,
+                    digest: None,
                 },
             });
             self.send_internal(socket, id, message, Undo::Unsubscribe(session));

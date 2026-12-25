@@ -8,6 +8,7 @@ import type {
   SessionEvent,
   SessionEventRecord,
 } from "@neoworks-dev/neo-protocol/types";
+import { digest } from "./digest.ts";
 
 /**
  * Where a session's title came from, when neo made it: the start of the first message
@@ -282,6 +283,34 @@ export class SessionStore {
       )
       .all(session, fromSeq, ...skip, ...bare)
       .map(toRecord);
+  }
+
+  /**
+   * The log cut down to what panels beside the conversation show (session.subscribe's `digest`,
+   * see digest.ts), with the last `commands` commands whole. SQLite leaves out most of what the
+   * digest drops, so it is never parsed.
+   */
+  readDigest(session: string, fromSeq: number, commands: number): SessionEventRecord[] {
+    const oldest = this.db
+      .query<{ seq: number | null }, [string, number]>(
+        `SELECT MIN(seq) AS seq FROM (
+           SELECT seq FROM events INDEXED BY events_by_type
+           WHERE session = ? AND type = 'tool_call' AND json_extract(data, '$.kind') = 'execute'
+           ORDER BY seq DESC LIMIT ?)`,
+      )
+      .get(session, commands);
+    const commandsFrom = oldest?.seq ?? Number.MAX_SAFE_INTEGER;
+    const records = this.db
+      .query<EventDbRow, [string, number, number]>(
+        `SELECT session, seq, ts, data FROM events
+         WHERE session = ?1 AND seq >= ?2
+           AND type NOT IN ('agent_message_chunk', 'agent_thought_chunk', 'tool_result')
+           AND (type <> 'tool_call_update' OR seq >= ?3 OR instr(data, '"type":"diff"') > 0)
+         ORDER BY seq`,
+      )
+      .all(session, fromSeq, commandsFrom)
+      .map(toRecord);
+    return digest(records, commandsFrom);
   }
 
   /** Highest seq of an event of the given type, or 0. */

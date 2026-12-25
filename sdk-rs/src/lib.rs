@@ -23,13 +23,14 @@ use neo_protocol::{
     AgentFocus, AgentMove, AgentMoveMessage, AppContext, AppContextMessage, AppDraft,
     AppDraftParams, AppPresence, AppPresenceMessage, Asset, AssetFetchMessage, AssetGetMessage,
     AssetPut, AssetPutMessage, AssetRef, AssetUrl, ConnectorInfo, ConnectorsList, Envelope,
-    ErrorInfo, FileChanged, FileChangedMessage, HarnessInfo, HarnessesList, SecretAnswer,
-    SecretAnswerMessage, SecretRequest, SessionCancel, SessionCreate, SessionCreateParams,
-    SessionEventRecord, SessionInfo, SessionInput, SessionInputMessage, SessionList, SessionRef,
-    SessionSubscribe, SessionUnqueue, SessionUnqueueParams, SessionUnsubscribe, SpeechAudio,
-    SpeechTranscribeMessage, SubscribeParams, SubscribedPayload, Theme, ToolKind, UiAction,
-    UiActionMessage, UserSettings, ViewPage, ViewPageParams, ViewPageRequest, ViewPatch, ViewRef,
-    ViewSnapshot, ViewSubscribe, ViewSubscribeParams, ViewUnsubscribe, WaitingInput,
+    ErrorInfo, FileChanged, FileChangedMessage, HarnessInfo, HarnessesList, ReplayDigest,
+    SecretAnswer, SecretAnswerMessage, SecretRequest, SessionCancel, SessionCreate,
+    SessionCreateParams, SessionEventRecord, SessionInfo, SessionInput, SessionInputMessage,
+    SessionList, SessionRef, SessionSubscribe, SessionUnqueue, SessionUnqueueParams,
+    SessionUnsubscribe, SpeechAudio, SpeechTranscribeMessage, SubscribeParams, SubscribedPayload,
+    Theme, ToolKind, UiAction, UiActionMessage, UserSettings, ViewPage, ViewPageParams,
+    ViewPageRequest, ViewPatch, ViewRef, ViewSnapshot, ViewSubscribe, ViewSubscribeParams,
+    ViewUnsubscribe, WaitingInput,
 };
 pub use socket::default_socket_path;
 pub use view::ViewState;
@@ -232,24 +233,36 @@ impl Client {
         skip_types: &[&str],
         without_results: &[ToolKind],
     ) -> Result<SubscribedPayload> {
-        let from_seq = from_seq.max(1);
-        let effect = Effect::Subscribe {
+        self.subscribe_with(SubscribeParams {
             session: session.into(),
-            from_seq,
+            from_seq: (from_seq > 1).then_some(from_seq),
+            skip_types: (!skip_types.is_empty())
+                .then(|| skip_types.iter().map(|t| (*t).to_string()).collect()),
+            without_results: (!without_results.is_empty()).then(|| without_results.to_vec()),
+            digest: None,
+        })
+    }
+
+    /// Like [`Client::subscribe`] from the start, with a digest of the log for the replay (see
+    /// [`ReplayDigest`]): what panels beside the conversation need, the last `commands` commands
+    /// with their output. Live events come whole, and so does what a resubscription after a
+    /// reconnect replays.
+    pub fn subscribe_digest(&self, session: &str, commands: i64) -> Result<SubscribedPayload> {
+        self.subscribe_with(SubscribeParams {
+            session: session.into(),
+            from_seq: None,
+            skip_types: None,
+            without_results: None,
+            digest: Some(ReplayDigest { commands }),
+        })
+    }
+
+    fn subscribe_with(&self, payload: SubscribeParams) -> Result<SubscribedPayload> {
+        let effect = Effect::Subscribe {
+            session: payload.session.clone(),
+            from_seq: payload.from_seq.unwrap_or(1),
         };
-        let subscribe = |id| {
-            Envelope::SessionSubscribe(SessionSubscribe {
-                id,
-                payload: SubscribeParams {
-                    session: session.into(),
-                    from_seq: (from_seq > 1).then_some(from_seq),
-                    skip_types: (!skip_types.is_empty())
-                        .then(|| skip_types.iter().map(|t| (*t).to_string()).collect()),
-                    without_results: (!without_results.is_empty())
-                        .then(|| without_results.to_vec()),
-                },
-            })
-        };
+        let subscribe = |id| Envelope::SessionSubscribe(SessionSubscribe { id, payload });
         match self.call(effect, subscribe)? {
             Envelope::SessionSubscribed(reply) => Ok(reply.payload),
             _ => Err(Error::Unexpected),
