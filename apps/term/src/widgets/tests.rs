@@ -137,6 +137,7 @@ fn tool_diffs_become_tagged_files_and_sidebar_wants_width() {
     w.on_session_event(&diff_update("t2", "/elsewhere/x.txt", Some("o")));
     // An update for a call we never saw is the session's own agent.
     w.on_session_event(&diff_update("t9", "./b.rs", Some("o")));
+    w.tick(0);
     assert!(w.branch().is_none());
     assert!(w.wants_sidebar(100));
     assert!(!w.wants_sidebar(99));
@@ -265,6 +266,7 @@ fn reset_forgets_everything() {
     assert!(!w.overlay_open());
     // The new directory is used to relativize paths.
     w.on_session_event(&diff_update("t", "/other/x.rs", None));
+    w.tick(0);
     assert_eq!(w.files.entries()[0].rel, "x.rs");
 }
 

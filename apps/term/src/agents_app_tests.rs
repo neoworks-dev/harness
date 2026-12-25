@@ -500,6 +500,7 @@ fn tab_walks_the_files_then_the_terminal_in_the_side_column() {
         json!({"type": "tool_call", "toolCallId": "c2", "title": "ls", "kind": "execute",
                "status": "completed", "rawInput": {"command": "ls"}}),
     ));
+    app.tick(NOW);
     screen_text(&mut app, 160, 30);
     assert!(app.sidebar_shown && app.terminal_area.is_some());
     // Tab walks the column top to bottom: the files, then the terminal.

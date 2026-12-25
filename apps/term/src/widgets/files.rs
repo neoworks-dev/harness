@@ -102,6 +102,8 @@ pub(crate) struct FilesState {
     /// None: not a repository (or not loaded yet).
     status: Option<GitStatus>,
     touched: Vec<Touched>,
+    /// Something was touched that `entries` and `rows` don't have yet.
+    stale: bool,
     entries: Vec<FileEntry>,
     /// The tree as drawn; `selected` is an index into it.
     rows: Vec<TreeRow>,
@@ -126,23 +128,32 @@ impl FilesState {
     }
 
     /// An agent changed `rel` (as the diff event named it, made relative to the directory).
+    /// The list has it from the next [`FilesState::settle`]: a long session's replay has thousands
+    /// of edits, and building the tree for each froze the app for seconds.
     pub(crate) fn touch(&mut self, rel: &str, tag: &str, added: bool) {
         match self.touched.iter_mut().find(|t| t.rel == rel) {
-            Some(t) => {
-                if !t.tags.iter().any(|x| x == tag) {
-                    t.tags.push(tag.to_string());
-                }
-            }
+            Some(t) if t.tags.iter().any(|x| x == tag) => return,
+            Some(t) => t.tags.push(tag.to_string()),
             None => self.touched.push(Touched {
                 rel: rel.to_string(),
                 tags: vec![tag.to_string()],
                 added,
             }),
         }
-        self.rebuild();
+        self.stale = true;
+    }
+
+    /// Lists what was touched since the last time; true when there was anything.
+    pub(crate) fn settle(&mut self) -> bool {
+        let stale = self.stale;
+        if stale {
+            self.rebuild();
+        }
+        stale
     }
 
     fn rebuild(&mut self) {
+        self.stale = false;
         let keep = self.rows.get(self.selected).map(|r| r.key(&self.entries));
         let tags_for = |rel: &str| -> Vec<String> {
             let mut tags: Vec<String> = Vec::new();

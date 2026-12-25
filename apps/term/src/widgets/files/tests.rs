@@ -28,6 +28,7 @@ fn untracked_files_alone_are_not_worth_a_column() {
     assert!(!f.worth_showing());
     // An agent touching one makes it news.
     f.touch(".claude/settings.json", "claude", true);
+    f.settle();
     assert!(f.worth_showing());
 
     let mut s = status(vec![entry("src/a.rs", Change::Modified)]);
@@ -120,6 +121,8 @@ fn git_entries_with_agent_tags_and_committed_ones_marked() {
     f.touch("src/a.ts", "agent", false);
     f.touch("src/a.ts", "claude", false);
     f.touch("gone.txt", "claude", true);
+    assert!(f.settle());
+    assert!(!f.settle(), "nothing new");
     assert_eq!(f.entries().len(), 2);
     assert_eq!(f.entries()[0].mark, Mark::Modified);
     assert_eq!(f.entries()[1].mark, Mark::Added);
@@ -190,6 +193,7 @@ fn rows_carry_their_mark_and_untracked_ones_group() {
     ];
     f.set_status(Some(status(all)));
     f.touch("a.ts", "agent", false);
+    f.settle();
     // The untracked group opened.
     f.key(KeyEvent::from(KeyCode::Char('G')));
     f.key(KeyEvent::from(KeyCode::Enter));
@@ -219,6 +223,7 @@ fn untracked_files_no_agent_touched_fold_into_one_row() {
         entry("src/a.rs", Change::Modified),
     ])));
     f.touch("atlas/x.rs", "agent", true);
+    f.settle();
     assert_eq!(
         text(&f.render(40, 10, false, &p)),
         [

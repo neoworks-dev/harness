@@ -305,6 +305,7 @@ impl Widgets {
         {
             changed |= self.files.set_status(status);
         }
+        changed |= self.files.settle();
         if let Some(d) = &mut self.diff {
             changed |= d.poll();
         }
